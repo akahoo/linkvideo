@@ -1,6 +1,6 @@
-# 轻存 · LinkVideo
+# DouCun
 
-一款适用于 iPhone / iPad 的抖音媒体保存工具。复制分享链接，回到轻存，即可尝试将作品保存到系统相册。
+一款适用于 iPhone / iPad 的抖音媒体保存工具。复制分享链接，回到 DouCun，即可尝试将作品保存到系统相册。
 
 ## 功能介绍
 
@@ -13,16 +13,18 @@
 
 ## 下载与安装
 
-当前版本：**1.5（build 8）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**1.5.1（build 9）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v1.5-build8/LinkVideo-v8-unsigned.ipa) · [下载源码 ZIP](releases/v1.5-build8/LinkVideo-iOS-source-v8.zip)
+[下载 IPA 安装包](https://github.com/akahoo/linkvideo/blob/main/releases/v1.5.1-build9/DouCun-v9-unsigned.ipa) · [下载源码 ZIP](https://github.com/akahoo/linkvideo/blob/main/releases/v1.5.1-build9/DouCun-iOS-source-v9.zip)
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
+
+本版更新：应用名称统一为 **DouCun**；底部“使用与隐私”默认收起；保存按钮图标与文字居中。
 
 ## 使用方法
 
 1. 在抖音复制作品的分享链接或分享文案。
-2. 回到轻存，按系统提示允许粘贴和添加照片。
+2. 回到 DouCun，按系统提示允许粘贴和添加照片。
 3. 等待自动保存，或点击“保存到相册”；处理期间请保持 App 在前台。
 
 ## 使用说明

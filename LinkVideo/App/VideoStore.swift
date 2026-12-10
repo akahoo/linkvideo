@@ -547,7 +547,7 @@ final class VideoStore: ObservableObject {
         let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard authorization == .authorized || authorization == .limited else {
             needsPhotosPermission = true
-            throw MediaOperationError(message: "未获得添加照片权限，尚未保存。请在系统设置中允许轻存添加照片，再点“保存到相册”重试。不会改存到本地文件。")
+            throw MediaOperationError(message: "未获得添加照片权限，尚未保存。请在系统设置中允许 DouCun 添加照片，再点“保存到相册”重试。不会改存到本地文件。")
         }
         needsPhotosPermission = false
     }

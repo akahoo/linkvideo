@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 info = plistlib.loads((root / "LinkVideo/Resources/Info.plist").read_bytes())
+assert info.get("CFBundleDisplayName") == "DouCun", "App display name must be DouCun."
 manifest = info.get("UIApplicationSceneManifest")
 assert isinstance(manifest, dict), "SwiftUI App requires an explicit scene manifest."
 assert manifest.get("UIApplicationSupportsMultipleScenes") is False

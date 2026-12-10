@@ -1,8 +1,9 @@
 {
-  "version": "1.5",
-  "build": 8,
+  "displayName": "DouCun",
+  "version": "1.5.1",
+  "build": 9,
   "date": "2026-12-10",
-  "state": "release-build-completed-current-simulator-runtime-unavailable",
+  "state": "release-built-ui-preview-verified",
   "configuration": "Release",
   "architecture": "arm64",
   "sdk": "iOS18.2",
@@ -10,37 +11,64 @@
   "personallySigned": false,
   "newIPAProduced": true,
   "xcode": "16.2 (16C5032a)",
+  "changes": [
+    "Rename user-visible app to DouCun",
+    "Collapse usage and privacy by default in the final section",
+    "Center save button icon and title"
+  ],
+  "preservesBundleIdentifier": "com.personal.LinkVideo",
+  "formalPhotosPermission": "add-only",
+  "qaReadPermissionExcludedFromRelease": true,
   "currentValidation": {
+    "simulatorQABuild": true,
+    "uiRuntimePreview": true,
+    "freshNetworkToPhotosRun": false,
+    "validatedOnUsersPhone": false,
     "xctestPassed": 135,
     "xctestFailed": 0,
     "xctestSkipped": 0,
-    "videoProbeTestsPassed": 62,
-    "mediaCaptureTestsPassed": 47,
     "privateHistoricalFixturesProvided": true,
-    "simulatorQABuild": true,
-    "simulatorRuntimeRun": false,
-    "freshNetworkToPhotosRun": false,
-    "validatedOnUsersPhone": false,
-    "runtimeLimitation": "CoreSimulatorService connection invalid / connection refused. Current public short-link request failed DNS resolution."
+    "uiSimulatorVersion": "18.3.1",
+    "uiTestDevice": "iPhone 16 (isolated DouCun UI QA)",
+    "privacyDefaultCollapsedConfirmed": true,
+    "saveButtonCenteredConfirmed": true,
+    "displayNameConfirmed": "DouCun"
   },
-  "historicalValidation": {
-    "date": "2026-12-07",
-    "workID": "7716015052012271695",
-    "imageCount": 10,
-    "independentVideoCount": 2,
-    "videoSlots": [
-      1,
-      3
-    ],
-    "videoSeconds": [
-      6.0,
-      5.767
-    ],
-    "temporaryFilesAfterSave": 0,
-    "duplicateSaveAdditionalAssets": 0,
-    "publicPhotosAPIVerifiedPhotoLiveInEarlierV7QA": true,
-    "v8LastLiveRegressionReadAuthorization": 2,
-    "v8LastLiveRegressionSubtypeVerified": false
+  "previousVersionValidation": {
+    "version": "1.5",
+    "build": 8,
+    "currentValidation": {
+      "xctestPassed": 135,
+      "xctestFailed": 0,
+      "xctestSkipped": 0,
+      "videoProbeTestsPassed": 62,
+      "mediaCaptureTestsPassed": 47,
+      "privateHistoricalFixturesProvided": true,
+      "simulatorQABuild": true,
+      "simulatorRuntimeRun": false,
+      "freshNetworkToPhotosRun": false,
+      "validatedOnUsersPhone": false,
+      "runtimeLimitation": "CoreSimulatorService connection invalid / connection refused. Current public short-link request failed DNS resolution."
+    },
+    "historicalValidation": {
+      "date": "2026-12-07",
+      "workID": "7716015052012271695",
+      "imageCount": 10,
+      "independentVideoCount": 2,
+      "videoSlots": [
+        1,
+        3
+      ],
+      "videoSeconds": [
+        6.0,
+        5.767
+      ],
+      "temporaryFilesAfterSave": 0,
+      "duplicateSaveAdditionalAssets": 0,
+      "publicPhotosAPIVerifiedPhotoLiveInEarlierV7QA": true,
+      "v8LastLiveRegressionReadAuthorization": 2,
+      "v8LastLiveRegressionSubtypeVerified": false
+    }
   },
   "unresolvedSuppliedLiveWork": {
     "workID": "7706822829946416271",
@@ -48,8 +76,6 @@
     "historicalPerImageMotionCount": 0,
     "motionRecoveryConfirmed": false
   },
-  "formalPhotosPermission": "add-only",
-  "qaReadPermissionExcludedFromRelease": true,
   "builderOutputLimits": {
     "maximumMotionSeconds": 3,
     "photoMaximumLongEdgePixels": 4096,
@@ -58,19 +84,19 @@
   },
   "independentVideosRetainFullDuration": true,
   "details": "VALIDATION.md",
-  "binarySHA256": "b5c3f0c88b26988f99731404c6c9bd80a7272d3ae885f7128600be39920a6140",
+  "binarySHA256": "f3b32cf0ba9d104fd534b66b5e798bdbe6d373f0bc94c9496b6bfde65b8bc1ef",
   "testHooksExcludedFromRelease": true,
-  "ipaSHA256": "c89490e070c65cf7585953067fe606fdb9c3a06df7802fe508679deb0062d6b8",
+  "ipaSHA256": "e10a4e8f12c599de5cf27d297a3ce4f21eec71173ffa1e9da9d61d095697a5b0",
   "iconPackaging": "bundle-icons",
   "iconSourceSHA256": "07bbaca86cbbbbf2a7b64b2b857ebbded9a2d43206475004316cd538de1a8e41",
   "sourceFingerprint": {
     "LinkVideo/App/BrowserView.swift": "1920478e269e09a849951cddc02cf56876f851500ed92d27da54f4e9351f6ab9",
     "LinkVideo/App/ClipboardController.swift": "c6799427c91928e833e9fbc99887d5e905ddfa10a99dab78b28862fc757c1488",
-    "LinkVideo/App/ContentView.swift": "23c292d1a22daafb7148840ee415b991ae43ffa2d79b06b513d059695741a7b4",
+    "LinkVideo/App/ContentView.swift": "5adc9b68f6383633505eb5a10a7ff8a3e33199f7c2ce874d05f754968a952c11",
     "LinkVideo/App/DownloadManager.swift": "2be7f0f7c9afc07f9c4047c785ab4a0ef3c830174a0c36038e6472c5c068a316",
     "LinkVideo/App/LinkVideoApp.swift": "feea37538dd88aff73f6851fdf5e87e68e39f428039d80c4aaa52acf3e789b2a",
     "LinkVideo/App/LivePhotoBuilder.swift": "ad5ebad060edff326b224796922d0a1f603c7ad3e35ea670a77923d0e4dad2ee",
-    "LinkVideo/App/VideoStore.swift": "2512ffbaefe1232cb418a1687c4151847f5318ae4ead5ca27f8f04e8eb840eca",
+    "LinkVideo/App/VideoStore.swift": "87093c6b2a6c24c7bed20e14f0e6231b4b588ffd6b58f447c6d394294c423f80",
     "LinkVideo/Core/AlbumSavePolicy.swift": "cdef9fb1e3992ff981929b5139f319f3e079f75b7a7e23126a792dcbdc272d96",
     "LinkVideo/Core/MediaValidation.swift": "f841b09051dcbb434d3d027394fcdd970d5de1b06a2fb8b6678767451e8c9f2d",
     "LinkVideo/Core/ShareLink.swift": "88b27de440247f3b01192af4fb0d2cc0da6f024e7abe44c002244d49213bdc0e",
@@ -78,9 +104,9 @@
     "LinkVideo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png": "07bbaca86cbbbbf2a7b64b2b857ebbded9a2d43206475004316cd538de1a8e41",
     "LinkVideo/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json": "3c6addf3f20972a12a0c33e6f6fe9e0857a0bdb512dce5d59f4bd007b236c157",
     "LinkVideo/Resources/Assets.xcassets/Contents.json": "f5fb0e1f3a8142892ed092efb5955c1c2cc537003a89ad7bbdb9dade7fe8985f",
-    "LinkVideo/Resources/Info.plist": "d25d078850ab9081a0a61fdb64c99641f36d4497d12f2b9304d420c37b226401",
+    "LinkVideo/Resources/Info.plist": "a0385e8323bf102d6c5a7d4fbcad31665834b1186abae3ba6bb8773944a71e9a",
     "LinkVideo/Resources/MediaCapture.js": "e17597b5f3d97fc94946e85988e117d5e95ef47d5e10c5cfff92ab5715bd1400",
     "LinkVideo/Resources/VideoProbe.js": "a09c043d88634e624d3f09da555364ccd0d3aca931abcc490efd5a1af25eeb50",
-    "LinkVideo.xcodeproj/project.pbxproj": "439461c8a6bab6dae9433c0eebc3711f07c98b0964ed29cab8871c90bac81335"
+    "LinkVideo.xcodeproj/project.pbxproj": "527f996dfb97b0ba3fc6dfe01547e1519f0c39f037dd759b73f8f639dc501409"
   }
 }

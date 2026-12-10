@@ -7,6 +7,7 @@ struct ContentView: View {
     @StateObject private var clipboard = ClipboardController()
     @AppStorage("autoSaveCopiedLinks") private var automaticSaving = true
     @State private var showBrowser = false
+    @State private var privacyExpanded = false
     @State private var debugStarted = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -20,7 +21,7 @@ struct ContentView: View {
                 if !store.albumCandidates.isEmpty { resultSection }
                 privacySection
             }
-            .navigationTitle("轻存")
+            .navigationTitle("DouCun")
             .tint(.teal)
             .sheet(isPresented: $showBrowser, onDismiss: resumePendingClipboard) {
                 BrowserView(model: browser, store: store)
@@ -72,9 +73,9 @@ struct ContentView: View {
                         }
                     }
                 Button { clipboard.manualSave(store: store, browser: browser) } label: {
-                    Label(store.busy ? "正在保存…" : "保存到相册", systemImage: "photo.badge.plus")
-                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                }.buttonStyle(.borderedProminent).disabled(store.busy || clipboard.checking)
+                    CenteredSaveLabel(title: store.busy ? "正在保存…" : "保存到相册", systemImage: "photo.badge.plus")
+                        .padding(.vertical, 9)
+                }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity).disabled(store.busy || clipboard.checking)
                     .accessibilityIdentifier("save-to-photos")
                 Text("这个按钮会读取复制的链接、解析并保存；手动修改上面的链接后，也可直接点它保存。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -95,7 +96,7 @@ struct ContentView: View {
                 Button("取消当前保存", role: .cancel) { store.cancel() }
             }
             if store.needsPhotosPermission && !store.busy {
-                Button("打开轻存的系统设置") {
+                Button("打开 DouCun 的系统设置") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             }
@@ -121,9 +122,9 @@ struct ContentView: View {
                     store.saveLink(store.input, using: browser, automatic: false)
                 } else { store.saveCurrentToAlbum() }
             } label: {
-                Label("保存到我的 iPhone 相册", systemImage: "photo.on.rectangle")
-                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-            }.buttonStyle(.borderedProminent).disabled(store.busy)
+                CenteredSaveLabel(title: "保存到我的 iPhone 相册", systemImage: "photo.on.rectangle")
+                    .padding(.vertical, 6)
+            }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity).disabled(store.busy)
             Text(store.allCurrentItemsSaved ? "本 App 已记录保存成功。若你从系统相册删除了副本，仍可点上方按钮确认再保存。" : "自动保存未完成时，点上方按钮重试；会跳过本版已确认保存成功的项目。")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(store.albumCandidates) { candidate in
@@ -180,18 +181,22 @@ struct ContentView: View {
     }
 
     private var privacySection: some View {
-        Section("使用与隐私") {
-            Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("本版不再提供本机下载文件或文件列表。新媒体只用临时文件，保存、失败或取消后清理；旧版已有文件不会自动删除，仍可自行从系统“文件”导出处理。")
-                .font(.footnote).foregroundStyle(.secondary)
-            Text("防重只依据本 App 最近 5000 项保存成功记录，不读取相册；不能判断你是否后来删除了照片。旧版本保存过的内容不在新记录中，首次使用可能再次保存。")
-                .font(.caption).foregroundStyle(.secondary)
-            Button { openBrowser() } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
-            Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
-            Text("请保持 App 在前台直到保存结束。切出或锁屏会取消未完成项目，已保存的不会删除。")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("轻存 1.5 · 混合媒体版").font(.caption2).foregroundStyle(.tertiary)
+        Section {
+            DisclosureGroup("使用与隐私", isExpanded: $privacyExpanded) {
+                Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text("本版不再提供本机下载文件或文件列表。新媒体只用临时文件，保存、失败或取消后清理；旧版已有文件不会自动删除，仍可自行从系统“文件”导出处理。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text("防重只依据本 App 最近 5000 项保存成功记录，不读取相册；不能判断你是否后来删除了照片。旧版本保存过的内容不在新记录中，首次使用可能再次保存。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button { openBrowser() } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
+                Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
+                Text("请保持 App 在前台直到保存结束。切出或锁屏会取消未完成项目，已保存的不会删除。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .accessibilityIdentifier("usage-and-privacy")
+        } footer: {
+            Text("DouCun 1.5.1 · 界面优化版").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
@@ -258,6 +263,23 @@ struct ContentView: View {
         }
         #endif
         return false
+    }
+}
+
+private struct CenteredSaveLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Image(systemName: systemImage).accessibilityHidden(true)
+                Text(title).multilineTextAlignment(.center)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

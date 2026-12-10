@@ -1,4 +1,4 @@
-# 构建和验证轻存 1.5
+# 构建和验证DouCun 1.5.1
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -10,7 +10,7 @@
 python3 scripts/build-release.py
 ```
 
-本次环境中，actool 的图标编译依赖无法连接的 CoreSimulator 服务。项目只有 AppIcon 使用 Asset Catalog，因此可以将同一张源码图标按 iPhone/iPad 所需尺寸导出为 PNG，以 CFBundleIcons 声明；仍由 Xcode 编译、链接和验证全部 Release arm64 应用代码：
+在受限的构建环境中，actool 可能无法连接 CoreSimulator 服务。项目只有 AppIcon 使用 Asset Catalog，因此可以将同一张源码图标按 iPhone/iPad 所需尺寸导出为 PNG，以 CFBundleIcons 声明；仍由 Xcode 编译、链接和验证全部 Release arm64 应用代码：
 
 ```sh
 python3 scripts/build-release.py --bundle-icons
@@ -22,8 +22,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `LinkVideo-v8-unsigned.ipa`
-- `LinkVideo-iOS-source-v8.zip`
+- `DouCun-v9-unsigned.ipa`
+- `DouCun-iOS-source-v9.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -62,8 +62,8 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `LinkVideo QA build 8` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 9` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
-该测试使用明确的本地素材，不能作为抖音某条链接动态获取成功的证据。本次仅编译 QA 版，运行阶段受 CoreSimulator 连接限制未执行。
+该测试使用明确的本地素材，不能作为抖音某条链接动态获取成功的证据。1.5.1 已在独立模拟器中运行界面预览；相册事务与实况验收的范围以 VALIDATION.md 为准。

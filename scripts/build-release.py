@@ -18,6 +18,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'LinkVideo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
+VERSION = '1.5.1'
+BUILD = 9
+APP_NAME = 'DouCun'
 
 
 def digest(path):
@@ -60,7 +63,8 @@ def install_bundle_icons(app):
 def verify_app(app):
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     assert info['CFBundleIdentifier'] == 'com.personal.LinkVideo'
-    assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == ('1.5', '8')
+    assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == (VERSION, str(BUILD))
+    assert info['CFBundleDisplayName'] == APP_NAME
     assert info['MinimumOSVersion'] == '16.0'
     assert info.get('NSPhotoLibraryAddUsageDescription')
     assert 'NSPhotoLibraryUsageDescription' not in info
@@ -74,13 +78,13 @@ def verify_app(app):
     strings = run(['/usr/bin/strings', '-a', str(binary)])
     for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__linkvideo_qa__']:
         assert marker not in strings, f'Debug test entry remains: {marker}'
-    assert '轻存 1.5'.encode('utf-8') in binary.read_bytes()
+    assert (APP_NAME + ' ' + VERSION).encode('utf-8') in binary.read_bytes()
     for name in ['VideoProbe.js', 'MediaCapture.js']:
         assert digest(app / name) == digest(ROOT / 'LinkVideo/Resources' / name)
     for key in ['CFBundleIcons', 'CFBundleIcons~ipad']:
         names = info[key]['CFBundlePrimaryIcon']['CFBundleIconFiles']
         assert names and all(any(app.glob(name + '*.png')) for name in names)
-    return {'version': '1.5', 'build': 8, 'architecture': 'arm64', 'sdk': 'iOS18.2',
+    return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
             'formalPhotosPermission': 'add-only', 'testHooksExcludedFromRelease': True,
             'personallySigned': False}
@@ -138,7 +142,7 @@ def main():
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    ipa = output / 'LinkVideo-v8-unsigned.ipa'
+    ipa = output / f'{APP_NAME}-v{BUILD}-unsigned.ipa'
     with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(app.rglob('*')):
             if path.is_file():
@@ -158,7 +162,7 @@ def main():
     build_info.update({'newIPAProduced': True, 'ipaSHA256': digest(ipa), 'iconPackaging': mode,
                        'iconSourceSHA256': digest(ICON), 'sourceFingerprint': fingerprint})
     info_path.write_text(json.dumps(build_info, ensure_ascii=False, indent=2) + '\n')
-    source_zip = output / 'LinkVideo-iOS-source-v8.zip'
+    source_zip = output / f'{APP_NAME}-iOS-source-v{BUILD}.zip'
     with zipfile.ZipFile(source_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in source_files():
             archive.write(path, 'LinkVideo/' + str(path.relative_to(ROOT)))
@@ -168,7 +172,7 @@ def main():
         assert not any('/.validation/' in name or '/Migration/' in name or '/Research/' in name for name in archive.namelist())
         for path in source_files():
             assert archive.read('LinkVideo/' + str(path.relative_to(ROOT))) == path.read_bytes()
-    checksums = {'LinkVideo-v8-unsigned.ipa': digest(ipa), 'LinkVideo-iOS-source-v8.zip': digest(source_zip)}
+    checksums = {ipa.name: digest(ipa), source_zip.name: digest(source_zip)}
     (output / 'SHA256SUMS.txt').write_text(''.join(value + '  ' + name + '\n' for name, value in checksums.items()))
     (output / 'BUILD-INFO.json').write_bytes(info_path.read_bytes())
     print(json.dumps({'files': {name: str(output / name) for name in checksums}, 'sha256': checksums,
