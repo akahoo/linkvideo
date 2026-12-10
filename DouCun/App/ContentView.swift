@@ -200,7 +200,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 1.7.2 · 图片与视频").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 1.7.3 · 下载跳转修复").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

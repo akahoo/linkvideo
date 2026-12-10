@@ -14,9 +14,9 @@
 
 ## 下载与安装
 
-当前版本：**1.7.2（build 15）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**1.7.3（build 16）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v1.7.2-build15/DouCun-v15-unsigned.ipa) · [下载源码 ZIP](releases/v1.7.2-build15/DouCun-iOS-source-v15.zip)
+[下载 IPA 安装包](releases/v1.7.3-build16/DouCun-v16-unsigned.ipa) · [下载源码 ZIP](releases/v1.7.3-build16/DouCun-iOS-source-v15.zip)
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 

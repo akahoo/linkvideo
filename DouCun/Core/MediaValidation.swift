@@ -55,6 +55,20 @@ public enum MediaRedirectPolicy {
     public static let maximumRedirects = 8
     private static let deliveryDomains = ["vegslb.com", "bdcgslb.com"]
 
+    public enum RejectionReason: String, Sendable {
+        case redirectLimit, unsafeSource, unsafeDestination, untrustedSource, untrustedDestination
+
+        public var message: String {
+            switch self {
+            case .redirectLimit: return "超过下载跳转次数限制"
+            case .unsafeSource: return "来源不是有效的公网 HTTPS 地址"
+            case .unsafeDestination: return "目标不是有效的公网 HTTPS 地址"
+            case .untrustedSource: return "来源不属于受支持的媒体分发地址"
+            case .untrustedDestination: return "目标域名或分发地址不受支持"
+            }
+        }
+    }
+
     private static func originalResource(_ url: URL, kind: MediaKind) -> URL? {
         if let direct = VideoParser.allowedURL(url.absoluteString, kind: kind) { return direct }
         guard kind == .video, url.absoluteString.utf8.count <= 16_384,
@@ -80,24 +94,21 @@ public enum MediaRedirectPolicy {
         return parts.url.flatMap { VideoParser.allowedURL($0.absoluteString, kind: kind) }
     }
 
-    private static func resourceQuery(_ components: URLComponents) -> [String] {
-        // The observed GSLB chain adds/updates only these delivery-routing fields.
-        // Compare the other original query fields verbatim, independently of order;
-        // the request still uses the complete server-provided URL without rewriting it.
-        let routing: Set<String> = ["bdcdn_rkey", "real_host", "jump_ttl"]
-        return (components.percentEncodedQuery ?? "").split(separator: "&", omittingEmptySubsequences: false)
-            .map(String.init).filter { !routing.contains(String($0.prefix(while: { $0 != "=" }))) }.sorted()
+    public static func rejectionReason(_ destination: URL, from source: URL, kind: MediaKind,
+                                       hop: Int = 1) -> RejectionReason? {
+        guard (1...maximumRedirects).contains(hop) else { return .redirectLimit }
+        guard ShareLink.isPublicHTTPS(source) else { return .unsafeSource }
+        guard ShareLink.isPublicHTTPS(destination) else { return .unsafeDestination }
+        guard originalResource(source, kind: kind) != nil else { return .untrustedSource }
+        guard originalResource(destination, kind: kind) != nil else { return .untrustedDestination }
+        // An authenticated CDN response may relocate/re-sign its next URL. Validate
+        // each endpoint's trust boundary, just as for direct CDN-to-CDN redirects;
+        // do not infer asset identity by comparing opaque signed paths or queries.
+        // The downloader sends the entire server-provided URL without rewriting it.
+        return nil
     }
 
     public static func allows(_ destination: URL, from source: URL, kind: MediaKind, hop: Int = 1) -> Bool {
-        guard (1...maximumRedirects).contains(hop),
-              let original = originalResource(source, kind: kind),
-              let next = originalResource(destination, kind: kind) else { return false }
-        if VideoParser.allowedURL(destination.absoluteString, kind: kind) != nil { return true }
-        guard let a = URLComponents(url: original, resolvingAgainstBaseURL: false),
-              let b = URLComponents(url: next, resolvingAgainstBaseURL: false) else { return false }
-        // A delivery alias must carry the same trusted asset and original query fields.
-        return a.host?.lowercased() == b.host?.lowercased() &&
-            a.percentEncodedPath == b.percentEncodedPath && resourceQuery(a) == resourceQuery(b)
+        rejectionReason(destination, from: source, kind: kind, hop: hop) == nil
     }
 }

@@ -19,6 +19,23 @@ final class MediaRedirectTests: XCTestCase {
         XCTAssertTrue(MediaRedirectPolicy.allows(original, from: source, kind: .video))
     }
 
+    func testDeliveryNodeMayRefreshSignedQueryFromTrustedHTTPSResponse() {
+        let refreshed = URL(string: first.absoluteString
+            .replacingOccurrences(of: "signature=a%2Fb", with: "signature=new%2Fsignature") + "&edge_cache=hit")!
+        XCTAssertTrue(MediaRedirectPolicy.allows(refreshed, from: original, kind: .video))
+    }
+
+    func testDeliveryNodeMayNormalizeEquivalentQueryEscaping() {
+        let normalized = URL(string: first.absoluteString.replacingOccurrences(of: "signature=a%2Fb", with: "signature=a/b"))!
+        XCTAssertTrue(MediaRedirectPolicy.allows(normalized, from: original, kind: .video))
+    }
+
+    func testTrustedRedirectCanReissueTheCDNResourcePath() {
+        let relocated = URL(string: first.absoluteString.replacingOccurrences(of: "/hash/video/", with: "/new-signature/video/"))!
+        XCTAssertTrue(MediaRedirectPolicy.allows(relocated, from: original, kind: .video))
+        XCTAssertTrue(MediaRedirectPolicy.allows(second, from: relocated, kind: .video, hop: 3))
+    }
+
     func testObservedBase64RealHostIsAcceptedAcrossBothDeliveryHops() {
         // The captured CDN chain uses base64 here; its second hop percent-encodes '='.
         let encodedHost = "djUtZXgtd2hhLmRvdXlpbnZvZC5jb20="
@@ -40,15 +57,19 @@ final class MediaRedirectTests: XCTestCase {
         XCTAssertFalse(MediaRedirectPolicy.allows(duplicate, from: original, kind: .video))
     }
 
-    func testAliasesCannotChangeResourcePathOriginalHostOrSignedQuery() {
-        for value in [first.absoluteString.replacingOccurrences(of: "/hash/", with: "/other/"),
-                      first.absoluteString.replacingOccurrences(of: "signature=a%2Fb", with: "signature=changed"),
-                      first.absoluteString.replacingOccurrences(of: "v5-ex-wha.douyinvod.com", with: "v3.douyinvod.com"),
-                      first.absoluteString + "&unexpected=1",
-                      first.absoluteString + "&signature=extra",
+    func testDeliveryWrapperCannotIntroduceUntrustedOriginsOrMismatchedRoutingHost() {
+        for value in [first.absoluteString.replacingOccurrences(of: "v5-ex-wha.douyinvod.com", with: "evil.example"),
+                      first.absoluteString.replacingOccurrences(of: "/v5-ex-wha.douyinvod.com/", with: "/evil.example/"),
                       first.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=evil.example")] {
             XCTAssertFalse(MediaRedirectPolicy.allows(URL(string: value)!, from: original, kind: .video), value)
         }
+    }
+
+    func testRejectionReportsTheFailedTrustBoundary() {
+        XCTAssertEqual(MediaRedirectPolicy.rejectionReason(first, from: original, kind: .video, hop: 9), .redirectLimit)
+        XCTAssertEqual(MediaRedirectPolicy.rejectionReason(URL(string: "http://v3.douyinvod.com/clip.mp4")!, from: original, kind: .video), .unsafeDestination)
+        XCTAssertEqual(MediaRedirectPolicy.rejectionReason(URL(string: "https://unknown.example/clip.mp4")!, from: original, kind: .video), .untrustedDestination)
+        XCTAssertEqual(MediaRedirectPolicy.rejectionReason(first, from: URL(string: "https://unknown.example/clip.mp4")!, kind: .video), .untrustedSource)
     }
 
     func testUnknownDeliveryHostsDowngradesCredentialsAndPortsAreRejected() {

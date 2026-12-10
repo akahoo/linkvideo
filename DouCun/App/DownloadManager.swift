@@ -53,9 +53,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     private var task: URLSessionDownloadTask?
     private var activeTransferID: UUID?
     private var redirectCount = 0
+    private let makeConfiguration: () -> URLSessionConfiguration
     #if DEBUG && targetEnvironment(simulator)
     private(set) var debugRedirectHosts: [String] = []
     #endif
+
+    init(makeConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral }) {
+        self.makeConfiguration = makeConfiguration
+        super.init()
+    }
 
     func resetProgress() {
         guard continuation == nil else { return }
@@ -77,7 +83,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 #if DEBUG && targetEnvironment(simulator)
                 debugRedirectHosts = []
                 #endif
-                let config = URLSessionConfiguration.ephemeral
+                let config = makeConfiguration()
                 config.timeoutIntervalForRequest = 35
                 config.timeoutIntervalForResource = kind == .image ? 90 : 600
                 config.urlCache = nil
@@ -144,10 +150,18 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 return
             }
             self.redirectCount += 1
-            guard let source = response.url, let url = request.url,
-                  MediaRedirectPolicy.allows(url, from: source, kind: mediaKind, hop: self.redirectCount) else {
+            let reason: MediaRedirectPolicy.RejectionReason?
+            if let source = response.url, let url = request.url {
+                reason = MediaRedirectPolicy.rejectionReason(url, from: source, kind: mediaKind, hop: self.redirectCount)
+            } else {
+                reason = response.url == nil ? .unsafeSource : .unsafeDestination
+            }
+            if let reason {
                 completionHandler(nil)
-                self.finish(.failure(MediaOperationError(message: "视频或图片的下载跳转无法确认，已停止保存。请重新解析作品后重试。")), from: session)
+                let sourceHost = response.url?.host ?? "未知来源"
+                let destinationHost = request.url?.host ?? "未知目标"
+                let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)）。请重新解析后重试。"
+                self.finish(.failure(MediaOperationError(message: detail)), from: session)
                 return
             }
             var safe = request

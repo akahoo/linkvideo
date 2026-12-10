@@ -1,0 +1,114 @@
+import Foundation
+import Combine
+
+// A standalone macOS acceptance harness; it compiles the application's downloader.
+// Protocol responses are local test data. No request is sent to these hosts.
+struct MediaOperationError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+private struct HarnessFailure: Error { let message: String }
+private func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    if !condition() { throw HarnessFailure(message: message) }
+}
+
+private final class CDNProtocol: URLProtocol {
+    enum Mode { case valid, unknown, downgrade, loop }
+    static let start = URL(string: "https://v3.douyinvod.com/hash/video/clip/?signature=old%2Fsig")!
+    static let first = URL(string: "https://route.vegslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh%2Fsig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D")!
+    static let second = URL(string: "https://route.bdcgslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh/sig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D&edge_cache=hit")!
+    static var visited = [URLRequest]()
+    static var payload = Data()
+    static var mode = Mode.valid
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let current = request.url!
+        Self.visited.append(request)
+        let next: URL?
+        switch Self.mode {
+        case .unknown: next = URL(string: "https://unknown.example/clip.mp4?signature=private-value")!
+        case .downgrade: next = URL(string: "http://v3.douyinvod.com/clip.mp4?signature=private-value")!
+        case .loop: next = current
+        case .valid: next = current == Self.start ? Self.first : (current == Self.first ? Self.second : nil)
+        }
+        if let next {
+            let response = HTTPURLResponse(url: current, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": next.absoluteString])!
+            var redirected = URLRequest(url: next)
+            redirected.setValue(request.value(forHTTPHeaderField: "User-Agent"), forHTTPHeaderField: "User-Agent")
+            redirected.setValue("private-value", forHTTPHeaderField: "Authorization")
+            redirected.setValue("private-value", forHTTPHeaderField: "Cookie")
+            client!.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+            client!.urlProtocolDidFinishLoading(self)
+        } else {
+            let response = HTTPURLResponse(url: current, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "video/mp4", "Content-Length": String(Self.payload.count)])!
+            client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: Self.payload)
+            client!.urlProtocolDidFinishLoading(self)
+        }
+    }
+}
+
+@main
+private struct DownloadManagerHarness {
+    @MainActor static func main() async {
+        do {
+            let args = CommandLine.arguments
+            let fixture = args.count == 3 && args[1] == "--video" ? URL(fileURLWithPath: args[2]) : nil
+            CDNProtocol.payload = try fixture.map { try Data(contentsOf: $0) } ??
+                Data([0, 0, 0, 24] + Array("ftypisom".utf8) + [0, 0, 0, 0] + Array("isommp42".utf8) + Array(repeating: 0, count: 256))
+            try require(MediaValidation.hasVideoContainerHeader(CDNProtocol.payload), "Fixture must have a supported video header")
+            let manager = DownloadManager(makeConfiguration: {
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [CDNProtocol.self]
+                return config
+            })
+            let timeout = Task { try await Task.sleep(nanoseconds: 20_000_000_000); manager.cancel() }
+            defer { timeout.cancel() }
+            var cases = [String]()
+
+            @MainActor func verifySuccess() async throws {
+                CDNProtocol.mode = .valid; CDNProtocol.visited = []
+                let file = try await manager.download(CDNProtocol.start, referer: nil, cookies: [])
+                defer { TransferFiles.remove(file) }
+                let bytes = try Data(contentsOf: file)
+                try require(bytes == CDNProtocol.payload, "Downloaded bytes changed")
+                try require(CDNProtocol.visited.compactMap(\.url) == [CDNProtocol.start, CDNProtocol.first, CDNProtocol.second], "Redirect URL bytes were rewritten or a hop was missing")
+                for request in CDNProtocol.visited.dropFirst() {
+                    try require(request.value(forHTTPHeaderField: "Authorization") == nil && request.value(forHTTPHeaderField: "Cookie") == nil, "Credentials forwarded to delivery host")
+                }
+            }
+            try await verifySuccess()
+            cases += ["resigned-and-relocated-URL-preserved", "downloaded-bytes-preserved", "redirect-credentials-stripped"]
+
+            for (mode, reason, host) in [(CDNProtocol.Mode.unknown, "untrustedDestination", "unknown.example"),
+                                        (.downgrade, "unsafeDestination", "v3.douyinvod.com"),
+                                        (.loop, "redirectLimit", "v3.douyinvod.com")] {
+                CDNProtocol.mode = mode; CDNProtocol.visited = []
+                do {
+                    let unexpected = try await manager.download(CDNProtocol.start, referer: nil, cookies: [])
+                    TransferFiles.remove(unexpected)
+                    throw HarnessFailure(message: "Expected rejection: \(reason)")
+                } catch {
+                    let message = error.localizedDescription
+                    try require(message.contains(reason) && message.contains(host) && !message.contains("private-value"), "Missing or unsafe rejection diagnostic: \(message)")
+                }
+                cases.append("blocked-" + reason)
+            }
+            try await verifySuccess()
+            cases.append("new-download-succeeds-after-rejection")
+            let result: [String: Any] = ["actualAppDownloadManagerUsed": true,
+                "mockedNetwork": true, "freshNetworkRun": false, "networkToPhotosRun": false,
+                "casesPassed": cases.count, "cases": cases, "downloadedBytes": CDNProtocol.payload.count]
+            let data = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+            print(String(decoding: data, as: UTF8.self))
+        } catch {
+            fputs("FAIL: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+}
