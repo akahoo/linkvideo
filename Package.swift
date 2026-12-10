@@ -12,7 +12,7 @@ let package = Package(
         .target(
             name: "DouCunCore",
             path: "DouCun/Core",
-            sources: ["ShareLink.swift", "VideoParser.swift", "MediaValidation.swift", "AlbumSavePolicy.swift", "PendingAlbumSave.swift"]
+            sources: ["ShareLink.swift", "VideoParser.swift", "MediaValidation.swift", "AlbumSavePolicy.swift", "PendingAlbumSave.swift", "ImageAudio.swift"]
         ),
         .testTarget(
             name: "DouCunCoreTests",

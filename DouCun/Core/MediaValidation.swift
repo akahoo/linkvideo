@@ -3,6 +3,20 @@ import Foundation
 public enum MediaValidation {
     public static let maximumBytes: Int64 = 500 * 1024 * 1024
     public static let maximumImageBytes: Int64 = 30 * 1024 * 1024
+    public static let maximumAudioBytes: Int64 = 80 * 1024 * 1024
+
+    public static func audioFileExtension(_ data: Data) -> String? {
+        let bytes = [UInt8](data.prefix(64))
+        if bytes.starts(with: [0x49, 0x44, 0x33]) { return "mp3" }
+        if bytes.count >= 2, bytes[0] == 0xff, bytes[1] & 0xf6 == 0xf0 { return "aac" }
+        if bytes.count >= 4, bytes[0] == 0xff, bytes[1] & 0xe0 == 0xe0 { return "mp3" }
+        if bytes.count >= 12, String(bytes: bytes[0..<4], encoding: .ascii) == "RIFF",
+           String(bytes: bytes[8..<12], encoding: .ascii) == "WAVE" { return "wav" }
+        if hasVideoContainerHeader(data) { return "m4a" }
+        if bytes.count >= 16, String(bytes: bytes[4..<8], encoding: .ascii) == "ftyp",
+           ["M4A ", "M4B ", "M4P "].contains(String(bytes: bytes[8..<12], encoding: .ascii) ?? "") { return "m4a" }
+        return nil
+    }
 
     /// Container identification only. The caller must also decode/validate the complete image.
     public static func imageFileExtension(_ data: Data) -> String? {

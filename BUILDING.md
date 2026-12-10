@@ -1,4 +1,4 @@
-# 构建和验证DouCun 1.6
+# 构建和验证DouCun 1.7
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v12-unsigned.ipa`
-- `DouCun-iOS-source-v12.zip`
+- `DouCun-v13-unsigned.ipa`
+- `DouCun-iOS-source-v13.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -56,7 +56,7 @@ node scripts/test-media-capture.cjs
 python3 scripts/validate-config.py
 ```
 
-纯源码包不附带私有捕获。默认 Swift 141 项中 6 项因缺少可选文件 skip，其他 135 项运行；Node 默认运行 61 和 44 项。指定原始私有样本时，Swift 可运行全部 141 项；`.validation` 中存在对应历史捕获时，Node 运行 62 和 47 项。
+纯源码包不附带私有捕获。默认 Swift 152 项中 6 项因缺少可选文件 skip，其他 146 项运行；Node 默认运行 70 和 47 项。指定原始私有样本时，Swift 可运行全部 152 项；`.validation` 中存在对应历史捕获时，Node 运行 71 和 50 项。
 
 Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON`、`DOUCUN_SANTABARBARA_NETWORK_JSON`、`DOUCUN_WEBKIT_GALLERY_JSON`、`DOUCUN_WEBKIT_VIDEO_JSON`、`DOUCUN_GALLERY_HTML`、`DOUCUN_VIDEO_HTML`。这些样本只用于离线解析回归，不能证明当前网站或相册已重新验收。
 
@@ -74,7 +74,7 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 12` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 13` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
@@ -91,3 +91,13 @@ python3 scripts/run-background-qa.py --photo /absolute/path/test.jpg --video /ab
 保存操作开始前调用 UIKit beginBackgroundTask，结束或系统到期时及时释放；到期后保留未完成项目编号，回到前台继续。此机制不会赋予无限后台运行时间，也没有添加无关的音频、定位或后台模式。解析仍需网页可用；进程重启后重新解析原作品以获取新媒体地址，不持久化媒体直链或 Cookie。
 
 Apple 机制：[后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。
+
+## 单图配乐相册验收
+
+```sh
+python3 scripts/run-image-audio-qa.py --photo /absolute/path/test.jpg
+```
+
+脚本使用自己创建的 DouCun Image Audio QA 模拟器、本地图片和生成的 7 秒 PCM 测试音。合成检查从音轨第 1 秒起取 2.5 秒，验证 MP4 视频 / 音轨、实际解码后的非零声音、相册资产类型与数量，以及失败提示、仅存原图、静态升级、去重、多图、后台完成、到期和重启恢复。相册计数只读测试模拟器数据库，正式版不增加相册读取权限。
+
+合成使用 AVAssetWriter 生成完整画布的 H.264 静态画面，再以 AVMutableComposition 和 AVAssetExportSession 合成音轨为 MP4。最长输出 10 分钟，单个音轨文件最大 80 MB；画面长边 1920、短边 1080 内，保持比例，偶数尺寸适配编码。音轨按页面明确提供的秒数片段处理，否则使用实际下载音轨的完整时长；不猜测不明确的毫秒 / 秒字段，不声称能恢复未公开的旁白。

@@ -16,7 +16,7 @@ struct BrowserSnapshot {
 @MainActor
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var webView: WKWebView
-    @Published private(set) var message = "图集请打开并滑动图片，视频请先播放，再点“检测图片/视频”。"
+    @Published private(set) var message = "图集可滑动查看，单图配乐或视频可先点击播放，再点“检测图片/视频”。"
     @Published private(set) var detecting = false
     @Published private(set) var displayedHost = "抖音网页"
     @Published private(set) var isAutomaticallyResolving = false
@@ -195,10 +195,12 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             let index = entry["imageIndex"] as? Int
             let albumIndex = entry["albumIndex"] as? Int
             let motion = (entry["pairedVideoURLs"] as? [String] ?? []).prefix(8).compactMap { VideoParser.mediaURL($0) }
+            let audio = (entry["imageAudio"] as? [String: Any]).flatMap(ImageAudioTrack.fromDictionary)
             return VideoCandidate(url: url, source: entry["source"] as? String ?? "网页媒体", kind: kind,
                                   imageIndex: kind == .image && (index ?? 0) > 0 ? index : nil,
                                   alternativeURLs: alternatives, pairedVideoURLs: motion,
-                                  albumIndex: (albumIndex ?? 0) > 0 ? albumIndex : nil)
+                                  albumIndex: (albumIndex ?? 0) > 0 ? albumIndex : nil,
+                                  isSingleImagePost: entry["isSingleImagePost"] as? Bool == true, imageAudio: audio)
         }
         let cookies = await current.configuration.websiteDataStore.httpCookieStore.lvCookiesSnapshot()
         try Task.checkCancellation()
@@ -245,7 +247,11 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                             self.lastAutomaticDiagnostic = "当前只有图片预览，正在等待作品数据和可能的实况片段；可手动打开网页继续检查。"
                             continue
                         }
-                        let signature = items.map { $0.id + "|" + $0.pairedVideoURLs.map(\.absoluteString).joined(separator: "|") }
+                        let signature: [String] = items.map { item in
+                            let motion = item.pairedVideoURLs.map { $0.absoluteString }.joined(separator: "|")
+                            let audio = (item.imageAudio?.urls ?? []).map { $0.absoluteString }.joined(separator: "|")
+                            return [item.id, motion, audio].joined(separator: "|")
+                        }
                         guard previousImageSignature == signature else {
                             previousImageSignature = signature
                             continue

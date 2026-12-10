@@ -64,6 +64,7 @@ public enum AlbumSavePolicy {
     /// URL, and do not automatically save an unidentifiable work without handling it.
     public static func itemKey(workID: String, candidate: VideoCandidate, fallbackIndex: Int = 1) -> String {
         guard let workID = validWorkID(workID) else { return "" }
+        if candidate.isSingleImagePost { return "v3:\(workID):video:1" }
         if candidate.kind == .video, let index = candidate.albumIndex, index > 0 {
             // Separate namespace: the old work-global video key must not hide other clips.
             return "v2:\(workID):video:\(index)"
@@ -87,6 +88,7 @@ public enum AlbumSavePolicy {
               let kind = MediaKind(rawValue: String(parts[2])),
               let position = Int(parts[3]), position > 0, String(position) == String(parts[3]) else { return false }
         if parts[0] == "v2" { return kind == .video }
+        if parts[0] == "v3" { return kind == .video && position == 1 }
         guard parts[0] == "v1" else { return false }
         return kind != .video || position == 1
     }

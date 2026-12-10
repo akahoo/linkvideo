@@ -13,6 +13,8 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
     public let pairedVideoURLs: [URL]
     /// A standalone clip's original one-based slot in a mixed album; nil for legacy video mirrors.
     public let albumIndex: Int?
+    public let isSingleImagePost: Bool
+    public let imageAudio: ImageAudioTrack?
     public var hasPairedVideo: Bool { kind == .image && !pairedVideoURLs.isEmpty }
     public var id: String {
         if kind == .image { return "image:\(imageIndex ?? 0):\(url.absoluteString)" }
@@ -24,7 +26,8 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
         return ([url] + alternativeURLs).filter { seen.insert($0.absoluteString).inserted }
     }
     public init(url: URL, source: String, kind: MediaKind = .video, imageIndex: Int? = nil,
-                alternativeURLs: [URL] = [], pairedVideoURLs: [URL] = [], albumIndex: Int? = nil) {
+                alternativeURLs: [URL] = [], pairedVideoURLs: [URL] = [], albumIndex: Int? = nil,
+                isSingleImagePost: Bool = false, imageAudio: ImageAudioTrack? = nil) {
         self.url = url; self.source = source; self.kind = kind
         self.imageIndex = imageIndex; self.alternativeURLs = alternativeURLs
         self.albumIndex = albumIndex.flatMap { $0 > 0 ? $0 : nil }
@@ -32,6 +35,13 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
         self.pairedVideoURLs = kind == .image ? Array(pairedVideoURLs.compactMap {
             VideoParser.mediaURL($0.absoluteString)
         }.filter { pairedSeen.insert($0.absoluteString).inserted }.prefix(8)) : []
+        self.isSingleImagePost = isSingleImagePost && kind == .image && self.pairedVideoURLs.isEmpty
+        self.imageAudio = self.isSingleImagePost ? imageAudio : nil
+    }
+
+    public func withoutImageAudio() -> VideoCandidate {
+        VideoCandidate(url: url, source: source, kind: kind, imageIndex: imageIndex,
+                       alternativeURLs: alternativeURLs, pairedVideoURLs: pairedVideoURLs, albumIndex: albumIndex)
     }
 }
 
@@ -47,7 +57,7 @@ public struct ParsedPage {
 
 public enum VideoParser {
     private static let addressKeys: Set<String> = ["playaddr", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl"]
-    private static let ignoredKeys: Set<String> = ["music", "author", "cover", "origincover", "dynamiccover", "avatar", "avatarthumb", "avatarlarger", "avatarmedium", "thumbnail", "thumbnails", "poster", "tracking", "analytics", "config", "abparams", "commoncontext", "query"]
+    private static let ignoredKeys: Set<String> = ["music", "audio", "originalaudio", "originalsound", "audiotrack", "author", "cover", "origincover", "dynamiccover", "avatar", "avatarthumb", "avatarlarger", "avatarmedium", "thumbnail", "thumbnails", "poster", "tracking", "analytics", "config", "abparams", "commoncontext", "query"]
     private static let workKeys: Set<String> = ["awemedetail", "aweme", "item", "itemlist", "awemelist", "iteminfo", "itemstruct", "note"]
     // These roots are interpreted only inside one image slot, never at work scope.
     private static let pairedVideoKeys = ["video", "livephoto", "motionphoto", "pairedvideo", "livephotovideo", "livephotovideos", "motionvideo", "dynamicvideo", "clipvideo", "videourl", "videourllist", "motionurl"]
@@ -94,6 +104,7 @@ public enum VideoParser {
         var selectedWorkID: String?
         var sawWorkID = false, matchedTarget = false
         var found: [VideoCandidate] = [], videoSeen = Set<String>()
+        var largestKnownAlbum = 0
         var imagePositions: [String: Int] = [:]
         var missingVideoPositions = Set<Int>()
         var missingLivePositions = Set<Int>()
@@ -145,7 +156,8 @@ public enum VideoParser {
             }
             return result
         }
-        func collectImages(_ images: [Any], workID: String?) {
+        func collectImages(_ images: [Any], workID: String?, audio: ImageAudioTrack?) {
+            largestKnownAlbum = max(largestKnownAlbum, images.count)
             for (index, image) in images.prefix(50).enumerated() {
                 guard let dict = image as? [String: Any] else { continue }
                 let position = index + 1
@@ -184,6 +196,7 @@ public enum VideoParser {
                 let urls = raw.compactMap(imageURL).filter { seen.insert($0.absoluteString).inserted }
                 guard let primary = urls.first else { continue }
                 let paired = clipType == nil || clipType == 3 ? motion : []
+                let single = images.count == 1 && workID != nil && (clipType == nil || clipType == 2)
                 if clipType == 3 && paired.isEmpty { missingLivePositions.insert(position) }
                 let identity = "\(workID ?? expectedID ?? primary.absoluteString):\(position)"
                 if let offset = imagePositions[identity] {
@@ -196,12 +209,13 @@ public enum VideoParser {
                     let allPaired = (previous.pairedVideoURLs + paired).filter { mergedPairedSeen.insert($0.absoluteString).inserted }
                     found[offset] = VideoCandidate(url: previous.url, source: previous.source, kind: .image,
                                                    imageIndex: previous.imageIndex, alternativeURLs: Array(unique.dropFirst()),
-                                                   pairedVideoURLs: allPaired)
+                                                   pairedVideoURLs: allPaired, isSingleImagePost: single,
+                                                   imageAudio: audio ?? previous.imageAudio)
                 } else {
                     imagePositions[identity] = found.count
                     found.append(VideoCandidate(url: primary, source: "作品图片 \(position)", kind: .image,
                                                 imageIndex: position, alternativeURLs: Array(urls.dropFirst()),
-                                                pairedVideoURLs: paired))
+                                                pairedVideoURLs: paired, isSingleImagePost: single, imageAudio: audio))
                 }
             }
         }
@@ -224,7 +238,7 @@ public enum VideoParser {
             if isWork {
                 var album = field("images", in: dict) as? [Any] ?? []
                 if album.isEmpty, let imagePost { album = field("images", in: imagePost) as? [Any] ?? [] }
-                if !album.isEmpty { collectImages(album, workID: workID) }
+                if !album.isEmpty { collectImages(album, workID: workID, audio: ImageAudioTrack.fromWork(dict)) }
                 else if let video { collectVideo(video) }
                 else if workID != nil { collectVideo(dict) }
             }
@@ -269,6 +283,9 @@ public enum VideoParser {
         let messages = missing.map { "第\($0)项视频未取得，未把封面当成视频保存。" } +
             missingLive.map { "第\($0)项实况动态未取得，本次仅有静态图。" }
         let partial = messages.isEmpty ? nil : messages.joined(separator: " ")
+        if largestKnownAlbum != 1 || AlbumSavePolicy.preferredCandidates(found).count != 1 || !missing.isEmpty || !missingLive.isEmpty {
+            found = found.map { $0.isSingleImagePost ? $0.withoutImageAudio() : $0 }
+        }
         let diagnostic = partial ?? (found.isEmpty ? visibleDiagnostic(html) : nil)
         return ParsedPage(title: title, candidates: found, unavailable: found.isEmpty && diagnostic != nil, diagnostic: diagnostic)
     }
