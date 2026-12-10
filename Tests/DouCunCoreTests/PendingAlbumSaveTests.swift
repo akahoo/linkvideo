@@ -52,4 +52,17 @@ final class PendingAlbumSaveTests: XCTestCase {
         job.markProcessed(keys[0]); job.markProcessed(keys[2])
         XCTAssertTrue(job.isComplete)
     }
+
+    func testRetiredSoundtrackTaskResumesAsOneStaticPhoto() throws {
+        let old = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: ["v3:123456:video:1"], force: true, createdAt: now, now: now))
+        let restored = try PendingAlbumSave.decode(JSONEncoder().encode(old), now: now)
+        XCTAssertEqual(restored.remainingKeys, [first])
+        XCTAssertTrue(restored.force)
+        XCTAssertEqual(restored.createdAt, now)
+    }
+
+    func testRetiredTaskMigrationCollapsesAnExistingStaticIdentity() throws {
+        let old = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: [first, "v3:123456:video:1"], force: false, createdAt: now, now: now))
+        XCTAssertEqual(try PendingAlbumSave.decode(JSONEncoder().encode(old), now: now).remainingKeys, [first])
+    }
 }

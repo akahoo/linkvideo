@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import plistlib
+import shutil
 import struct
 import subprocess
 import zipfile
@@ -18,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.7.1'
-BUILD = 14
+VERSION = '1.7.2'
+BUILD = 15
 APP_NAME = 'DouCun'
 
 
@@ -85,8 +86,9 @@ def verify_app(app):
     macho = run(['xcrun', 'vtool', '-show-build', str(binary)])
     assert 'platform IOS\n' in macho and 'minos 16.0' in macho and 'sdk 18.2' in macho
     strings = run(['/usr/bin/strings', '-a', str(binary)])
-    for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__doucun_qa__', '--test-transfer-delay', '--test-background-expire-after', '--test-background-cancel-after', '--test-force-resave', '--test-await-background', '--test-image-audio-scenario', '--test-audio-failure', '--test-confirm-static-image']:
+    for marker in ['--test-manual-input', '--test-confirm-resave', '--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__doucun_qa__', '--test-transfer-delay', '--test-background-expire-after', '--test-background-cancel-after', '--test-force-resave', '--test-await-background', '--test-image-audio-scenario', '--test-audio-failure', '--test-confirm-static-image']:
         assert marker not in strings, f'Debug test entry remains: {marker}'
+    assert '单图配乐视频尚未保存'.encode('utf-8') not in binary.read_bytes()
     assert (APP_NAME + ' ' + VERSION).encode('utf-8') in binary.read_bytes()
     for name in ['VideoProbe.js', 'MediaCapture.js']:
         assert digest(app / name) == digest(ROOT / 'DouCun/Resources' / name)
@@ -112,15 +114,60 @@ def source_files():
             yield path
 
 
+def build_direct_swiftc(app, log):
+    """Compile this dependency-free target when Xcode's build services are unavailable."""
+    developer = Path(os.environ['DEVELOPER_DIR'])
+    compiler = developer / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'
+    sdk = (developer / 'Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk').resolve()
+    sources = sorted((ROOT / 'DouCun').rglob('*.swift'))
+    # Require exactly the target's current source files, including every project reference.
+    project = json.loads(run(['plutil', '-convert', 'json', '-o', '-', str(ROOT / 'DouCun.xcodeproj/project.pbxproj')]))
+    objects = project['objects']
+    phase = next(value for value in objects.values() if value.get('isa') == 'PBXSourcesBuildPhase')
+    expected = [objects[objects[item]['fileRef']]['path'] for item in phase['files']]
+    assert sorted(path.name for path in sources) == sorted(expected)
+    app.mkdir(parents=True, exist_ok=True)
+    command = [str(compiler), '-sdk', str(sdk), '-target', 'arm64-apple-ios16.0',
+               '-swift-version', '5', '-O', '-whole-module-optimization', '-parse-as-library',
+               '-module-name', APP_NAME, '-emit-executable',
+               '-module-cache-path', str(app.parent / 'ModuleCache'),
+               '-Xlinker', '-platform_version', '-Xlinker', 'ios',
+               '-Xlinker', '16.0', '-Xlinker', '18.2',
+               '-Xlinker', '-no_adhoc_codesign', '-Xlinker', '-rpath',
+               '-Xlinker', '@executable_path/Frameworks', '-Xlinker', '-dead_strip',
+               *map(str, sources), '-o', str(app / APP_NAME)]
+    with log.open('w') as output:
+        result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise SystemExit(f'Swift compiler exited {result.returncode}; no IPA packaged. See {log}')
+    template = (ROOT / 'DouCun/Resources/Info.plist').read_text()
+    for key, value in {'DEVELOPMENT_LANGUAGE': 'zh-Hans', 'EXECUTABLE_NAME': APP_NAME,
+                       'PRODUCT_BUNDLE_IDENTIFIER': 'com.personal.LinkVideo', 'PRODUCT_NAME': APP_NAME,
+                       'MARKETING_VERSION': VERSION, 'CURRENT_PROJECT_VERSION': str(BUILD)}.items():
+        template = template.replace('$(' + key + ')', value)
+    assert '$(' not in template
+    info = plistlib.loads(template.encode())
+    info.update({'MinimumOSVersion': '16.0', 'CFBundleSupportedPlatforms': ['iPhoneOS'],
+                 'UIDeviceFamily': [1, 2]})
+    (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+    (app / 'PkgInfo').write_bytes(b'APPL????')
+    for name in ['VideoProbe.js', 'MediaCapture.js']:
+        shutil.copy2(ROOT / 'DouCun/Resources' / name, app / name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle-icons', action='store_true')
+    parser.add_argument('--direct-swiftc', action='store_true',
+                        help='Compile the dependency-free Release target with the Xcode Swift compiler directly; requires --bundle-icons.')
     parser.add_argument('--skip-build', action='store_true', help='Package a previously verified build if its source fingerprint is unchanged.')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist')
     args = parser.parse_args()
+    if args.direct_swiftc and not args.bundle_icons:
+        parser.error('--direct-swiftc requires --bundle-icons')
     os.environ.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
     LOGS.mkdir(exist_ok=True)
-    mode = 'bundle-icons' if args.bundle_icons else 'catalog'
+    mode = 'direct-swiftc' if args.direct_swiftc else ('bundle-icons' if args.bundle_icons else 'catalog')
     derived = ROOT / ('.build-release-doucun-' + mode)
     app = derived / 'Build/Products/Release-iphoneos/DouCun.app'
     receipt = LOGS / ('release-receipt-' + mode + '.json')
@@ -130,6 +177,13 @@ def main():
         assert previous['sourceFiles'] == fingerprint, 'Source changed; build again.'
         verified = verify_app(app)
         assert previous['artifact'] == verified, 'Build product changed; build again.'
+    elif args.direct_swiftc:
+        log = LOGS / 'release-direct-swiftc.log'
+        print('Compiling Release arm64 with Xcode Swift compiler; log:', log, flush=True)
+        build_direct_swiftc(app, log)
+        install_bundle_icons(app)
+        verified = verify_app(app)
+        receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     else:
         command = ['xcodebuild', '-project', 'DouCun.xcodeproj', '-scheme', 'DouCun',
                    '-configuration', 'Release', '-sdk', 'iphoneos', '-destination', 'generic/platform=iOS',
@@ -144,7 +198,7 @@ def main():
             result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
         if result.returncode:
             lines = [line for line in log.read_text().splitlines() if 'error:' in line or '** BUILD' in line]
-            raise SystemExit('\n'.join(lines[-12:]) + '\nBuild failed; no IPA packaged. See ' + str(log))
+            raise SystemExit('\n'.join(lines[-12:]) + f'\nBuild exited {result.returncode}; no IPA packaged. See ' + str(log))
         if args.bundle_icons:
             install_bundle_icons(app)
         verified = verify_app(app)
@@ -168,7 +222,9 @@ def main():
     info_path = ROOT / 'BUILD-INFO.json'
     build_info = json.loads(info_path.read_text())
     build_info.update(verified)
-    build_info.update({'newIPAProduced': True, 'ipaSHA256': digest(ipa), 'iconPackaging': mode,
+    build_info.update({'newIPAProduced': True, 'ipaSHA256': digest(ipa),
+                       'iconPackaging': 'bundle-icons' if args.bundle_icons else 'catalog',
+                       'buildEngine': 'direct-swiftc' if args.direct_swiftc else 'xcodebuild',
                        'iconSourceSHA256': digest(ICON), 'sourceFingerprint': fingerprint})
     info_path.write_text(json.dumps(build_info, ensure_ascii=False, indent=2) + '\n')
     source_zip = output / f'{APP_NAME}-iOS-source-v{BUILD}.zip'
@@ -185,7 +241,7 @@ def main():
     (output / 'SHA256SUMS.txt').write_text(''.join(value + '  ' + name + '\n' for name, value in checksums.items()))
     (output / 'BUILD-INFO.json').write_bytes(info_path.read_bytes())
     print(json.dumps({'files': {name: str(output / name) for name in checksums}, 'sha256': checksums,
-                      'verification': verified, 'iconPackaging': mode}, ensure_ascii=False, indent=2))
+                      'verification': verified, 'iconPackaging': build_info['iconPackaging'], 'buildEngine': build_info['buildEngine']}, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

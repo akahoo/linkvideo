@@ -1,0 +1,74 @@
+import Foundation
+import XCTest
+@testable import DouCunCore
+
+final class MediaRedirectTests: XCTestCase {
+    private let original = URL(string: "https://v5-ex-wha.douyinvod.com/hash/video/tos/clip/?a=1128&signature=a%2Fb&ratio=720p")!
+    private let first = URL(string: "https://route.vegslb.com/v5-ex-wha.douyinvod.com/hash/video/tos/clip/?a=1128&signature=a%2Fb&ratio=720p&bdcdn_rkey=one&real_host=v5-ex-wha.douyinvod.com")!
+    private let second = URL(string: "https://route.bdcgslb.com/v5-ex-wha.douyinvod.com/hash/video/tos/clip/?signature=a%2Fb&ratio=720p&real_host=v5-ex-wha.douyinvod.com&jump_ttl=1&bdcdn_rkey=two&a=1128")!
+
+    func testObservedTwoStageDeliveryChainIsAcceptedAsSameVideo() {
+        XCTAssertTrue(MediaRedirectPolicy.allows(first, from: original, kind: .video))
+        XCTAssertTrue(MediaRedirectPolicy.allows(second, from: first, kind: .video, hop: 3))
+        XCTAssertNil(VideoParser.mediaURL(first.absoluteString), "Delivery hosts remain redirect-only")
+        XCTAssertNil(VideoParser.mediaURL(second.absoluteString))
+    }
+
+    func testOrdinaryTrustedCDNRedirectStillWorks() {
+        let source = URL(string: "https://aweme.snssdk.com/aweme/v1/play/?video_id=v1test")!
+        XCTAssertTrue(MediaRedirectPolicy.allows(original, from: source, kind: .video))
+    }
+
+    func testObservedBase64RealHostIsAcceptedAcrossBothDeliveryHops() {
+        // The captured CDN chain uses base64 here; its second hop percent-encodes '='.
+        let encodedHost = "djUtZXgtd2hhLmRvdXlpbnZvZC5jb20="
+        let a = URL(string: first.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=" + encodedHost))!
+        let b = URL(string: second.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=" + encodedHost.replacingOccurrences(of: "=", with: "%3D")))!
+        XCTAssertTrue(MediaRedirectPolicy.allows(a, from: original, kind: .video, hop: 2))
+        XCTAssertTrue(MediaRedirectPolicy.allows(b, from: a, kind: .video, hop: 3))
+    }
+
+    func testEncodedRealHostMustStillMatchTheTrustedAsset() {
+        for host in ["evil.example", "v3.douyinvod.com", "127.0.0.1"] {
+            let encodedHost = Data(host.utf8).base64EncodedString()
+            let changed = URL(string: first.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=" + encodedHost))!
+            XCTAssertFalse(MediaRedirectPolicy.allows(changed, from: original, kind: .video))
+        }
+        let malformed = URL(string: first.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=%%%"))!
+        XCTAssertFalse(MediaRedirectPolicy.allows(malformed, from: original, kind: .video))
+        let duplicate = URL(string: first.absoluteString + "&real_host=djUtZXgtd2hhLmRvdXlpbnZvZC5jb20%3D")!
+        XCTAssertFalse(MediaRedirectPolicy.allows(duplicate, from: original, kind: .video))
+    }
+
+    func testAliasesCannotChangeResourcePathOriginalHostOrSignedQuery() {
+        for value in [first.absoluteString.replacingOccurrences(of: "/hash/", with: "/other/"),
+                      first.absoluteString.replacingOccurrences(of: "signature=a%2Fb", with: "signature=changed"),
+                      first.absoluteString.replacingOccurrences(of: "v5-ex-wha.douyinvod.com", with: "v3.douyinvod.com"),
+                      first.absoluteString + "&unexpected=1",
+                      first.absoluteString + "&signature=extra",
+                      first.absoluteString.replacingOccurrences(of: "real_host=v5-ex-wha.douyinvod.com", with: "real_host=evil.example")] {
+            XCTAssertFalse(MediaRedirectPolicy.allows(URL(string: value)!, from: original, kind: .video), value)
+        }
+    }
+
+    func testUnknownDeliveryHostsDowngradesCredentialsAndPortsAreRejected() {
+        for value in [first.absoluteString.replacingOccurrences(of: "route.vegslb.com", with: "vegslb.com.evil.example"),
+                      first.absoluteString.replacingOccurrences(of: "route.vegslb.com", with: "unknown.example"),
+                      first.absoluteString.replacingOccurrences(of: "https:", with: "http:"),
+                      first.absoluteString.replacingOccurrences(of: "https://", with: "https://user:pass@"),
+                      first.absoluteString.replacingOccurrences(of: "route.vegslb.com", with: "route.vegslb.com:8443"),
+                      first.absoluteString.replacingOccurrences(of: "v5-ex-wha.douyinvod.com", with: "127.0.0.1")] {
+            XCTAssertFalse(MediaRedirectPolicy.allows(URL(string: value)!, from: original, kind: .video), value)
+        }
+        XCTAssertFalse(MediaRedirectPolicy.allows(first, from: URL(string: "https://evil.example/video.mp4")!, kind: .video))
+    }
+
+    func testHopLimitAndPhotoPolicyRemainBounded() {
+        XCTAssertTrue(MediaRedirectPolicy.allows(first, from: original, kind: .video, hop: 8))
+        XCTAssertFalse(MediaRedirectPolicy.allows(first, from: original, kind: .video, hop: 9))
+        XCTAssertFalse(MediaRedirectPolicy.allows(first, from: original, kind: .video, hop: 0))
+        XCTAssertFalse(MediaRedirectPolicy.allows(first, from: original, kind: .image))
+        let photo = URL(string: "https://p3.douyinpic.com/a.jpg?signature=a%2Fb")!
+        XCTAssertTrue(MediaRedirectPolicy.allows(photo, from: photo, kind: .image))
+    }
+}

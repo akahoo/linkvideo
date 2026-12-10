@@ -488,29 +488,14 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
     assert.equal(detected.candidates.filter(item => item.kind === 'image').length, 10);
     assert.ok(detected.candidates.every(item => !item.pairedVideoURLs));
   });
-
-  await test('single image capture retains minimal validated soundtrack without music profile data', () => {
+  await test('single static photo capture omits all soundtrack fields', () => {
     const env = setup();
-    const voice = 'https://sf3-cdn-tos.douyinstatic.com/obj/ies-music/voice.mp3?token=a%2Fb';
-    xhrResponse(env, work({images: [{url_list: [image]}], music: {play_url: {url_list: [voice]}, author: 'not retained', cover_hd: {url_list: [image]}}}));
-    assert.equal(env.records()[0].audio_track.urls[0], voice);
-    assert.doesNotMatch(JSON.stringify(env.records()), /not retained|cover_hd/);
-    env.context.document = {title: 'test', body: {innerText: ''}, querySelectorAll: () => [], getElementById: () => null};
-    env.context.location.pathname = new URL(page).pathname;
-    const result = plain(vm.runInContext(probe, env.context, {timeout: 1000}));
-    assert.equal(result.candidates[0].isSingleImagePost, true);
-    assert.equal(result.candidates[0].imageAudio.urls[0], voice);
-  });
-  await test('multi-image capture omits global music and does not collect recommendations', () => {
-    const env = setup();
-    xhrResponse(env, work({images: [{url_list: [image]}, {url_list: [image]}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/a.mp3']}}}));
-    assert.equal(env.records()[0].audio_track, undefined);
-  });
-  await test('audio capture rejects spoofed hosts and music-cover fallbacks', () => {
-    for (const music of [{play_url: {url_list: ['https://douyinstatic.com.evil.example/a.mp3']}}, {cover_hd: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/a.mp3']}}]) {
-      const env = setup(); xhrResponse(env, work({images: [{url_list: [image]}], music}));
-      assert.equal(env.records()[0].audio_track, undefined);
-    }
+    xhrResponse(env, work({images: [{url_list: [image]}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/music.mp3']}}}));
+    const record = env.records()[0];
+    assert.equal(record.images.length, 1);
+    assert.equal(record.audio_track, undefined);
+    assert.equal(record.music, undefined);
+    assert.doesNotMatch(JSON.stringify(record), /music\.mp3/);
   });
 
   console.log(`\n${passed} MediaCapture tests passed. Mock page-issued requests only; no network or WebView.`);

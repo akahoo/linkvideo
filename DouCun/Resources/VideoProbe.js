@@ -13,7 +13,7 @@
   const ignored = new Set(['music', 'audio', 'originalaudio', 'originalsound', 'audiotrack', 'author', 'cover', 'origincover', 'dynamiccover', 'avatar', 'avatarthumb', 'avatarmedium', 'avatarlarge', 'user', 'comments', 'commentlist']);
   const addresses = new Set(['playaddr', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl']);
   const recommendationKey = key => /recommend|related|suggest/.test(normalize(key));
-  const found = [], videoSeen = new Set(), albums = [], audioByWork = new Map();
+  const found = [], videoSeen = new Set(), albums = [];
   let hasBlob = false, workTitle = '', walkedNodes = 0;
 
   function safeURL(raw, kind) {
@@ -55,6 +55,8 @@
     const id = attribute(work, 'data-aweme-id') || attribute(work, 'data-item-id');
     return !expectedID || !id || id === expectedID;
   }
+
+
   function addressURLs(value, kind, depth = 0, result = []) {
     if (depth > 12 || value == null || result.length >= MAX_ALTERNATIVES + 1) return result;
     if (typeof value === 'string') {
@@ -102,47 +104,6 @@
     }
     return urls;
   }
-
-  function audioURL(raw) {
-    if (typeof raw !== 'string' || raw !== raw.trim() || raw.length > 16384) return null;
-    try {
-      const url = new URL(raw), host = url.hostname.toLowerCase();
-      const domains = ['douyinstatic.com', 'douyinvod.com', 'douyin.com', 'iesdouyin.com', 'bytecdn.com', 'ibytedtos.com', 'snssdk.com', 'amemv.com', 'pstatp.com', 'toutiaovod.com', 'volccdn.com', 'bytedance.com'];
-      if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || !domains.some(d => host === d || host.endsWith('.' + d))) return null;
-      if (/\.(?:jpe?g|png|gif|webp|heic|heif|avif|svg|ico|m3u8|mpd|m4s|ts|html?|json|js|css)$/i.test(url.pathname)) return null;
-      for (const [key, value] of url.searchParams) if (['mime', 'mimetype', 'contenttype', 'format'].includes(normalize(key)) && (/^image|mpegurl|dash\+xml/i.test(value))) return null;
-      return raw;
-    } catch (_) { return null; }
-  }
-  function workAudio(value) {
-    const get = (object, key) => {
-      if (!object || typeof object !== 'object' || Array.isArray(object)) return undefined;
-      const found = Object.keys(object).slice(0, 256).find(k => normalize(k) === key);
-      return found === undefined ? undefined : object[found];
-    };
-    const prior = get(value, 'audiotrack');
-    if (prior && Array.isArray(prior.urls)) {
-      const urls = [...new Set(prior.urls.slice(0, 8).map(audioURL).filter(Boolean))];
-      const start = prior.startSeconds ?? 0, duration = prior.durationSeconds;
-      if (urls.length && Number.isFinite(start) && start >= 0 && start <= 3600 && (duration == null || (Number.isFinite(duration) && duration > 0 && duration <= 600))) {
-        return {urls, source: prior.source === 'original' ? 'original' : 'music', startSeconds: start, ...(duration != null ? {durationSeconds: duration} : {})};
-      }
-    }
-    for (const name of ['originalaudio', 'originalsound', 'audio', 'music']) {
-      const root = get(value, name), urls = [];
-      let budget = 128;
-      function visit(item, depth = 0) {
-        if (depth >= 6 || budget-- <= 0 || urls.length >= 8) return;
-        if (typeof item === 'string') { const safe = audioURL(item); if (safe && !urls.includes(safe)) urls.push(safe); }
-        else if (Array.isArray(item)) item.slice(0, 16).forEach(v => visit(v, depth + 1));
-        else if (item && typeof item === 'object') for (const key of ['urllist', 'url', 'src']) visit(get(item, key), depth + 1);
-      }
-      for (const key of ['playurl', 'playaddr', 'audioaddr', 'audiourl']) visit(get(root, key));
-      if (urls.length) return {urls, source: name === 'music' ? 'music' : 'original', startSeconds: 0};
-    }
-    return null;
-  }
-
   function imageCandidate(urls, index, source, paired = []) {
     const candidate = {url: urls[0], source, kind: 'image', imageIndex: index};
     if (urls.length > 1) candidate.alternativeURLs = urls.slice(1, MAX_ALTERNATIVES + 1);
@@ -202,7 +163,6 @@
     const ownID = workID(value);
     if (expectedID && ownID && ownID !== expectedID) return;
     const ownerID = ownID || context.ownerID;
-    if (ownID && ownID === expectedID && !audioByWork.has(ownID)) { const track = workAudio(value); if (track) audioByWork.set(ownID, track); }
     const typedWork = !!ownID || value.aweme_type === 2 || value.aweme_type === 68 || value.awemeType === 2 || value.awemeType === 68;
     const workContext = context.workContext || typedWork;
     if ((typedWork || value.video || value.image_post_info || value.imagePostInfo) && (ownerID === expectedID || !workTitle)) {
@@ -243,8 +203,7 @@
     catch (_) { try { walk(JSON.parse(decodeURIComponent(raw))); } catch (_) { /* Changed data format. */ } }
   }
 
-  // Structured playback addresses take precedence over the share player's DOM,
-  // which can point to a watermarked download even while the work has a playback variant.
+  // Prefer structured playback over the share player DOM.
   document.querySelectorAll('video').forEach(video => {
     if (!belongsToTarget(video)) return;
     addVideo(video.currentSrc, '正在播放的视频');
@@ -323,24 +282,6 @@
       } else slots.set(slot, imageCandidate(urls, slot, '网页图集 · 第 ' + slot + ' 张'));
     });
     photos = [...slots.values()].sort((a, b) => a.imageIndex - b.imageIndex);
-  }
-  if (albums.length && albums[0].ownerID === expectedID && albums[0].slotCount === 1 && !missingVideoSlots.length && !missingLiveSlots.length && photos.length === 1 && photos[0].kind === 'image' && !photos[0].pairedVideoURLs?.length) {
-    photos[0].isSingleImagePost = true;
-    let track = audioByWork.get(expectedID);
-    // An actual player is useful only when its DOM owner explicitly identifies this work.
-    const players = [...document.querySelectorAll('audio'), ...document.querySelectorAll('video')];
-    const playing = players.filter(node => node.paused === false && !node.ended && Number.isFinite(node.currentTime) && node.currentTime > 0);
-    for (const node of players) {
-      if (node.closest?.('[data-e2e*="recommend"], [class*="recommend"], [class*="related"]')) continue;
-      const owner = node.closest?.('[data-aweme-id], [data-item-id], [data-note-id]');
-      const ownerID = owner?.getAttribute('data-aweme-id') || owner?.getAttribute('data-item-id') || owner?.getAttribute('data-note-id');
-      if (ownerID && ownerID !== expectedID) continue;
-      if (ownerID !== expectedID && !(playing.length === 1 && playing[0] === node)) continue;
-      const raw = [node.currentSrc, node.src, ...Array.from(node.querySelectorAll('source')).map(source => source.src)];
-      const urls = [...new Set(raw.map(audioURL).filter(Boolean))].slice(0, 8);
-      if (urls.length) { track = {urls, source: 'original', startSeconds: 0}; break; }
-    }
-    if (track) photos[0].imageAudio = track;
   }
   // Reserve the result budget for album slots; mirror video URLs must not displace photos.
   const unindexedVideos = photos.some(item => item.kind === 'video' && item.albumIndex != null) || missingVideoSlots.length ? [] : found;

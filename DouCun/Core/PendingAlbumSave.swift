@@ -33,6 +33,14 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
         let raw = try JSONDecoder().decode(Self.self, from: data)
         guard let validated = Self(page: raw.page, remainingKeys: raw.remainingKeys, force: raw.force,
                                    createdAt: raw.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
-        return validated
+        // The retired single-photo soundtrack task now resumes as the original still.
+        var seen = Set<String>()
+        let keys = validated.remainingKeys.map { keys in keys.map { key -> String in
+            let parts = key.split(separator: ":")
+            return parts[0] == "v3" ? "v1:\(parts[1]):image:1" : key
+        }.filter { seen.insert($0).inserted } }
+        guard let migrated = Self(page: validated.page, remainingKeys: keys, force: validated.force,
+                                  createdAt: validated.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
+        return migrated
     }
 }

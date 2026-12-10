@@ -34,7 +34,7 @@ function element(spec) {
   };
   return node;
 }
-function run({videos = [], audios = [], data, initial, ssr, captured, captureStatus, render, href = page, galleryImages = [], ordinaryImages = [], bodyText = '', scriptText = '', title = 'Test work'} = {}) {
+function run({videos = [], data, initial, ssr, captured, captureStatus, render, href = page, galleryImages = [], ordinaryImages = [], bodyText = '', scriptText = '', title = 'Test work'} = {}) {
   const url = new URL(href);
   return vm.runInNewContext(probe, {
     URL, Set, WeakSet, Map,
@@ -45,7 +45,6 @@ function run({videos = [], audios = [], data, initial, ssr, captured, captureSta
       body: {innerText: bodyText, textContent: bodyText + scriptText},
       querySelectorAll: selector => {
         if (selector === 'video') return videos.map(element);
-        if (selector === 'audio') return audios.map(element);
         assert.notEqual(selector, 'img', 'Must not harvest all page images');
         assert.ok(!selector.includes('og:image'), 'OpenGraph poster is not an album');
         if (selector === 'img') return ordinaryImages.map(element);
@@ -442,64 +441,26 @@ test('explicit LivePhotoClip without motion retains static image and warns', () 
   assert.equal(result.candidates[0].pairedVideoURLs, undefined);
   assert.match(result.diagnostic, /实况动态未取得/);
 });
-
-test('single static image exposes only its own validated soundtrack', () => {
-  const voice = 'https://sf3-cdn-tos.douyinstatic.com/obj/ies-music/voice.mp3?token=a%2Fb';
-  const item = photos(run({href: notePage, data: {aweme_id: target, images: [{url_list: [photo]}], music: {play_url: {url_list: [voice]}}}}))[0];
-  assert.equal(item.isSingleImagePost, true);
-  assert.equal(item.imageAudio.urls[0], voice);
-  assert.ok(!item.pairedVideoURLs);
-});
-test('missing soundtrack remains explicit without turning cover art into audio', () => {
-  const item = photos(run({data: {aweme_id: target, images: [{url_list: [photo]}], music: {cover_hd: {url_list: [media]}}}}))[0];
-  assert.equal(item.isSingleImagePost, true); assert.equal(item.imageAudio, undefined);
-});
-test('multi-image and partial galleries never get single-image soundtrack mode', () => {
-  for (const second of [photo2, 'http://bad.local/a.jpg']) {
-    const result = run({data: {aweme_id: target, images: [{url_list: [photo]}, {url_list: [second]}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/audio.mp3']}}}});
-    assert.ok(result.candidates.every(item => !item.isSingleImagePost && !item.imageAudio));
-  }
-});
-test('real Live Photos and explicit missing-live markers do not become soundtrack movies', () => {
-  for (const extra of [{video: {play_addr: {url_list: [media]}}}, {}]) {
-    const item = photos(run({data: {aweme_id: target, images: [{clip_type: 3, url_list: [photo], ...extra}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/audio.mp3']}}}}))[0];
-    assert.ok(!item.isSingleImagePost && !item.imageAudio);
-  }
-});
-test('recommendation audio cannot attach to the current image', () => {
-  const item = photos(run({data: {aweme_id: target, images: [{url_list: [photo]}], recommendations: [{aweme_id: other, music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/other.mp3']}}}]}}))[0];
+test('single static photo ignores available soundtrack and preserves image-only metadata', () => {
+  const result = run({data: {aweme_id: target, images: [{url_list: [photo]}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/music.mp3']}}}});
+  const item = photos(result)[0];
+  assert.equal(item.url, photo);
+  assert.equal(item.kind, 'image');
+  assert.equal(item.isSingleImagePost, undefined);
   assert.equal(item.imageAudio, undefined);
 });
-test('unsafe soundtrack links are discarded independently of picture validity', () => {
-  for (const voice of ['http://sf3-cdn-tos.douyinstatic.com/a.mp3', 'https://evil.example/a.mp3', 'https://sf3-cdn-tos.douyinstatic.com/a.m3u8', 'https://sf3-cdn-tos.douyinstatic.com/a.jpg']) {
-    const item = photos(run({data: {aweme_id: target, images: [{url_list: [photo]}], music: {play_url: {url_list: [voice]}}}}))[0];
-    assert.equal(item.imageAudio, undefined);
-  }
-});
-test('minimized captured audio preserves explicit clip timing and original source', () => {
-  const item = photos(run({captured: [{aweme_id: target, images: [{url_list: [photo]}], audio_track: {urls: ['https://sf3-cdn-tos.douyinstatic.com/a.m4a'], source: 'original', startSeconds: 1, durationSeconds: 2.5}}]}))[0];
-  assert.equal(item.imageAudio.startSeconds, 1); assert.equal(item.imageAudio.durationSeconds, 2.5); assert.equal(item.imageAudio.source, 'original');
+test('retired captured soundtrack metadata cannot change a single photo into a movie', () => {
+  const result = run({captured: [{aweme_id: target, images: [{url_list: [photo]}], audio_track: {urls: ['https://sf3-cdn-tos.douyinstatic.com/voice.mp3']}}]});
+  assert.equal(photos(result).length, 1);
+  assert.equal(photos(result)[0].imageAudio, undefined);
+  assert.equal(photos(result)[0].isSingleImagePost, undefined);
 });
 
-
-test('only the audio player explicitly owned by this work may override background music', () => {
-  const voice = 'https://sf3-cdn-tos.douyinstatic.com/voice.m4a';
-  const data = {aweme_id: target, images: [{url_list: [photo]}], music: {play_url: {url_list: ['https://sf3-cdn-tos.douyinstatic.com/music.mp3']}}};
-  const right = photos(run({data, audios: [{owner: target, currentSrc: voice}]}))[0];
-  assert.equal(right.imageAudio.source, 'original'); assert.equal(right.imageAudio.urls[0], voice);
-  const wrong = photos(run({data, audios: [{owner: other, currentSrc: voice}, {currentSrc: voice}]}))[0];
-  assert.notEqual(wrong.imageAudio.urls[0], voice);
-});
-
-
-test('a unique manually playing current-page audio can supply sound without an owner attribute', () => {
-  const voice = 'https://sf3-cdn-tos.douyinstatic.com/voice.m4a';
-  const data = {aweme_id: target, images: [{url_list: [photo]}]};
-  const active = {currentSrc: voice, paused: false, ended: false, currentTime: 1};
-  assert.equal(photos(run({data, audios: [active]}))[0].imageAudio.urls[0], voice);
-  assert.equal(photos(run({data, audios: [{...active, recommended: true}]}))[0].imageAudio, undefined);
-  assert.equal(photos(run({data, audios: [active, {...active}]}))[0].imageAudio, undefined);
-  assert.equal(photos(run({data, audios: [{...active, paused: true}]}))[0].imageAudio, undefined);
+test('retired original-audio metadata is never collected as an extra work video', () => {
+  const result = run({data: {aweme_id: target, images: [{url_list: [photo]}],
+    original_audio: {play_addr: {url_list: ['https://v3.douyinvod.com/voice.mp4']}}}});
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].kind, 'image');
 });
 
 console.log(`\n${passed} JavaScript detection tests passed. Mock DOM only; no network or real WebView used.`);

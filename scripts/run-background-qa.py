@@ -91,8 +91,9 @@ def main():
             raise RuntimeError('Timed out: ' + json.dumps(state(), ensure_ascii=False))
 
         def launch(scenario, *extra):
+            sim('terminate', device, BUNDLE, check=False)
             report.unlink(missing_ok=True)
-            sim('launch', '--terminate-running-process', device, BUNDLE, '--test-report',
+            sim('launch', device, BUNDLE, '--test-report',
                 '--test-live-scenario', scenario, '--test-transfer-delay', '3', '--test-await-background',
                 '--test-manual-input', 'local fixture', *extra)
             value = wait(lambda s: s['busy'] and bool(s['albumItems']))

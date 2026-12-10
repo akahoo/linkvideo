@@ -11,7 +11,7 @@ struct ContentView: View {
     @State private var debugStarted = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private var automaticContextAllowed: Bool { !showBrowser && store.resavePrompt == nil && store.imageAudioFallbackPrompt == nil }
+    private var automaticContextAllowed: Bool { !showBrowser && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
@@ -48,20 +48,6 @@ struct ContentView: View {
             .alert("再次保存到相册？", isPresented: Binding(get: { store.resavePrompt != nil }, set: { if !$0 { store.resavePrompt = nil } }), presenting: store.resavePrompt) { prompt in
                 Button("取消", role: .cancel) { store.resavePrompt = nil }
                 Button("再保存一份") { store.confirmResave(prompt) }
-            } message: { prompt in Text(prompt.message) }
-            .onChange(of: store.imageAudioFallbackPrompt?.id) { _ in
-                #if DEBUG && targetEnvironment(simulator)
-                if let prompt = store.imageAudioFallbackPrompt, ProcessInfo.processInfo.arguments.contains("--test-confirm-static-image") {
-                    store.confirmStaticImage(prompt)
-                    return
-                }
-                #endif
-                if store.imageAudioFallbackPrompt != nil { clipboard.suspendAutomaticCheck() }
-                else { resumePendingClipboard() }
-            }
-            .alert("单图配乐视频尚未保存", isPresented: Binding(get: { store.imageAudioFallbackPrompt != nil }, set: { if !$0 { store.imageAudioFallbackPrompt = nil } }), presenting: store.imageAudioFallbackPrompt) { prompt in
-                Button("暂不保存", role: .cancel) { store.imageAudioFallbackPrompt = nil }
-                Button("仅保存图片") { store.confirmStaticImage(prompt) }
             } message: { prompt in Text(prompt.message) }
             .task { if scenePhase == .active { becameActive() } }
         }
@@ -177,18 +163,12 @@ struct ContentView: View {
                 if candidate.hasPairedVideo {
                     Label("已取得配套动态片段", systemImage: "livephoto").font(.caption2).foregroundStyle(.teal)
                 }
-                if candidate.isSingleImagePost {
-                    Label(candidate.imageAudio == nil ? "单图配乐待检测" : "单图 + 配乐 / 语音 → 有声视频", systemImage: "music.note")
-                        .font(.caption2).foregroundStyle(.teal)
-                }
                 if store.liveFallbackKeys.contains(key) || (candidate.hasPairedVideo && store.savedKeys.contains(key) && !store.liveSavedKeys.contains(key)) {
                     Label("已保留静态图，实况可重试", systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
                 } else if store.liveSavedKeys.contains(key) {
                     Label("实况配对已写入相册", systemImage: "livephoto").font(.caption).foregroundStyle(.teal)
                 } else if store.savedKeys.contains(key) {
-                    Label(candidate.isSingleImagePost ? "已保存有声视频" : (candidate.kind == .image ? "已保存静态图片" : "已保存到相册"), systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.teal)
-                } else if store.hasSavedStaticImage(candidate) {
-                    Label("已保存原图，配乐视频可重试", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+                    Label(candidate.kind == .image ? "已保存静态图片" : "已保存到相册", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.teal)
                 } else if let error = store.failedItems[key] {
                     Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
                 } else {
@@ -197,7 +177,7 @@ struct ContentView: View {
                 Button {
                     clipboard.suspendAutomaticCheck()
                     store.saveCandidateToAlbum(candidate)
-                } label: { Label(candidate.isSingleImagePost ? "保存单图配乐视频" : (candidate.kind == .image ? "保存这张到相册" : "保存到我的 iPhone 相册"), systemImage: "photo.badge.plus") }
+                } label: { Label(candidate.kind == .image ? "保存这张到相册" : "保存到我的 iPhone 相册", systemImage: "photo.badge.plus") }
                     .font(.caption).buttonStyle(.bordered).disabled(store.busy)
             }
             Spacer(minLength: 0)
@@ -220,7 +200,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 1.7.1 · 视频保存修复").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 1.7.2 · 图片与视频").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
@@ -262,10 +242,6 @@ struct ContentView: View {
     private func runDebugStartIfRequested() -> Bool {
         #if DEBUG && targetEnvironment(simulator)
         let args = ProcessInfo.processInfo.arguments
-        if let index = args.firstIndex(of: "--test-image-audio-scenario"), args.indices.contains(index + 1) {
-            if !debugStarted { debugStarted = true; store.testImageAudioScenario(args[index + 1]) }
-            return true
-        }
         if let index = args.firstIndex(of: "--test-live-scenario"), args.indices.contains(index + 1) {
             if !debugStarted { debugStarted = true; store.testAlbumScenario(args[index + 1]) }
             return true

@@ -32,18 +32,6 @@ struct AlbumResavePrompt: Identifiable {
     let message: String
 }
 
-struct ImageAudioFallbackPrompt: Identifiable {
-    let id = UUID()
-    let workID: String
-    let candidate: VideoCandidate
-    let message: String
-}
-
-private struct ImageAudioSaveError: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
-}
-
 enum ImageSupport {
     static func validate(_ url: URL) throws {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -109,7 +97,6 @@ final class VideoStore: ObservableObject {
     @Published private(set) var failedItems: [String: String] = [:]
     @Published private(set) var thumbnails: [String: UIImage] = [:]
     @Published var resavePrompt: AlbumResavePrompt?
-    @Published var imageAudioFallbackPrompt: ImageAudioFallbackPrompt?
     @Published private(set) var waitingToResume = false
     let downloader = DownloadManager()
     private var operation: Task<Void, Never>?
@@ -142,9 +129,6 @@ final class VideoStore: ObservableObject {
     private var debugVerifiedLiveSubtype = false
     private var debugLivePhotoResourceTypes: [Int] = []
     private var debugReadPhotosAuthorization = -1
-    private var debugImageAudioDuration: Double = 0
-    private var debugImageAudioTracks = 0
-    private var debugImageAudioPeak: Double = 0
     private var debugDownloadedVideoURL = ""
     var imageCandidates: [VideoCandidate] { albumCandidates.filter { $0.kind == .image } }
     var videoCandidates: [VideoCandidate] { albumCandidates.filter { $0.kind == .video } }
@@ -156,27 +140,6 @@ final class VideoStore: ObservableObject {
     func isFullySaved(_ candidate: VideoCandidate) -> Bool {
         let key = itemKey(candidate)
         return ledger.contains(key) && (!candidate.hasPairedVideo || ledger.containsLivePhoto(key))
-    }
-
-    func hasSavedStaticImage(_ candidate: VideoCandidate) -> Bool {
-        guard candidate.isSingleImagePost else { return false }
-        return ledger.contains(itemKey(candidate.withoutImageAudio()))
-    }
-
-    private func recoverySelection(_ keys: [String]) -> [VideoCandidate] {
-        let wanted = Set(keys)
-        return albumCandidates.map { candidate in
-            let still = candidate.withoutImageAudio()
-            return candidate.isSingleImagePost && wanted.contains(itemKey(still)) && !wanted.contains(itemKey(candidate)) ? still : candidate
-        }.filter { wanted.contains(itemKey($0)) }
-    }
-
-    func confirmStaticImage(_ prompt: ImageAudioFallbackPrompt) {
-        guard !busy, imageAudioFallbackPrompt?.id == prompt.id, currentWorkID == prompt.workID else {
-            imageAudioFallbackPrompt = nil; return
-        }
-        imageAudioFallbackPrompt = nil; failedItems[itemKey(prompt.candidate)] = nil
-        startSaving([prompt.candidate.withoutImageAudio()], force: false, confirmIfAllSaved: true)
     }
 
     init() {
@@ -294,7 +257,7 @@ final class VideoStore: ObservableObject {
     private func resetSelection(for url: URL) {
         inputPage = url; pageURL = url; currentWorkID = nil
         candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []; liveFallbackKeys = []; title = "抖音作品"
-        resavePrompt = nil; imageAudioFallbackPrompt = nil; needsManualWeb = false; needsPhotosPermission = false; usedAutomaticWeb = false
+        resavePrompt = nil; needsManualWeb = false; needsPhotosPermission = false; usedAutomaticWeb = false
         motionInspectionIncomplete = false; mediaAvailabilityWarning = nil
     }
 
@@ -341,7 +304,7 @@ final class VideoStore: ObservableObject {
                 var selected = albumCandidates
                 if let keys = recovery?.remainingKeys {
                     let wanted = Set(keys)
-                    selected = recoverySelection(keys)
+                    selected = selected.filter { wanted.contains(itemKey($0)) }
                     guard Set(selected.map(itemKey)) == wanted else {
                         throw MediaOperationError(message: "部分未完成项目未能重新取得，请使用手动网页处理后重试。")
                     }
@@ -426,7 +389,7 @@ final class VideoStore: ObservableObject {
             try applyMedia(fallback.candidates, page: fallbackPage, title: fallback.title, diagnostic: fallback.diagnostic)
             motionInspectionIncomplete = true
             needsManualWeb = true
-            diagnostics.append("网页补充检测未完成：\(error.localizedDescription)。本次使用已取得的资源，不表示已完整取得动态或声音；可手动网页处理后再次保存。")
+            diagnostics.append("网页动态检测未完成：\(error.localizedDescription)。本次只使用已取得的静态照片；不表示原作品没有实况。可手动网页处理后再次保存。")
         }
     }
 
@@ -438,9 +401,6 @@ final class VideoStore: ObservableObject {
         if let title, !title.isEmpty { self.title = String(title.prefix(120)) }
         var seen = Set<String>()
         candidates = discovered.filter { seen.insert($0.id).inserted }
-        if AlbumSavePolicy.preferredCandidates(candidates).count != 1 {
-            candidates = candidates.map { $0.isSingleImagePost ? $0.withoutImageAudio() : $0 }
-        }
         guard !albumCandidates.isEmpty else { throw DouCunError.noVideo }
         mediaAvailabilityWarning = diagnostic.flatMap { $0.isEmpty ? nil : $0 }
         needsManualWeb = mediaAvailabilityWarning != nil
@@ -489,7 +449,7 @@ final class VideoStore: ObservableObject {
     }
 
     private func beginOperation() {
-        busy = true; isResolving = false; resavePrompt = nil; imageAudioFallbackPrompt = nil; needsPhotosPermission = false
+        busy = true; isResolving = false; resavePrompt = nil; needsPhotosPermission = false
         pauseRequested = false; waitingToResume = false
         beginBackgroundExecution()
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
@@ -570,11 +530,6 @@ final class VideoStore: ObservableObject {
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
                 if !applicationIsActive { throw error }
-                if let audioError = error as? ImageAudioSaveError, let workID = currentWorkID {
-                    imageAudioFallbackPrompt = ImageAudioFallbackPrompt(workID: workID, candidate: candidate,
-                        message: audioError.localizedDescription + "\n尚未保存此项。你可以重试配乐，或选择仅保存原图。")
-                    needsManualWeb = candidate.imageAudio == nil
-                }
                 failedThisOperation += 1; failedItems[key] = error.localizedDescription
                 diagnostics.append("第 \(candidate.imageIndex ?? index + 1) 项保存失败：\(error.localizedDescription)")
                 markProcessed(key)
@@ -594,7 +549,6 @@ final class VideoStore: ObservableObject {
     }
 
     private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> PhotoSaveOutcome {
-        if candidate.isSingleImagePost { return try await saveImageAudio(candidate, key: key) }
         let file = try await downloadValidated(candidate)
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
@@ -633,81 +587,6 @@ final class VideoStore: ObservableObject {
         return candidate.hasPairedVideo ? .staticFallback : .standard
     }
 
-    private func saveImageAudio(_ candidate: VideoCandidate, key: String) async throws -> PhotoSaveOutcome {
-        do {
-            guard let track = candidate.imageAudio else {
-                throw MediaOperationError(message: "这条作品只有一张静态图，但页面尚未提供可用配乐或语音。可打开网页播放后重新检测。")
-            }
-            let photo = try await downloadValidated(candidate)
-            defer { TransferFiles.remove(photo.url) }
-            if let image = await Task.detached(priority: .utility, operation: { ImageSupport.thumbnail(photo.url) }).value {
-                thumbnails[key] = UIImage(cgImage: image)
-            }
-            notify("正在下载这张图片的配乐 / 语音…")
-            let audio = try await downloadImageAudio(track)
-            defer { TransferFiles.remove(audio) }
-            try Task.checkCancellation()
-            notify("正在把单张图片和声音合成为有声视频…")
-            let movie = try await ImageAudioVideoBuilder.prepare(photoURL: photo.url, audioURL: audio, track: track)
-            defer { TransferFiles.remove(movie) }
-            #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("--test-report") {
-                let asset = AVURLAsset(url: movie)
-                debugImageAudioDuration = try await asset.load(.duration).seconds
-                debugImageAudioTracks = try await asset.loadTracks(withMediaType: .audio).count
-                debugImageAudioPeak = try await Self.testAudioPeak(movie)
-            }
-            #endif
-            try Task.checkCancellation()
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: movie, options: nil)
-            }
-            return .standard
-        } catch is CancellationError { throw CancellationError() }
-        catch let error as URLError where error.code == .cancelled { throw CancellationError() }
-        catch {
-            if !applicationIsActive { throw error }
-            throw ImageAudioSaveError(message: error.localizedDescription)
-        }
-    }
-
-    private func downloadImageAudio(_ track: ImageAudioTrack) async throws -> URL {
-        var lastError: Error = DouCunError.invalidAudio
-        for url in track.urls {
-            try Task.checkCancellation()
-            var temporary: URL?
-            do {
-                let file: URL
-                #if DEBUG && targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("--test-image-audio-scenario") {
-                    let docs = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-                    file = try TransferFiles.newURL(extension: "wav")
-                    temporary = file
-                    if ProcessInfo.processInfo.arguments.contains("--test-audio-failure") {
-                        try Data("not an audio file".utf8).write(to: file)
-                    } else { try FileManager.default.copyItem(at: docs.appendingPathComponent("image-audio-test.wav"), to: file) }
-                } else { file = try await downloader.downloadAudio(url, referer: pageURL, cookies: cookies) }
-                #else
-                file = try await downloader.downloadAudio(url, referer: pageURL, cookies: cookies)
-                #endif
-                temporary = file
-                let handle = try FileHandle(forReadingFrom: file)
-                let header = try handle.read(upToCount: 64) ?? Data(); try handle.close()
-                guard MediaValidation.audioFileExtension(header) != nil else { throw DouCunError.invalidAudio }
-                let asset = AVURLAsset(url: file)
-                let tracks = try await asset.loadTracks(withMediaType: .audio)
-                let protected = try await asset.load(.hasProtectedContent)
-                guard !tracks.isEmpty, !protected else { throw DouCunError.invalidAudio }
-                return file
-            } catch {
-                if let temporary { TransferFiles.remove(temporary) }
-                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-                lastError = error
-            }
-        }
-        throw lastError
-    }
-
     @discardableResult
     private func saveLivePhotoPair(photo: TemporaryMedia, video: TemporaryMedia) async throws -> String? {
         let resources = try await LivePhotoBuilder.prepare(photoURL: photo.url, videoURL: video.url)
@@ -738,7 +617,7 @@ final class VideoStore: ObservableObject {
 
     private func downloadValidated(_ candidate: VideoCandidate) async throws -> TemporaryMedia {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("--test-live-scenario") || ProcessInfo.processInfo.arguments.contains("--test-image-audio-scenario") {
+        if ProcessInfo.processInfo.arguments.contains("--test-live-scenario") {
             return try await testLocalFixture(candidate)
         }
         #endif
@@ -862,15 +741,11 @@ final class VideoStore: ObservableObject {
         }
         #if DEBUG && targetEnvironment(simulator)
         // Recreate only explicitly requested local fixtures after terminating a QA process.
-        if candidates.isEmpty, (ProcessInfo.processInfo.arguments.contains("--test-live-scenario") || ProcessInfo.processInfo.arguments.contains("--test-image-audio-scenario")),
+        if candidates.isEmpty, ProcessInfo.processInfo.arguments.contains("--test-live-scenario"),
            let workID = AlbumSavePolicy.workID(from: job.page), workID.hasPrefix("99990000000000000"),
            let keys = job.remainingKeys {
             let recovered = keys.map { key -> VideoCandidate in
                 let parts = key.split(separator: ":")
-                if parts[0] == "v3" {
-                    return VideoCandidate(url: URL(string: "https://p3.douyinpic.com/__doucun_qa__/still.jpg")!, source: "QA audio recovery", kind: .image, imageIndex: 1,
-                        isSingleImagePost: true, imageAudio: ImageAudioTrack(urls: [URL(string: "https://sf3-cdn-tos.douyinstatic.com/obj/ies-music/__doucun_qa__.wav")!], startSeconds: 1, durationSeconds: 2.5, source: "original"))
-                }
                 let kind = MediaKind(rawValue: String(parts[2]))!
                 return VideoCandidate(url: URL(string: kind == .image ? "https://p3.douyinpic.com/__doucun_qa__/still.jpg" : "https://v3.douyinvod.com/__doucun_qa__/motion.mov")!,
                     source: "QA recovery", kind: kind, imageIndex: kind == .image ? Int(parts[3]) : nil,
@@ -881,7 +756,7 @@ final class VideoStore: ObservableObject {
         #endif
         if currentWorkID == AlbumSavePolicy.workID(from: job.page), let keys = job.remainingKeys, !candidates.isEmpty {
             let wanted = Set(keys)
-            let selected = recoverySelection(keys)
+            let selected = albumCandidates.filter { wanted.contains(itemKey($0)) }
             if Set(selected.map(itemKey)) == wanted {
                 startSaving(selected, force: job.force, confirmIfAllSaved: false, recovering: true)
                 return true
@@ -910,52 +785,6 @@ final class VideoStore: ObservableObject {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    private static func testAudioPeak(_ url: URL) async throws -> Double {
-        let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return 0 }
-        let reader = try AVAssetReader(asset: asset)
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true,
-            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false
-        ])
-        guard reader.canAdd(output) else { return 0 }
-        reader.add(output); guard reader.startReading() else { throw reader.error ?? DouCunError.invalidDownload }
-        defer { reader.cancelReading() }
-        var peak: Float = 0
-        for _ in 0..<20 {
-            guard let sample = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(sample) else { break }
-            let count = CMBlockBufferGetDataLength(block)
-            guard count > 0, count <= 1024 * 1024 else { continue }
-            var bytes = Data(count: count)
-            let result = bytes.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count, destination: $0.baseAddress!) }
-            guard result == kCMBlockBufferNoErr else { continue }
-            bytes.withUnsafeBytes { buffer in
-                for value in buffer.bindMemory(to: Float.self) where value.isFinite { peak = max(peak, abs(value)) }
-            }
-        }
-        return Double(peak)
-    }
-
-    func testImageAudioScenario(_ scenario: String) {
-        guard !busy else { return }
-        let identities = ["album": "9999000000000000022", "missing": "9999000000000000023",
-                          "static-only": "9999000000000000023", "old-static-upgrade": "9999000000000000023",
-                          "failure": "9999000000000000024", "background": "9999000000000000026",
-                          "expiry": "9999000000000000027", "restart": "9999000000000000028", "full-audio": "9999000000000000029"]
-        let id = identities[scenario] ?? "9999000000000000021"
-        let page = URL(string: "https://www.douyin.com/note/\(id)")!
-        resetSelection(for: page); currentWorkID = id; title = "QA 单图配乐 · \(scenario)"
-        let image = URL(string: "https://p3.douyinpic.com/__doucun_qa__/still.jpg")!
-        let audio = ImageAudioTrack(urls: [URL(string: "https://sf3-cdn-tos.douyinstatic.com/obj/ies-music/__doucun_qa__.wav")!],
-                                    startSeconds: scenario == "full-audio" ? 0 : 1, durationSeconds: scenario == "full-audio" ? nil : 2.5, source: "original")!
-        candidates = scenario == "album" ? (1...2).map { VideoCandidate(url: image, source: "QA", kind: .image, imageIndex: $0) } :
-            [VideoCandidate(url: image, source: "QA", kind: .image, imageIndex: 1, isSingleImagePost: true,
-                            imageAudio: ["missing", "static-only"].contains(scenario) ? nil : audio)]
-        if scenario == "old-static-upgrade" { recordSuccessfulSave(itemKey(candidates[0].withoutImageAudio())) }
-        debugSaveRequests += 1
-        startSaving(candidates, force: false, confirmIfAllSaved: false)
-    }
-
     private func testLocalFixture(_ candidate: VideoCandidate) async throws -> TemporaryMedia {
         let args = ProcessInfo.processInfo.arguments
         let scenario = args.firstIndex(of: "--test-live-scenario").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } ?? ""
@@ -1075,9 +904,8 @@ final class VideoStore: ObservableObject {
         let report: [String: Any] = [
             "status": status, "error": isError, "busy": busy, "input": input,
             "downloadedVideoURL": debugDownloadedVideoURL,
+            "redirectHosts": downloader.debugRedirectHosts,
             "candidateSources": candidates.map { ["source": $0.source, "kind": $0.kind.rawValue, "urls": $0.urls.map(\.absoluteString)] as [String: Any] },
-            "imageAudioDuration": debugImageAudioDuration, "imageAudioTracks": debugImageAudioTracks,
-            "imageAudioPeak": debugImageAudioPeak, "imageAudioFallbackPending": imageAudioFallbackPrompt != nil,
             "applicationState": UIApplication.shared.applicationState.rawValue,
             "backgroundTaskActive": backgroundTaskID != .invalid, "waitingToResume": waitingToResume,
             "pendingSaveExists": pendingSave != nil, "pendingSaveKeys": pendingSave?.remainingKeys ?? [],
