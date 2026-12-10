@@ -1,0 +1,371 @@
+import Foundation
+
+public enum MediaKind: String, Codable, Sendable { case video, image }
+
+public struct VideoCandidate: Identifiable, Equatable, Sendable {
+    public let url: URL
+    public let source: String
+    public let kind: MediaKind
+    /// One-based album position; nil for video candidates.
+    public let imageIndex: Int?
+    public let alternativeURLs: [URL]
+    /// Optional motion clip paired with an image for an Apple Live Photo.
+    public let pairedVideoURLs: [URL]
+    /// A standalone clip's original one-based slot in a mixed album; nil for legacy video mirrors.
+    public let albumIndex: Int?
+    public var hasPairedVideo: Bool { kind == .image && !pairedVideoURLs.isEmpty }
+    public var id: String {
+        if kind == .image { return "image:\(imageIndex ?? 0):\(url.absoluteString)" }
+        if let albumIndex { return "video:\(albumIndex):\(url.absoluteString)" }
+        return url.absoluteString
+    }
+    public var urls: [URL] {
+        var seen = Set<String>()
+        return ([url] + alternativeURLs).filter { seen.insert($0.absoluteString).inserted }
+    }
+    public init(url: URL, source: String, kind: MediaKind = .video, imageIndex: Int? = nil,
+                alternativeURLs: [URL] = [], pairedVideoURLs: [URL] = [], albumIndex: Int? = nil) {
+        self.url = url; self.source = source; self.kind = kind
+        self.imageIndex = imageIndex; self.alternativeURLs = alternativeURLs
+        self.albumIndex = albumIndex.flatMap { $0 > 0 ? $0 : nil }
+        var pairedSeen = Set<String>()
+        self.pairedVideoURLs = kind == .image ? Array(pairedVideoURLs.compactMap {
+            VideoParser.mediaURL($0.absoluteString)
+        }.filter { pairedSeen.insert($0.absoluteString).inserted }.prefix(8)) : []
+    }
+}
+
+public struct ParsedPage {
+    public let title: String
+    public let candidates: [VideoCandidate]
+    public let unavailable: Bool
+    public let diagnostic: String?
+    public init(title: String, candidates: [VideoCandidate], unavailable: Bool, diagnostic: String? = nil) {
+        self.title = title; self.candidates = candidates; self.unavailable = unavailable; self.diagnostic = diagnostic
+    }
+}
+
+public enum VideoParser {
+    private static let addressKeys: Set<String> = ["playaddr", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl"]
+    private static let ignoredKeys: Set<String> = ["music", "author", "cover", "origincover", "dynamiccover", "avatar", "avatarthumb", "avatarlarger", "avatarmedium", "thumbnail", "thumbnails", "poster", "tracking", "analytics", "config", "abparams", "commoncontext", "query"]
+    private static let workKeys: Set<String> = ["awemedetail", "aweme", "item", "itemlist", "awemelist", "iteminfo", "itemstruct", "note"]
+    // These roots are interpreted only inside one image slot, never at work scope.
+    private static let pairedVideoKeys = ["video", "livephoto", "motionphoto", "pairedvideo", "livephotovideo", "livephotovideos", "motionvideo", "dynamicvideo", "clipvideo", "videourl", "videourllist", "motionurl"]
+    private static let pairedAddressKeys = ["playaddr", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl", "urllist", "downloadurllist", "url", "src", "mainurl"]
+    private static let videoDomains = ["douyin.com", "iesdouyin.com", "douyinvod.com", "bytecdn.com", "ibytedtos.com", "ixigua.com", "snssdk.com", "amemv.com", "pstatp.com", "toutiaovod.com", "volccdn.com", "bytedance.com", "zcidclink.com", "365yg.com"]
+    private static let imageDomains = ["douyinpic.com", "byteimg.com", "ibytedtos.com", "bytecdn.com", "pstatp.com", "douyin.com", "iesdouyin.com", "snssdk.com", "amemv.com", "bytedance.com"]
+    private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "svg", "ico"]
+    private static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "m3u8", "mpd", "m4s", "ts"]
+    private static let nonMediaExtensions: Set<String> = ["html", "htm", "json", "js", "css", "mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"]
+
+    private static func normalized(_ value: String) -> String { value.lowercased().replacingOccurrences(of: "_", with: "") }
+    private static func field(_ name: String, in dict: [String: Any]) -> Any? {
+        dict[name] ?? dict.first(where: { normalized($0.key) == name })?.value
+    }
+    private static func skip(_ key: String) -> Bool {
+        let key = normalized(key)
+        return ignoredKeys.contains(key) || key.hasPrefix("recommend") || key.hasPrefix("related") || key.hasPrefix("suggest")
+    }
+    public static func mediaURL(_ raw: String) -> URL? { allowedURL(raw, kind: .video) }
+    public static func imageURL(_ raw: String) -> URL? { allowedURL(raw, kind: .image) }
+    public static func allowedURL(_ raw: String, kind: MediaKind) -> URL? {
+        // Decode syntax, never rewrite hosts, signatures, quality or watermark parameters.
+        guard raw.utf8.count <= 16_384 else { return nil }
+        let decoded = decodeEntities(raw).replacingOccurrences(of: "\\/", with: "/")
+        guard let url = URL(string: decoded), ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased() else { return nil }
+        let domains = kind == .video ? videoDomains : imageDomains
+        guard domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        let ext = url.pathExtension.lowercased()
+        guard !nonMediaExtensions.contains(ext) else { return nil }
+        if kind == .video {
+            guard !imageExtensions.contains(ext), !["m3u8", "mpd", "m4s", "ts"].contains(ext) else { return nil }
+        } else { guard !videoExtensions.contains(ext) else { return nil } }
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] {
+            guard ["mimetype", "mime", "contenttype", "format", "imagefmt"].contains(normalized(item.name)), let value = item.value?.lowercased() else { continue }
+            if value.hasPrefix("audio") || value.contains("mpegurl") || value.contains("dash+xml") { return nil }
+            if kind == .video && (value.hasPrefix("image") || imageExtensions.contains(value)) { return nil }
+            if kind == .image && (value.hasPrefix("video") || videoExtensions.contains(value)) { return nil }
+        }
+        return url
+    }
+
+    public static func parse(html: String, pageURL: URL? = nil) -> ParsedPage {
+        let expectedID = targetID(pageURL)
+        var selectedWorkID: String?
+        var sawWorkID = false, matchedTarget = false
+        var found: [VideoCandidate] = [], videoSeen = Set<String>()
+        var imagePositions: [String: Int] = [:]
+        var missingVideoPositions = Set<Int>()
+        var missingLivePositions = Set<Int>()
+        var title = "抖音作品"
+        func addVideo(_ raw: String, source: String) {
+            guard let url = mediaURL(raw), videoSeen.insert(url.absoluteString).inserted else { return }
+            found.append(VideoCandidate(url: url, source: source))
+        }
+        func addressStrings(_ value: Any, depth: Int = 0) -> [String] {
+            guard depth < 20 else { return [] }
+            if let raw = value as? String { return [raw] }
+            if let array = value as? [Any] { return array.flatMap { addressStrings($0, depth: depth + 1) } }
+            guard let dict = value as? [String: Any] else { return [] }
+            return ["urllist", "downloadurllist", "url", "src", "mainurl"].flatMap { name -> [String] in
+                guard let item = field(name, in: dict) else { return [] }
+                return addressStrings(item, depth: depth + 1)
+            }
+        }
+        func collectVideo(_ value: Any, depth: Int = 0) {
+            guard depth < 25 else { return }
+            if let array = value as? [Any] { array.forEach { collectVideo($0, depth: depth + 1) }; return }
+            guard let dict = value as? [String: Any] else { return }
+            for key in dict.keys.sorted() where !skip(key) && normalized(key) != "images" {
+                guard let item = dict[key] else { continue }
+                if addressKeys.contains(normalized(key)) {
+                    let source = normalized(key).contains("download") ? "页面下载地址" : "页面播放地址"
+                    addressStrings(item).forEach { addVideo($0, source: source) }
+                } else { collectVideo(item, depth: depth + 1) }
+            }
+        }
+        func pairedURLs(in image: [String: Any]) -> [URL] {
+            var result: [URL] = [], seen = Set<String>(), remaining = 256
+            func collect(_ value: Any, depth: Int = 0) {
+                guard depth <= 10, remaining > 0, result.count < 8 else { return }
+                remaining -= 1
+                if let raw = value as? String {
+                    if let url = mediaURL(raw), seen.insert(url.absoluteString).inserted { result.append(url) }
+                } else if let values = value as? [Any] {
+                    for item in values.prefix(32) { collect(item, depth: depth + 1) }
+                } else if let object = value as? [String: Any] {
+                    // Do not descend into cover, music, recommendations or unrelated metadata.
+                    for key in pairedAddressKeys + pairedVideoKeys {
+                        if let child = field(key, in: object) { collect(child, depth: depth + 1) }
+                    }
+                }
+            }
+            for key in pairedVideoKeys {
+                if let child = field(key, in: image) { collect(child) }
+            }
+            return result
+        }
+        func collectImages(_ images: [Any], workID: String?) {
+            for (index, image) in images.prefix(50).enumerated() {
+                guard let dict = image as? [String: Any] else { continue }
+                let position = index + 1
+                let rawClip = field("cliptype", in: dict)
+                let clipType = (rawClip as? NSNumber)?.intValue ?? (rawClip as? String).flatMap(Int.init)
+                let motion = pairedURLs(in: dict)
+                // Observed public route enum: 1 VideoClip, 2 ImageClip, 3 LivePhotoClip, 4 DefaultClip.
+                // A default slot that has a real video is retained in full, never trimmed as assumed Live.
+                if clipType == 1 || clipType == 4 {
+                    guard let primary = motion.first else {
+                        if !found.contains(where: { $0.kind == .video && $0.albumIndex == position }) { missingVideoPositions.insert(position) }
+                        continue
+                    }
+                    missingVideoPositions.remove(position)
+                    let identity = "\(workID ?? expectedID ?? primary.absoluteString):\(position)"
+                    let source = clipType == 1 ? "作品视频 \(position)" : "默认轮播项 \(position) · 按完整视频保留"
+                    if let offset = imagePositions[identity] {
+                        let previous = found[offset]
+                        var seen = Set<String>()
+                        let urls = ((previous.kind == .video ? previous.urls : []) + motion).filter { seen.insert($0.absoluteString).inserted }
+                        found[offset] = VideoCandidate(url: urls[0], source: source, kind: .video,
+                                                       alternativeURLs: Array(urls.dropFirst()), albumIndex: position)
+                    } else {
+                        imagePositions[identity] = found.count
+                        found.append(VideoCandidate(url: primary, source: source, kind: .video,
+                                                    alternativeURLs: Array(motion.dropFirst()), albumIndex: position))
+                    }
+                    continue
+                }
+                var raw: [String] = []
+                for key in ["displayimage", "originimage"] {
+                    if let value = field(key, in: dict) { raw += addressStrings(value) }
+                }
+                raw += addressStrings(dict)
+                var seen = Set<String>()
+                let urls = raw.compactMap(imageURL).filter { seen.insert($0.absoluteString).inserted }
+                guard let primary = urls.first else { continue }
+                let paired = clipType == nil || clipType == 3 ? motion : []
+                if clipType == 3 && paired.isEmpty { missingLivePositions.insert(position) }
+                let identity = "\(workID ?? expectedID ?? primary.absoluteString):\(position)"
+                if let offset = imagePositions[identity] {
+                    let previous = found[offset]
+                    // A second static/poster representation cannot overwrite an explicit video slot.
+                    guard previous.kind == .image else { continue }
+                    var mergedSeen = Set<String>()
+                    let unique = (previous.urls + urls).filter { mergedSeen.insert($0.absoluteString).inserted }
+                    var mergedPairedSeen = Set<String>()
+                    let allPaired = (previous.pairedVideoURLs + paired).filter { mergedPairedSeen.insert($0.absoluteString).inserted }
+                    found[offset] = VideoCandidate(url: previous.url, source: previous.source, kind: .image,
+                                                   imageIndex: previous.imageIndex, alternativeURLs: Array(unique.dropFirst()),
+                                                   pairedVideoURLs: allPaired)
+                } else {
+                    imagePositions[identity] = found.count
+                    found.append(VideoCandidate(url: primary, source: "作品图片 \(position)", kind: .image,
+                                                imageIndex: position, alternativeURLs: Array(urls.dropFirst()),
+                                                pairedVideoURLs: paired))
+                }
+            }
+        }
+        func walk(_ value: Any, workScope: Bool = false, depth: Int = 0) {
+            guard depth < 40 else { return }
+            if let array = value as? [Any] { array.forEach { walk($0, workScope: workScope, depth: depth + 1) }; return }
+            guard let dict = value as? [String: Any] else { return }
+            let workID = field("awemeid", in: dict).map { String(describing: $0) }
+            if let workID {
+                sawWorkID = true
+                if let expectedID, workID != expectedID { return }
+                if let selectedWorkID, workID != selectedWorkID { return }
+                selectedWorkID = workID
+                if workID == expectedID { matchedTarget = true }
+            }
+            let video = field("video", in: dict)
+            let imagePost = field("imagepostinfo", in: dict) as? [String: Any]
+            let isWork = workID != nil || workScope || video != nil || imagePost != nil
+            let before = found.count
+            if isWork {
+                var album = field("images", in: dict) as? [Any] ?? []
+                if album.isEmpty, let imagePost { album = field("images", in: imagePost) as? [Any] ?? [] }
+                if !album.isEmpty { collectImages(album, workID: workID) }
+                else if let video { collectVideo(video) }
+                else if workID != nil { collectVideo(dict) }
+            }
+            if found.count > before, let desc = (field("desc", in: dict) ?? field("title", in: dict)) as? String, !desc.isEmpty { title = String(desc.prefix(120)) }
+            for key in dict.keys.sorted() where !skip(key) {
+                let name = normalized(key)
+                guard !["video", "images", "imagepostinfo"].contains(name), let item = dict[key] else { continue }
+                walk(item, workScope: workKeys.contains(name), depth: depth + 1)
+            }
+        }
+        for script in captures(#"<script\b[^>]*>([\s\S]*?)</script\s*>"#, in: html) {
+            let trimmed = script.trimmingCharacters(in: .whitespacesAndNewlines)
+            var jsonStrings: [String] = []
+            if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") { jsonStrings.append(trimmed) }
+            if trimmed.lowercased().hasPrefix("%7b") || trimmed.lowercased().hasPrefix("%5b"), let decoded = trimmed.removingPercentEncoding { jsonStrings.append(decoded) }
+            for marker in ["_ROUTER_DATA", "__INITIAL_STATE__", "_SSR_DATA", "__NEXT_DATA__", "RENDER_DATA"] {
+                let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: marker) + #"\s*=\s*([\s\S]*)"#
+                for assignment in captures(pattern, in: script) {
+                    if let json = balancedJSON(in: assignment) { jsonStrings.append(json) }
+                }
+            }
+            for raw in jsonStrings {
+                if let data = raw.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) { walk(object) }
+            }
+        }
+        // img/og:image are commonly covers or avatars; they never establish an album.
+        if found.isEmpty && missingVideoPositions.isEmpty && !(expectedID != nil && sawWorkID && !matchedTarget) {
+            let markup = removingNonContent(html)
+            var mediaTags = captures(#"(<video\b[^>]*>)"#, in: markup)
+            for videoBlock in captures(#"<video\b[^>]*>([\s\S]*?)</video\s*>"#, in: markup) {
+                mediaTags += captures(#"(<source\b[^>]*>)"#, in: videoBlock)
+            }
+            for tag in mediaTags {
+                for raw in captures(#"\bsrc\s*=\s*["']([^"']+)["']"#, in: tag) { addVideo(raw, source: "页面视频元素") }
+            }
+            for tag in captures(#"(<meta\b[^>]*>)"#, in: markup) where tag.range(of: #"(?:og:video(?::url|:secure_url)?|twitter:player:stream)["']"#, options: .regularExpression) != nil {
+                for raw in captures(#"\bcontent\s*=\s*["']([^"']+)["']"#, in: tag) { addVideo(raw, source: "页面视频元数据") }
+            }
+        }
+        let missing = missingVideoPositions.filter { position in !found.contains(where: { $0.kind == .video && $0.albumIndex == position }) }.sorted()
+        let missingLive = missingLivePositions.filter { position in !found.contains(where: { $0.kind == .image && $0.imageIndex == position && $0.hasPairedVideo }) }.sorted()
+        let messages = missing.map { "第\($0)项视频未取得，未把封面当成视频保存。" } +
+            missingLive.map { "第\($0)项实况动态未取得，本次仅有静态图。" }
+        let partial = messages.isEmpty ? nil : messages.joined(separator: " ")
+        let diagnostic = partial ?? (found.isEmpty ? visibleDiagnostic(html) : nil)
+        return ParsedPage(title: title, candidates: found, unavailable: found.isEmpty && diagnostic != nil, diagnostic: diagnostic)
+    }
+
+    private static func targetID(_ url: URL?) -> String? {
+        guard let url else { return nil }
+        func valid(_ value: String?) -> String? {
+            guard let value, !value.isEmpty, value.allSatisfy(\.isNumber) else { return nil }
+            return value
+        }
+        if let modal = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "modal_id" })?.value,
+           let id = valid(modal) { return id }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        for (index, part) in parts.enumerated() where ["video", "note", "slides"].contains(part.lowercased()) && index + 1 < parts.count {
+            if let id = valid(parts[index + 1]) { return id }
+        }
+        return nil
+    }
+    private static func removingNonContent(_ html: String) -> String {
+        var result = replacing(#"<!--[\s\S]*?-->"#, in: html, with: "")
+        result = replacing(#"<(script|style|template|noscript)\b[^>]*>[\s\S]*?</\1\s*>"#, in: result, with: "")
+        return replacing(#"<(?:script|style|template|noscript)\b[^>]*>[\s\S]*$"#, in: result, with: "")
+    }
+    private static func visibleDiagnostic(_ html: String) -> String? {
+        let markup = replacing(#"<head\b[^>]*>[\s\S]*?</head\s*>"#, in: removingNonContent(html), with: "")
+        guard let tags = try? NSRegularExpression(pattern: #"<[^>]*>"#, options: .caseInsensitive) else { return nil }
+        var cursor = markup.startIndex, stack: [(String, Bool)] = [], text = ""
+        let blocks: Set<String> = ["div", "p", "h1", "h2", "h3", "h4", "li", "section", "article", "br", "hr"]
+        let voids: Set<String> = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]
+        for match in tags.matches(in: markup, range: NSRange(markup.startIndex..., in: markup)) {
+            guard let r = Range(match.range, in: markup) else { continue }
+            if !stack.contains(where: { $0.1 }) { text += markup[cursor..<r.lowerBound] }
+            let tag = String(markup[r])
+            let name = captures(#"^</?\s*([a-zA-Z0-9]+)"#, in: tag).first?.lowercased() ?? ""
+            if blocks.contains(name), !stack.contains(where: { $0.1 }) { text += "\n" }
+            if tag.hasPrefix("</") {
+                if let index = stack.lastIndex(where: { $0.0 == name }) { stack.removeSubrange(index...) }
+            } else if !name.isEmpty && !voids.contains(name) && !tag.hasSuffix("/>") {
+                let hidden = tag.range(of: #"(?:\shidden(?:\s|=|>)|aria-hidden\s*=\s*["']?true|display\s*:\s*none|visibility\s*:\s*hidden)"#, options: [.regularExpression, .caseInsensitive]) != nil
+                stack.append((name, hidden))
+            }
+            cursor = r.upperBound
+        }
+        if !stack.contains(where: { $0.1 }) { text += markup[cursor...] }
+        let lines = decodeEntities(text).components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let errors = ["抱歉出错了", "视频已删除", "作品已删除", "作品不存在", "暂时无法观看", "该作品已删除", "该作品暂时无法查看", "作品已失效", "内容暂时无法查看", "暂无权限查看", "请登录后查看", "访问过于频繁", "请完成验证"]
+        for (index, line) in lines.enumerated() {
+            let compact = line.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            guard compact.count <= 160, errors.contains(where: { compact.hasPrefix($0) }) else { continue }
+            var message = line
+            if index + 1 < lines.count, lines[index + 1].hasPrefix("请尝试") || lines[index + 1].hasPrefix("请在抖音") { message += "；" + lines[index + 1] }
+            return String(message.prefix(220))
+        }
+        return nil
+    }
+    private static func decodeEntities(_ text: String) -> String {
+        var result = text
+        if let regex = try? NSRegularExpression(pattern: #"&#(x[0-9a-fA-F]+|[0-9]+);"#) {
+            for match in regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+                guard let whole = Range(match.range, in: result), let digitsRange = Range(match.range(at: 1), in: result) else { continue }
+                let digits = String(result[digitsRange])
+                let value = digits.hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
+                if let value, let scalar = UnicodeScalar(value) { result.replaceSubrange(whole, with: String(scalar)) }
+            }
+        }
+        for (entity, value) in [("&nbsp;", " "), ("&quot;", "\""), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] { result = result.replacingOccurrences(of: entity, with: value) }
+        return result
+    }
+    private static func replacing(_ pattern: String, in text: String, with replacement: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return text }
+        return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: replacement)
+    }
+    private static func captures(_ pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            guard let range = Range($0.range(at: 1), in: text) else { return nil }
+            return String(text[range])
+        }
+    }
+    private static func balancedJSON(in text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.first == "{" || text.first == "[" else { return nil }
+        let start = text.startIndex
+        var depth = 0, inString = false, escaped = false
+        for index in text[start...].indices {
+            let char = text[index]
+            if inString {
+                if escaped { escaped = false }
+                else if char == "\\" { escaped = true }
+                else if char == "\"" { inString = false }
+            } else if char == "\"" { inString = true }
+            else if char == "{" || char == "[" { depth += 1 }
+            else if char == "}" || char == "]" {
+                depth -= 1
+                if depth == 0 { return String(text[start...index]) }
+            }
+        }
+        return nil
+    }
+}

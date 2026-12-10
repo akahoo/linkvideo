@@ -1,0 +1,2 @@
+c89490e070c65cf7585953067fe606fdb9c3a06df7802fe508679deb0062d6b8  LinkVideo-v8-unsigned.ipa
+00090429b3902ea5b79914b08cafccc26aaa3632909821d8ba378e4aabf71242  LinkVideo-iOS-source-v8.zip

@@ -1,0 +1,198 @@
+import Foundation
+import Combine
+
+/// Own temporary transfer files only; never touches Documents/Images or Documents/Videos.
+enum TransferFiles {
+    static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("LinkVideoTransfers", isDirectory: true).standardizedFileURL }
+
+    static func newURL(extension fileExtension: String) throws -> URL {
+        let root = directory
+        if FileManager.default.fileExists(atPath: root.path),
+           (try root.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw LinkVideoError.unsafeURL }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root.appendingPathComponent(UUID().uuidString).appendingPathExtension(fileExtension)
+    }
+
+    @discardableResult static func remove(_ url: URL) -> Bool {
+        let target = url.standardizedFileURL
+        guard target.deletingLastPathComponent() == directory else { return false }
+        guard FileManager.default.fileExists(atPath: target.path) else { return true }
+        do { try FileManager.default.removeItem(at: target); return true } catch { return false }
+    }
+
+    static func cleanupAbandoned() {
+        guard let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+              values.isDirectory == true, values.isSymbolicLink != true,
+              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return }
+        for file in files {
+            guard UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
+                  let properties = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  properties.isRegularFile == true, properties.isSymbolicLink != true else { continue }
+            remove(file)
+        }
+    }
+
+    static var fileCount: Int { (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).count) ?? 0 }
+}
+
+/// Foreground transfer with scoped ephemeral cookies, redirect checks and file signatures.
+@MainActor
+final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    @Published private(set) var progress: Double?
+    @Published private(set) var transferred: Int64 = 0
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+    private var activeTransferID: UUID?
+
+    func resetProgress() {
+        guard continuation == nil else { return }
+        progress = nil
+        transferred = 0
+    }
+
+    func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
+        guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw LinkVideoError.unsafeURL }
+        guard continuation == nil else { throw URLError(.cannotLoadFromNetwork) }
+        resetProgress()
+        let transferID = UUID()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { pending in
+                continuation = pending
+                activeTransferID = transferID
+                let config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = 35
+                config.timeoutIntervalForResource = kind == .image ? 90 : 600
+                config.urlCache = nil
+                for cookie in cookies { config.httpCookieStorage?.setCookie(cookie) }
+                let active = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+                session = active
+                var request = URLRequest(url: url)
+                request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+                if let referer, ShareLink.isAllowedPage(referer) {
+                    request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+                }
+                task = active.downloadTask(with: request)
+                task?.taskDescription = kind.rawValue
+                task?.resume()
+            }
+        } onCancel: {
+            Task { @MainActor in self.cancel(transferID: transferID) }
+        }
+    }
+
+    func cancel() {
+        if let transferID = activeTransferID { cancel(transferID: transferID) }
+    }
+
+    private func cancel(transferID: UUID) {
+        guard activeTransferID == transferID else { return }
+        task?.cancel()
+        finish(.failure(CancellationError()))
+    }
+
+    private func finish(_ result: Result<URL, Error>, from callbackSession: URLSession) {
+        guard session === callbackSession else {
+            if case .success(let url) = result { TransferFiles.remove(url) }
+            return
+        }
+        finish(result)
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        guard let pending = continuation else {
+            if case .success(let url) = result { TransferFiles.remove(url) }
+            return
+        }
+        continuation = nil
+        activeTransferID = nil
+        task = nil
+        session?.invalidateAndCancel()
+        session = nil
+        pending.resume(with: result)
+    }
+
+    nonisolated private func kind(of task: URLSessionTask) -> MediaKind {
+        MediaKind(rawValue: task.taskDescription ?? "") ?? .video
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                               willPerformHTTPRedirection response: HTTPURLResponse,
+                               newRequest request: URLRequest,
+                               completionHandler: @escaping (URLRequest?) -> Void) {
+        let mediaKind = kind(of: task)
+        Task { @MainActor in
+            guard self.session === session, let url = request.url,
+                  VideoParser.allowedURL(url.absoluteString, kind: mediaKind) != nil else {
+                completionHandler(nil)
+                return
+            }
+            var safe = request
+            safe.setValue(nil, forHTTPHeaderField: "Cookie")
+            safe.setValue(nil, forHTTPHeaderField: "Authorization")
+            completionHandler(safe)
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                               didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                               totalBytesExpectedToWrite: Int64) {
+        let image = kind(of: downloadTask) == .image
+        let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
+        if totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
+            downloadTask.cancel()
+            Task { @MainActor in
+                self.finish(.failure(image ? LinkVideoError.imageTooLarge : LinkVideoError.tooLarge), from: session)
+            }
+            return
+        }
+        Task { @MainActor in
+            guard self.session === session else { return }
+            self.transferred = totalBytesWritten
+            self.progress = totalBytesExpectedToWrite > 0 ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : nil
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                               didFinishDownloadingTo location: URL) {
+        do {
+            let image = kind(of: downloadTask) == .image
+            guard let response = downloadTask.response as? HTTPURLResponse else { throw LinkVideoError.invalidDownload }
+            if image {
+                guard response.statusCode == 200 else { throw LinkVideoError.http(response.statusCode) }
+                if response.expectedContentLength > MediaValidation.maximumImageBytes { throw LinkVideoError.imageTooLarge }
+                let mime = response.mimeType?.lowercased() ?? ""
+                if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw LinkVideoError.invalidImage }
+            } else {
+                try MediaValidation.validateResponse(status: response.statusCode, mimeType: response.mimeType,
+                                                     expectedBytes: response.expectedContentLength)
+            }
+            let size = Int64(try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+            guard size > 0 else { throw image ? LinkVideoError.invalidImage : LinkVideoError.invalidDownload }
+            let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
+            guard size <= limit else { throw image ? LinkVideoError.imageTooLarge : LinkVideoError.tooLarge }
+            let handle = try FileHandle(forReadingFrom: location)
+            defer { try? handle.close() }
+            let header = try handle.read(upToCount: 256) ?? Data()
+            let fileExtension: String
+            if image {
+                guard let detected = MediaValidation.imageFileExtension(header) else { throw LinkVideoError.invalidImage }
+                fileExtension = detected
+            } else {
+                guard MediaValidation.hasVideoContainerHeader(header) else { throw LinkVideoError.invalidDownload }
+                let brand = String(data: header.dropFirst(8).prefix(4), encoding: .ascii)
+                fileExtension = brand == "qt  " ? "mov" : "mp4"
+            }
+            let target = try TransferFiles.newURL(extension: fileExtension)
+            try FileManager.default.copyItem(at: location, to: target)
+            Task { @MainActor in self.finish(.success(target), from: session) }
+        } catch {
+            Task { @MainActor in self.finish(.failure(error), from: session) }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { Task { @MainActor in self.finish(.failure(error), from: session) } }
+    }
+}
