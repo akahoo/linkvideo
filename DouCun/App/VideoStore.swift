@@ -41,7 +41,7 @@ enum ImageSupport {
               let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
               width.doubleValue > 0, height.doubleValue > 0,
               width.doubleValue * height.doubleValue <= 60_000_000,
-              thumbnail(url, maximumPixels: 64) != nil else { throw LinkVideoError.invalidImage }
+              thumbnail(url, maximumPixels: 64) != nil else { throw DouCunError.invalidImage }
     }
 
     static func thumbnail(_ url: URL, maximumPixels: Int = 240) -> CGImage? {
@@ -59,14 +59,14 @@ enum ImageSupport {
         guard file.kind == .image else { return file.url }
         try validate(file.url)
         guard ["webp", "avif"].contains(file.url.pathExtension.lowercased()) else { return file.url }
-        guard let image = thumbnail(file.url, maximumPixels: 4096) else { throw LinkVideoError.invalidImage }
+        guard let image = thumbnail(file.url, maximumPixels: 4096) else { throw DouCunError.invalidImage }
         let destination = try TransferFiles.newURL(extension: "jpg")
         guard let writer = CGImageDestinationCreateWithURL(destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-            TransferFiles.remove(destination); throw LinkVideoError.invalidImage
+            TransferFiles.remove(destination); throw DouCunError.invalidImage
         }
         let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.96, kCGImagePropertyOrientation: 1]
         CGImageDestinationAddImage(writer, image, properties as CFDictionary)
-        guard CGImageDestinationFinalize(writer) else { TransferFiles.remove(destination); throw LinkVideoError.invalidImage }
+        guard CGImageDestinationFinalize(writer) else { TransferFiles.remove(destination); throw DouCunError.invalidImage }
         return destination
     }
 }
@@ -138,6 +138,7 @@ final class VideoStore: ObservableObject {
 
     private func ledgerURL() throws -> URL {
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        // Keep the on-disk name so upgrades reuse existing successful-save records.
         let folder = support.appendingPathComponent("LinkVideo", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("album-save-ledger.json")
@@ -237,7 +238,7 @@ final class VideoStore: ObservableObject {
                     throw MediaOperationError(message: "未确认具体作品编号，已停止自动保存。请使用作品分享链接，避免误保存推荐内容。")
                 }
                 let selected = albumCandidates
-                guard !selected.isEmpty else { throw LinkVideoError.noVideo }
+                guard !selected.isEmpty else { throw DouCunError.noVideo }
                 if !automatic && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                         message: "本 App 记录这条作品已保存过。如已从相册删除，或确实需要另一份，可以再次保存。")
@@ -270,14 +271,14 @@ final class VideoStore: ObservableObject {
             var request = URLRequest(url: current)
             request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
             let (stream, response) = try await session.bytes(for: request, delegate: PageRedirectGuard())
-            guard let http = response as? HTTPURLResponse else { throw LinkVideoError.noVideo }
-            guard let finalURL = response.url, ShareLink.isAllowedPage(finalURL) else { throw LinkVideoError.unsafeURL }
+            guard let http = response as? HTTPURLResponse else { throw DouCunError.noVideo }
+            guard let finalURL = response.url, ShareLink.isAllowedPage(finalURL) else { throw DouCunError.unsafeURL }
             pageURL = finalURL
             if attempt == 0 && finalURL.pathComponents.contains("slides") { originalSlidesPage = finalURL }
-            guard http.statusCode == 200 else { throw LinkVideoError.http(http.statusCode) }
+            guard http.statusCode == 200 else { throw DouCunError.http(http.statusCode) }
             var data = Data()
             for try await byte in stream {
-                if data.count >= 3 * 1024 * 1024 { throw LinkVideoError.unsupportedPage }
+                if data.count >= 3 * 1024 * 1024 { throw DouCunError.unsupportedPage }
                 data.append(byte)
             }
             try Task.checkCancellation()
@@ -328,7 +329,7 @@ final class VideoStore: ObservableObject {
         if let title, !title.isEmpty { self.title = String(title.prefix(120)) }
         var seen = Set<String>()
         candidates = discovered.filter { seen.insert($0.id).inserted }
-        guard !albumCandidates.isEmpty else { throw LinkVideoError.noVideo }
+        guard !albumCandidates.isEmpty else { throw DouCunError.noVideo }
         mediaAvailabilityWarning = diagnostic.flatMap { $0.isEmpty ? nil : $0 }
         needsManualWeb = mediaAvailabilityWarning != nil
     }
@@ -336,7 +337,7 @@ final class VideoStore: ObservableObject {
     func receiveBrowser(_ discovered: [VideoCandidate], page: URL?, title: String?, cookies: [HTTPCookie], diagnostic: String? = nil) {
         guard !busy else { return }
         do {
-            guard let page else { throw LinkVideoError.noVideo }
+            guard let page else { throw DouCunError.noVideo }
             self.cookies = cookies
             try applyMedia(discovered, page: page, title: title, diagnostic: diagnostic)
             if let diagnostic { diagnostics.append(diagnostic) }
@@ -510,7 +511,7 @@ final class VideoStore: ObservableObject {
         let protected = try await asset.load(.hasProtectedContent)
         let playable = try await asset.load(.isPlayable)
         let tracks = try await asset.loadTracks(withMediaType: .video)
-        guard !protected, playable, !tracks.isEmpty else { throw LinkVideoError.invalidDownload }
+        guard !protected, playable, !tracks.isEmpty else { throw DouCunError.invalidDownload }
     }
 
     private func downloadValidated(_ candidate: VideoCandidate) async throws -> TemporaryMedia {
@@ -519,7 +520,7 @@ final class VideoStore: ObservableObject {
             return try await testLocalFixture(candidate)
         }
         #endif
-        var lastError: Error = LinkVideoError.invalidDownload
+        var lastError: Error = DouCunError.invalidDownload
         for url in candidate.urls.prefix(8) {
             try Task.checkCancellation()
             var temporary: URL?
@@ -592,8 +593,8 @@ final class VideoStore: ObservableObject {
                           "cancel": "9999000000000000005"]
         guard let id = identities[scenario], let page = URL(string: "https://www.douyin.com/note/\(id)") else { return }
         resetSelection(for: page); currentWorkID = id; title = "QA 本地资源 · \(scenario)"
-        let image = URL(string: "https://p3.douyinpic.com/__linkvideo_qa__/still.jpg")!
-        let motion = URL(string: "https://v3.douyinvod.com/__linkvideo_qa__/motion.mov")!
+        let image = URL(string: "https://p3.douyinpic.com/__doucun_qa__/still.jpg")!
+        let motion = URL(string: "https://v3.douyinvod.com/__doucun_qa__/motion.mov")!
         let candidate = scenario == "video" ? VideoCandidate(url: motion, source: "QA", kind: .video) :
             VideoCandidate(url: image, source: "QA", kind: .image, imageIndex: 1,
                            pairedVideoURLs: scenario == "static" ? [] : [motion])

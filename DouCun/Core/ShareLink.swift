@@ -1,6 +1,6 @@
 import Foundation
 
-public enum LinkVideoError: LocalizedError {
+public enum DouCunError: LocalizedError {
     case invalidLink, unsupportedPage, noVideo, pageUnavailable, unsafeURL
     case unsupportedMedia, invalidDownload, http(Int), tooLarge
     case invalidImage, imageTooLarge
@@ -47,7 +47,7 @@ public enum ShareLink {
             guard let url = components.url, isAllowedPage(url) else { continue }
             return url
         }
-        throw LinkVideoError.invalidLink
+        throw DouCunError.invalidLink
     }
 
     public static func isPublicHTTPS(_ url: URL) -> Bool {

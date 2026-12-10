@@ -16,10 +16,10 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ICON = ROOT / 'LinkVideo/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
+ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.5.1'
-BUILD = 9
+VERSION = '1.5.2'
+BUILD = 10
 APP_NAME = 'DouCun'
 
 
@@ -32,7 +32,7 @@ def run(command, **kwargs):
 
 
 def source_fingerprint():
-    paths = list((ROOT / 'LinkVideo').rglob('*')) + [ROOT / 'LinkVideo.xcodeproj/project.pbxproj']
+    paths = list((ROOT / 'DouCun').rglob('*')) + [ROOT / 'DouCun.xcodeproj/project.pbxproj']
     return {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths) if p.is_file()}
 
 
@@ -65,6 +65,7 @@ def verify_app(app):
     assert info['CFBundleIdentifier'] == 'com.personal.LinkVideo'
     assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == (VERSION, str(BUILD))
     assert info['CFBundleDisplayName'] == APP_NAME
+    assert info['CFBundleName'] == APP_NAME and info['CFBundleExecutable'] == APP_NAME
     assert info['MinimumOSVersion'] == '16.0'
     assert info.get('NSPhotoLibraryAddUsageDescription')
     assert 'NSPhotoLibraryUsageDescription' not in info
@@ -76,11 +77,11 @@ def verify_app(app):
     macho = run(['xcrun', 'vtool', '-show-build', str(binary)])
     assert 'platform IOS\n' in macho and 'minos 16.0' in macho and 'sdk 18.2' in macho
     strings = run(['/usr/bin/strings', '-a', str(binary)])
-    for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__linkvideo_qa__']:
+    for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__doucun_qa__']:
         assert marker not in strings, f'Debug test entry remains: {marker}'
     assert (APP_NAME + ' ' + VERSION).encode('utf-8') in binary.read_bytes()
     for name in ['VideoProbe.js', 'MediaCapture.js']:
-        assert digest(app / name) == digest(ROOT / 'LinkVideo/Resources' / name)
+        assert digest(app / name) == digest(ROOT / 'DouCun/Resources' / name)
     for key in ['CFBundleIcons', 'CFBundleIcons~ipad']:
         names = info[key]['CFBundlePrimaryIcon']['CFBundleIconFiles']
         assert names and all(any(app.glob(name + '*.png')) for name in names)
@@ -91,7 +92,7 @@ def verify_app(app):
 
 
 def source_files():
-    roots = ['LinkVideo', 'LinkVideo.xcodeproj', 'Tests', 'scripts']
+    roots = ['DouCun', 'DouCun.xcodeproj', 'Tests', 'scripts']
     for folder in roots:
         for path in sorted((ROOT / folder).rglob('*')):
             if path.is_file() and not any(part in ['xcuserdata', '__pycache__'] for part in path.parts) and path.suffix not in ['.pyc', '.xcuserstate']:
@@ -112,8 +113,8 @@ def main():
     os.environ.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
     LOGS.mkdir(exist_ok=True)
     mode = 'bundle-icons' if args.bundle_icons else 'catalog'
-    derived = ROOT / ('.build-release-' + mode)
-    app = derived / 'Build/Products/Release-iphoneos/LinkVideo.app'
+    derived = ROOT / ('.build-release-doucun-' + mode)
+    app = derived / 'Build/Products/Release-iphoneos/DouCun.app'
     receipt = LOGS / ('release-receipt-' + mode + '.json')
     fingerprint = source_fingerprint()
     if args.skip_build:
@@ -122,7 +123,7 @@ def main():
         verified = verify_app(app)
         assert previous['artifact'] == verified, 'Build product changed; build again.'
     else:
-        command = ['xcodebuild', '-project', 'LinkVideo.xcodeproj', '-scheme', 'LinkVideo',
+        command = ['xcodebuild', '-project', 'DouCun.xcodeproj', '-scheme', 'DouCun',
                    '-configuration', 'Release', '-sdk', 'iphoneos', '-destination', 'generic/platform=iOS',
                    '-derivedDataPath', str(derived), 'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO']
         if args.bundle_icons:
@@ -146,15 +147,15 @@ def main():
     with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(app.rglob('*')):
             if path.is_file():
-                archive.write(path, 'Payload/LinkVideo.app/' + str(path.relative_to(app)))
+                archive.write(path, 'Payload/DouCun.app/' + str(path.relative_to(app)))
     with zipfile.ZipFile(ipa) as archive:
         assert archive.testzip() is None
         names = archive.namelist()
         assert len(names) == len(set(names))
-        assert all(name.startswith('Payload/LinkVideo.app/') for name in names)
-        assert archive.read('Payload/LinkVideo.app/LinkVideo') == (app / 'LinkVideo').read_bytes()
-        assert zipfile.Path(archive, 'Payload/LinkVideo.app/LinkVideo').exists()
-        binary_entry = archive.getinfo('Payload/LinkVideo.app/LinkVideo')
+        assert all(name.startswith('Payload/DouCun.app/') for name in names)
+        assert archive.read('Payload/DouCun.app/DouCun') == (app / 'DouCun').read_bytes()
+        assert zipfile.Path(archive, 'Payload/DouCun.app/DouCun').exists()
+        binary_entry = archive.getinfo('Payload/DouCun.app/DouCun')
         assert (binary_entry.external_attr >> 16) & 0o111
     info_path = ROOT / 'BUILD-INFO.json'
     build_info = json.loads(info_path.read_text())
@@ -165,13 +166,13 @@ def main():
     source_zip = output / f'{APP_NAME}-iOS-source-v{BUILD}.zip'
     with zipfile.ZipFile(source_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in source_files():
-            archive.write(path, 'LinkVideo/' + str(path.relative_to(ROOT)))
+            archive.write(path, 'DouCun/' + str(path.relative_to(ROOT)))
     with zipfile.ZipFile(source_zip) as archive:
         assert archive.testzip() is None
         assert len(archive.namelist()) == len(set(archive.namelist()))
         assert not any('/.validation/' in name or '/Migration/' in name or '/Research/' in name for name in archive.namelist())
         for path in source_files():
-            assert archive.read('LinkVideo/' + str(path.relative_to(ROOT))) == path.read_bytes()
+            assert archive.read('DouCun/' + str(path.relative_to(ROOT))) == path.read_bytes()
     checksums = {ipa.name: digest(ipa), source_zip.name: digest(source_zip)}
     (output / 'SHA256SUMS.txt').write_text(''.join(value + '  ' + name + '\n' for name, value in checksums.items()))
     (output / 'BUILD-INFO.json').write_bytes(info_path.read_bytes())

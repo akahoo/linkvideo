@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class ResolutionTicketGateTests: XCTestCase {
     func testInitialStateIsInactive() {

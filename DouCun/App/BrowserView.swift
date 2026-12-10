@@ -109,7 +109,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
     /// Runs only while the owning app is active. No browser sheet, no automatic login or challenge solving.
     func resolveAutomatically(_ url: URL, revision: Int) async throws -> BrowserSnapshot {
-        guard ShareLink.isAllowedPage(url) else { throw LinkVideoError.unsafeURL }
+        guard ShareLink.isAllowedPage(url) else { throw DouCunError.unsafeURL }
         cancelAutomaticResolution()
         stopManualDetection()
         // Every automatic request gets a fresh view identity, even after a manual navigation.
@@ -179,7 +179,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private func snapshot() async throws -> BrowserSnapshot {
         let current = webView
         let generation = navigationGeneration
-        guard let page = current.url, ShareLink.isAllowedPage(page) else { throw LinkVideoError.unsafeURL }
+        guard let page = current.url, ShareLink.isAllowedPage(page) else { throw DouCunError.unsafeURL }
         guard let scriptURL = Bundle.main.url(forResource: "VideoProbe", withExtension: "js") else {
             throw MediaOperationError(message: "缺少网页检测脚本，请更新 App。")
         }
@@ -187,7 +187,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let value = try await current.evaluateJavaScript(script)
         try Task.checkCancellation()
         guard current === webView, generation == navigationGeneration, current.url == page else { throw CancellationError() }
-        guard let result = value as? [String: Any] else { throw LinkVideoError.noVideo }
+        guard let result = value as? [String: Any] else { throw DouCunError.noVideo }
         let candidates = (result["candidates"] as? [[String: Any]] ?? []).prefix(60).compactMap { entry -> VideoCandidate? in
             let kind = MediaKind(rawValue: entry["kind"] as? String ?? "video") ?? .video
             guard let raw = entry["url"] as? String, let url = VideoParser.allowedURL(raw, kind: kind) else { return nil }

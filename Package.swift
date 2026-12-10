@@ -2,22 +2,22 @@
 import PackageDescription
 
 let package = Package(
-    name: "LinkVideoCore",
+    name: "DouCunCore",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
-        .library(name: "LinkVideoCore", targets: ["LinkVideoCore"])
+        .library(name: "DouCunCore", targets: ["DouCunCore"])
     ],
     dependencies: [],
     targets: [
         .target(
-            name: "LinkVideoCore",
-            path: "LinkVideo/Core",
+            name: "DouCunCore",
+            path: "DouCun/Core",
             sources: ["ShareLink.swift", "VideoParser.swift", "MediaValidation.swift", "AlbumSavePolicy.swift"]
         ),
         .testTarget(
-            name: "LinkVideoCoreTests",
-            dependencies: ["LinkVideoCore"],
-            path: "Tests/LinkVideoCoreTests"
+            name: "DouCunCoreTests",
+            dependencies: ["DouCunCore"],
+            path: "Tests/DouCunCoreTests"
         )
     ],
     swiftLanguageVersions: [.v5]

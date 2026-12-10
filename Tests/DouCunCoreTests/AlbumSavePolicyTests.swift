@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class AlbumSavePolicyTests: XCTestCase {
     private let work = "7705651021154486885"

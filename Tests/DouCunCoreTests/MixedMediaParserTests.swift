@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class MixedMediaParserTests: XCTestCase {
     private let target = "7716015052012271695"
@@ -114,7 +114,7 @@ final class MixedMediaParserTests: XCTestCase {
     }
 
     func testActualCapturedSantaBarbaraWorkWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["LINKVIDEO_SANTABARBARA_NETWORK_JSON"] else { throw XCTSkip("Optional private live response not bundled.") }
+        guard let path = ProcessInfo.processInfo.environment["DOUCUN_SANTABARBARA_NETWORK_JSON"] else { throw XCTSkip("Optional private live response not bundled.") }
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         let outer = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let entries = try XCTUnwrap(outer["entries"] as? [[String: Any]])

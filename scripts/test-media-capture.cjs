@@ -2,8 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const capture = fs.readFileSync(path.join(__dirname, '../LinkVideo/Resources/MediaCapture.js'), 'utf8');
-const probe = fs.readFileSync(path.join(__dirname, '../LinkVideo/Resources/VideoProbe.js'), 'utf8');
+const capture = fs.readFileSync(path.join(__dirname, '../DouCun/Resources/MediaCapture.js'), 'utf8');
+const probe = fs.readFileSync(path.join(__dirname, '../DouCun/Resources/VideoProbe.js'), 'utf8');
 const id = '7706822829946416271';
 const other = '7706822829946416272';
 const page = `https://www.iesdouyin.com/share/slides/${id}/`;
@@ -52,8 +52,8 @@ function setup({href = page, fetchResult} = {}) {
   const context = vm.createContext({window, location, XMLHttpRequest: XHR, URL, Set, WeakSet, Map, TextEncoder, TextDecoder});
   vm.runInContext(capture, context, {timeout: 1000});
   return {window, context, location, calls, XHR,
-    records: () => plain(window.__linkVideoMediaResponseData || []),
-    status: () => plain(window.__linkVideoMediaCaptureStatus || null)};
+    records: () => plain(window.__douCunMediaResponseData || []),
+    status: () => plain(window.__douCunMediaCaptureStatus || null)};
 }
 function xhrResponse(environment, value, url = endpoint, options = {}) {
   const xhr = new environment.XHR();
@@ -75,7 +75,7 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
     const env = setup();
     assert.equal(env.calls.length, 0);
     assert.deepEqual(env.records(), []);
-    assert.equal(Object.keys(env.window).includes('__linkVideoMediaResponseData'), false, 'capture property is not enumerable');
+    assert.equal(Object.keys(env.window).includes('__douCunMediaResponseData'), false, 'capture property is not enumerable');
   });
   await test('XHR observes only actual current-work slides response and minimizes fields', () => {
     const env = setup();
@@ -172,7 +172,7 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
     for (const href of ['https://v.douyin.com/abc/', 'https://www.douyin.com/', `https://www.douyin.com/user/${id}`, `https://evil.example/slides/${id}`, `https://www.douyin.com/?modal_id=${id}&modal_id=${other}`]) {
       const env = setup({href});
       xhrResponse(env, work());
-      assert.equal(env.window.__linkVideoMediaResponseData, undefined, href);
+      assert.equal(env.window.__douCunMediaResponseData, undefined, href);
     }
   });
   await test('stale in-flight responses after work navigation are discarded', () => {
@@ -256,8 +256,8 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
   await test('capture status exposes only a snapshot of current work counters', () => {
     const env = setup();
     assert.deepEqual(env.status(), {workID: id, pending: 0, completed: 0});
-    assert.equal(Object.keys(env.window).includes('__linkVideoMediaCaptureStatus'), false);
-    const copy = env.window.__linkVideoMediaCaptureStatus; copy.pending = 999;
+    assert.equal(Object.keys(env.window).includes('__douCunMediaCaptureStatus'), false);
+    const copy = env.window.__douCunMediaCaptureStatus; copy.pending = 999;
     assert.equal(env.status().pending, 0);
     assert.equal(env.calls.length, 0);
   });

@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
-final class LinkVideoCoreTests: XCTestCase {
+final class DouCunCoreTests: XCTestCase {
     private let media = "https://v3.douyinvod.com/video/abc.mp4?token=a&b=c"
 
     func testOriginalShareText() throws {
@@ -114,7 +114,7 @@ final class LinkVideoCoreTests: XCTestCase {
         XCTAssertThrowsError(try MediaValidation.validateResponse(status: 200, mimeType: "video/mp4", expectedBytes: MediaValidation.maximumBytes + 1))
     }
     func testSuppliedPageFixtureWhenRequested() throws {
-        guard let path = ProcessInfo.processInfo.environment["LINKVIDEO_SAMPLE_HTML"] else { throw XCTSkip("Live capture is optional and not bundled for privacy.") }
+        guard let path = ProcessInfo.processInfo.environment["DOUCUN_SAMPLE_HTML"] else { throw XCTSkip("Live capture is optional and not bundled for privacy.") }
         let html = try String(contentsOfFile: path, encoding: .utf8)
         let parsed = VideoParser.parse(html: html)
         XCTAssertTrue(parsed.unavailable)

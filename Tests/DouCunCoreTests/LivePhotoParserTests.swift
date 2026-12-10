@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class LivePhotoParserTests: XCTestCase {
     private let target = "7706822829946416271"
@@ -116,7 +116,7 @@ final class LivePhotoParserTests: XCTestCase {
     }
 
     func testCurrentCapturedSlidesResponseDoesNotExposePairedClips() throws {
-        guard let path = ProcessInfo.processInfo.environment["LINKVIDEO_LIVEPHOTO_NETWORK_JSON"] else {
+        guard let path = ProcessInfo.processInfo.environment["DOUCUN_LIVEPHOTO_NETWORK_JSON"] else {
             throw XCTSkip("Optional private page-issued response capture is not bundled.")
         }
         let capture = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any]

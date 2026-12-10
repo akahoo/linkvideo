@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class MixedAlbumPolicyTests: XCTestCase {
     private let work = "7716015052012271695"

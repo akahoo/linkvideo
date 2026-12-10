@@ -135,7 +135,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
     private let inputPhoto: URL
     private let inputVideo: URL
     private let identifier = UUID().uuidString
-    private let queue = DispatchQueue(label: "com.personal.LinkVideo.live-photo-encoder", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.personal.DouCun.live-photo-encoder", qos: .userInitiated)
     private let cancellationLock = NSLock()
     private var cancellationRequested = false
 

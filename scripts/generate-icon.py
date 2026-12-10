@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render LightSave's original white, softly dimensional iOS icon.
+"""Render DouCun's original white, softly dimensional iOS icon.
 
 Requires Pillow. iOS applies its own outer corner mask; the delivered PNG is
 opaque RGB, not an imitation system badge. Pass --replace after inspecting an
@@ -11,7 +11,7 @@ import json
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
-ICONSET = ROOT / 'LinkVideo/Resources/Assets.xcassets/AppIcon.appiconset'
+ICONSET = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset'
 TARGET = ICONSET / 'AppIcon-1024.png'
 SCALE = 3
 SIZE = 1024 * SCALE

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class LivePhotoLedgerTests: XCTestCase {
     private let photo = "v1:7706822829946416271:image:1"

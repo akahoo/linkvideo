@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import LinkVideoCore
+@testable import DouCunCore
 
 final class PhotoParserTests: XCTestCase {
     private let photo1 = "https://p3-sign.douyinpic.com/tos-cn-i-0813/a~tplv-dy-aweme-images:q75.webp?watermark=1&x-signature=abc"
@@ -183,7 +183,7 @@ final class PhotoParserTests: XCTestCase {
         XCTAssertTrue(VideoParser.parse(html: html).candidates.isEmpty)
     }
     func testActualWebKitGalleryWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["LINKVIDEO_WEBKIT_GALLERY_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
+        guard let path = ProcessInfo.processInfo.environment["DOUCUN_WEBKIT_GALLERY_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
         let html = try XCTUnwrap(object["html"] as? String)
         let url = try XCTUnwrap(URL(string: try XCTUnwrap(object["url"] as? String)))
@@ -197,7 +197,7 @@ final class PhotoParserTests: XCTestCase {
         print("Actual WebKit gallery: \(parsed.candidates.count) photos; mirror counts \(parsed.candidates.map { $0.urls.count }); hosts \(Set(parsed.candidates.compactMap { $0.url.host }).sorted())")
     }
     func testActualWebKitVideoWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["LINKVIDEO_WEBKIT_VIDEO_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
+        guard let path = ProcessInfo.processInfo.environment["DOUCUN_WEBKIT_VIDEO_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
         let html = try XCTUnwrap(object["html"] as? String)
         let url = try XCTUnwrap(URL(string: try XCTUnwrap(object["url"] as? String)))
@@ -209,7 +209,7 @@ final class PhotoParserTests: XCTestCase {
         print("Actual WebKit video: \(parsed.candidates.count) video candidates; hosts \(Set(parsed.candidates.compactMap { $0.url.host }).sorted())")
     }
     func testCapturedCurrentLinksWhenProvided() throws {
-        for name in ["LINKVIDEO_GALLERY_HTML", "LINKVIDEO_VIDEO_HTML"] {
+        for name in ["DOUCUN_GALLERY_HTML", "DOUCUN_VIDEO_HTML"] {
             guard let path = ProcessInfo.processInfo.environment[name] else { throw XCTSkip("Private live fixtures are optional, never bundled.") }
             let html = try String(contentsOfFile: path, encoding: .utf8)
             let result = VideoParser.parse(html: html)
@@ -251,9 +251,9 @@ final class ImageValidationTests: XCTestCase {
     }
     func testImageLimitAndLocalizedErrors() {
         XCTAssertEqual(MediaValidation.maximumImageBytes, 30 * 1024 * 1024)
-        XCTAssertTrue(LinkVideoError.invalidImage.localizedDescription.contains("图片"))
-        XCTAssertTrue(LinkVideoError.imageTooLarge.localizedDescription.contains("30 MB"))
-        XCTAssertTrue(LinkVideoError.noVideo.localizedDescription.contains("图片"))
-        XCTAssertFalse(LinkVideoError.unsupportedPage.localizedDescription.contains("不支持直播、图集"))
+        XCTAssertTrue(DouCunError.invalidImage.localizedDescription.contains("图片"))
+        XCTAssertTrue(DouCunError.imageTooLarge.localizedDescription.contains("30 MB"))
+        XCTAssertTrue(DouCunError.noVideo.localizedDescription.contains("图片"))
+        XCTAssertFalse(DouCunError.unsupportedPage.localizedDescription.contains("不支持直播、图集"))
     }
 }

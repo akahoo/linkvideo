@@ -1,8 +1,10 @@
-# 更新到 DouCun 1.5.1 / build 9
+# 更新到 DouCun 1.5.2 / build 10
 
-本版安装包：`DouCun-v9-unsigned.ipa`。
+本版安装包：`DouCun-v10-unsigned.ipa`。
 
 ## 更新内容
+
+工程、源码模块和安装包内部名称已统一为 DouCun。为兼容旧版更新，安装标识与原保存记录目录保持兼容。
 
 - 应用桌面名称和页面标题改为 **DouCun**。
 - 页面底部的“使用与隐私”默认收起，点击后展开。
@@ -13,7 +15,7 @@
 1. 在之前使用的 Sideloadly 中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 由本人完成签名授权，覆盖安装；保留手机上现有应用。
-4. 打开后应显示 **DouCun**，底部版本为 **DouCun 1.5.1 · 界面优化版**。
+4. 打开后应显示 **DouCun**，底部版本为 **DouCun 1.5.2 · 界面优化版**。
 
 IPA 未签名，需要自行签名安装。内部 Bundle ID 沿用 com.personal.LinkVideo，便于原用户覆盖更新并保留保存记录。
 

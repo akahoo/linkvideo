@@ -17,7 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / '.validation'
 BUNDLE = 'com.personal.LinkVideo'
-QA_NAME = 'DouCun QA build 9'
+QA_NAME = 'DouCun QA build 10'
 
 
 def sim(*arguments):
@@ -28,12 +28,12 @@ def sim(*arguments):
 
 
 def build():
-    info = plistlib.loads((ROOT / 'LinkVideo/Resources/Info.plist').read_bytes())
+    info = plistlib.loads((ROOT / 'DouCun/Resources/Info.plist').read_bytes())
     info['NSPhotoLibraryUsageDescription'] = '仅限隔离模拟器：读取刚创建的测试资产，确认实况照片类型。'
     qa_plist = LOGS / 'QA-Info.plist'
     qa_plist.write_bytes(plistlib.dumps(info))
-    derived = ROOT / '.build-simulator-qa'
-    command = ['xcodebuild', '-project', 'LinkVideo.xcodeproj', '-scheme', 'LinkVideo',
+    derived = ROOT / '.build-doucun-simulator-qa'
+    command = ['xcodebuild', '-project', 'DouCun.xcodeproj', '-scheme', 'DouCun',
                '-configuration', 'Debug', '-sdk', 'iphonesimulator', '-destination', 'generic/platform=iOS Simulator',
                '-derivedDataPath', str(derived), 'CODE_SIGNING_ALLOWED=NO', 'CODE_SIGNING_REQUIRED=NO',
                'EXCLUDED_SOURCE_FILE_NAMES=Assets.xcassets', 'ASSETCATALOG_COMPILER_APPICON_NAME=',
@@ -44,10 +44,10 @@ def build():
         result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
     if result.returncode:
         raise RuntimeError('Simulator build failed; see ' + str(log))
-    app = derived / 'Build/Products/Debug-iphonesimulator/LinkVideo.app'
+    app = derived / 'Build/Products/Debug-iphonesimulator/DouCun.app'
     actual = plistlib.loads((app / 'Info.plist').read_bytes())
     assert actual.get('NSPhotoLibraryUsageDescription')
-    assert actual['CFBundleVersion'] == '9'
+    assert actual['CFBundleVersion'] == '10'
     return app
 
 

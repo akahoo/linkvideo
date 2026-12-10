@@ -3,12 +3,12 @@ import Combine
 
 /// Own temporary transfer files only; never touches Documents/Images or Documents/Videos.
 enum TransferFiles {
-    static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("LinkVideoTransfers", isDirectory: true).standardizedFileURL }
+    static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("DouCunTransfers", isDirectory: true).standardizedFileURL }
 
     static func newURL(extension fileExtension: String) throws -> URL {
         let root = directory
         if FileManager.default.fileExists(atPath: root.path),
-           (try root.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw LinkVideoError.unsafeURL }
+           (try root.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink == true { throw DouCunError.unsafeURL }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root.appendingPathComponent(UUID().uuidString).appendingPathExtension(fileExtension)
     }
@@ -21,14 +21,21 @@ enum TransferFiles {
     }
 
     static func cleanupAbandoned() {
-        guard let values = try? directory.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+        cleanupAbandoned(in: directory)
+        // Also reclaim transfers abandoned before the project was renamed.
+        let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("LinkVideoTransfers", isDirectory: true).standardizedFileURL
+        cleanupAbandoned(in: legacy)
+    }
+
+    private static func cleanupAbandoned(in root: URL) {
+        guard let values = try? root.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
               values.isDirectory == true, values.isSymbolicLink != true,
-              let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return }
+              let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return }
         for file in files {
             guard UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
                   let properties = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
                   properties.isRegularFile == true, properties.isSymbolicLink != true else { continue }
-            remove(file)
+            try? FileManager.default.removeItem(at: file)
         }
     }
 
@@ -52,7 +59,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
-        guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw LinkVideoError.unsafeURL }
+        guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw DouCunError.unsafeURL }
         guard continuation == nil else { throw URLError(.cannotLoadFromNetwork) }
         resetProgress()
         let transferID = UUID()
@@ -143,7 +150,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         if totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
             downloadTask.cancel()
             Task { @MainActor in
-                self.finish(.failure(image ? LinkVideoError.imageTooLarge : LinkVideoError.tooLarge), from: session)
+                self.finish(.failure(image ? DouCunError.imageTooLarge : DouCunError.tooLarge), from: session)
             }
             return
         }
@@ -158,29 +165,29 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                                didFinishDownloadingTo location: URL) {
         do {
             let image = kind(of: downloadTask) == .image
-            guard let response = downloadTask.response as? HTTPURLResponse else { throw LinkVideoError.invalidDownload }
+            guard let response = downloadTask.response as? HTTPURLResponse else { throw DouCunError.invalidDownload }
             if image {
-                guard response.statusCode == 200 else { throw LinkVideoError.http(response.statusCode) }
-                if response.expectedContentLength > MediaValidation.maximumImageBytes { throw LinkVideoError.imageTooLarge }
+                guard response.statusCode == 200 else { throw DouCunError.http(response.statusCode) }
+                if response.expectedContentLength > MediaValidation.maximumImageBytes { throw DouCunError.imageTooLarge }
                 let mime = response.mimeType?.lowercased() ?? ""
-                if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw LinkVideoError.invalidImage }
+                if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw DouCunError.invalidImage }
             } else {
                 try MediaValidation.validateResponse(status: response.statusCode, mimeType: response.mimeType,
                                                      expectedBytes: response.expectedContentLength)
             }
             let size = Int64(try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
-            guard size > 0 else { throw image ? LinkVideoError.invalidImage : LinkVideoError.invalidDownload }
+            guard size > 0 else { throw image ? DouCunError.invalidImage : DouCunError.invalidDownload }
             let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
-            guard size <= limit else { throw image ? LinkVideoError.imageTooLarge : LinkVideoError.tooLarge }
+            guard size <= limit else { throw image ? DouCunError.imageTooLarge : DouCunError.tooLarge }
             let handle = try FileHandle(forReadingFrom: location)
             defer { try? handle.close() }
             let header = try handle.read(upToCount: 256) ?? Data()
             let fileExtension: String
             if image {
-                guard let detected = MediaValidation.imageFileExtension(header) else { throw LinkVideoError.invalidImage }
+                guard let detected = MediaValidation.imageFileExtension(header) else { throw DouCunError.invalidImage }
                 fileExtension = detected
             } else {
-                guard MediaValidation.hasVideoContainerHeader(header) else { throw LinkVideoError.invalidDownload }
+                guard MediaValidation.hasVideoContainerHeader(header) else { throw DouCunError.invalidDownload }
                 let brand = String(data: header.dropFirst(8).prefix(4), encoding: .ascii)
                 fileExtension = brand == "qt  " ? "mov" : "mp4"
             }

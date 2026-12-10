@@ -40,11 +40,11 @@ public enum MediaValidation {
     }
 
     public static func validateResponse(status: Int, mimeType: String?, expectedBytes: Int64) throws {
-        guard status == 200 else { throw LinkVideoError.http(status) }
-        if expectedBytes > maximumBytes { throw LinkVideoError.tooLarge }
+        guard status == 200 else { throw DouCunError.http(status) }
+        if expectedBytes > maximumBytes { throw DouCunError.tooLarge }
         if let mimeType = mimeType?.lowercased(),
            mimeType.contains("html") || mimeType.contains("json") || mimeType.contains("mpegurl") || mimeType.contains("dash+xml") {
-            throw LinkVideoError.invalidDownload
+            throw DouCunError.invalidDownload
         }
     }
 }

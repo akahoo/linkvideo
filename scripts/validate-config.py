@@ -6,7 +6,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-info = plistlib.loads((root / "LinkVideo/Resources/Info.plist").read_bytes())
+info = plistlib.loads((root / "DouCun/Resources/Info.plist").read_bytes())
 assert info.get("CFBundleDisplayName") == "DouCun", "App display name must be DouCun."
 manifest = info.get("UIApplicationSceneManifest")
 assert isinstance(manifest, dict), "SwiftUI App requires an explicit scene manifest."
@@ -17,7 +17,7 @@ assert "NSPhotoLibraryUsageDescription" not in info, "App needs only add-only Ph
 assert "NSAppTransportSecurity" not in info, "Do not introduce broad ATS exemptions."
 project = plistlib.loads(subprocess.check_output([
     "/usr/bin/plutil", "-convert", "xml1", "-o", "-",
-    str(root / "LinkVideo.xcodeproj/project.pbxproj"),
+    str(root / "DouCun.xcodeproj/project.pbxproj"),
 ]))
 objects = project["objects"]
 files = []
@@ -34,7 +34,7 @@ def visit(identifier, base):
         files.append(path)
 
 visit(objects[project["rootObject"]]["mainGroup"], root)
-scheme = ET.parse(root / "LinkVideo.xcodeproj/xcshareddata/xcschemes/LinkVideo.xcscheme")
+scheme = ET.parse(root / "DouCun.xcodeproj/xcshareddata/xcschemes/DouCun.xcscheme")
 for reference in scheme.iter("BuildableReference"):
     assert reference.attrib["BlueprintIdentifier"] in objects
 assert any(path.name == "VideoProbe.js" for path in files)

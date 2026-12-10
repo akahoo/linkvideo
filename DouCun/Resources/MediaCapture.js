@@ -11,7 +11,7 @@
   const stillFields = ['displayimage', 'originimage', 'image', 'imageurl', 'watermarkimage', 'downloadimage', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl'];
   const motionRoots = ['video', 'livephoto', 'motionphoto', 'pairedvideo', 'livephotovideo', 'livephotovideos', 'motionvideo', 'dynamicvideo', 'clipvideo', 'videourl', 'videourllist', 'motionurl'];
   const motionFields = ['playaddr', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl', ...motionRoots];
-  const ownState = Object.prototype.hasOwnProperty.call(window, '__linkVideoMediaResponseData');
+  const ownState = Object.prototype.hasOwnProperty.call(window, '__douCunMediaResponseData');
   if (ownState) return; // One installation per page; page navigation creates a new document.
   let initialPage;
   try { initialPage = new URL(location.href); } catch (_) { return; }
@@ -29,7 +29,7 @@
   // A short link or feed without a work ID is not enough to capture anything.
   if (!targetID()) return;
   const captured = [];
-  Object.defineProperty(window, '__linkVideoMediaResponseData', {value: captured, configurable: true});
+  Object.defineProperty(window, '__douCunMediaResponseData', {value: captured, configurable: true});
   const MAX_PENDING = 32, MAX_COMPLETED = 1000;
   let currentStatus = {workID: targetID(), pending: 0, completed: 0};
   function statusForCurrentWork() {
@@ -42,7 +42,7 @@
     }
     return currentStatus;
   }
-  Object.defineProperty(window, '__linkVideoMediaCaptureStatus', {configurable: true, get() {
+  Object.defineProperty(window, '__douCunMediaCaptureStatus', {configurable: true, get() {
     const state = statusForCurrentWork();
     return {workID: state.workID, pending: state.pending, completed: state.completed};
   }});

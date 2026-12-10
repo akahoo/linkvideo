@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const probe = fs.readFileSync(path.join(__dirname, '../LinkVideo/Resources/VideoProbe.js'), 'utf8');
+const probe = fs.readFileSync(path.join(__dirname, '../DouCun/Resources/VideoProbe.js'), 'utf8');
 const target = '7702803125757920498';
 const other = '7702803125757920499';
 const media = 'https://v3.douyinvod.com/current.mp4';
@@ -39,7 +39,7 @@ function run({videos = [], data, initial, ssr, captured, captureStatus, render, 
   return vm.runInNewContext(probe, {
     URL, Set, WeakSet, Map,
     location: {pathname: url.pathname, href},
-    window: {_ROUTER_DATA: data, __INITIAL_STATE__: initial, _SSR_DATA: ssr, __linkVideoMediaResponseData: captured, __linkVideoMediaCaptureStatus: captureStatus},
+    window: {_ROUTER_DATA: data, __INITIAL_STATE__: initial, _SSR_DATA: ssr, __douCunMediaResponseData: captured, __douCunMediaCaptureStatus: captureStatus},
     document: {
       title,
       body: {innerText: bodyText, textContent: bodyText + scriptText},

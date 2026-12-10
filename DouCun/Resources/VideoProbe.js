@@ -193,7 +193,7 @@
   }
   // This array contains only minimized current-work records from MediaCapture.js.
   // Captured page responses are preferred, but still go through normal work-ID and URL checks.
-  const captured = Array.isArray(window.__linkVideoMediaResponseData) ? window.__linkVideoMediaResponseData.slice(0, 2) : [];
+  const captured = Array.isArray(window.__douCunMediaResponseData) ? window.__douCunMediaResponseData.slice(0, 2) : [];
   for (const value of captured) {
     if (expectedID && value && String(workID(value)) === expectedID) walk(value, {capturedResponse: true});
   }
@@ -295,7 +295,7 @@
   else if (!candidates.length) diagnostic = '未检测到可保存的视频或图集地址。请先打开目标作品并播放视频或查看图片，再手动检测。';
   let workResponsePending = false, hasCapturedWorkResponse = false;
   try {
-    const state = window.__linkVideoMediaCaptureStatus;
+    const state = window.__douCunMediaCaptureStatus;
     if (expectedID && state && String(state.workID) === expectedID) {
       workResponsePending = Number.isFinite(state.pending) && state.pending > 0;
       hasCapturedWorkResponse = Number.isFinite(state.completed) && state.completed > 0;

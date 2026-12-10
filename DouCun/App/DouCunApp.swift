@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct LinkVideoApp: App {
+struct DouCunApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
     }

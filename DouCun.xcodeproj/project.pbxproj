@@ -9,7 +9,7 @@
 		A10000000000000000000001 /* ShareLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ShareLink.swift */; };
 		A10000000000000000000002 /* VideoParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* VideoParser.swift */; };
 		A10000000000000000000003 /* MediaValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* MediaValidation.swift */; };
-		A10000000000000000000004 /* LinkVideoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* LinkVideoApp.swift */; };
+		A10000000000000000000004 /* DouCunApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* DouCunApp.swift */; };
 		A10000000000000000000005 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* ContentView.swift */; };
 		A10000000000000000000006 /* VideoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* VideoStore.swift */; };
 		A10000000000000000000007 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BrowserView.swift */; };
@@ -26,14 +26,14 @@
 		A20000000000000000000001 /* ShareLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLink.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* VideoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoParser.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* MediaValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaValidation.swift; sourceTree = "<group>"; };
-		A20000000000000000000004 /* LinkVideoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkVideoApp.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* DouCunApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouCunApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000006 /* VideoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000007 /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* VideoProbe.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = VideoProbe.js; sourceTree = "<group>"; };
 		A2000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A2000000000000000000000B /* LinkVideo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LinkVideo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000B /* DouCun.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DouCun.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000000000000000000000D /* AlbumSavePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumSavePolicy.swift; sourceTree = "<group>"; };
 		A2000000000000000000000E /* ClipboardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardController.swift; sourceTree = "<group>"; };
@@ -46,8 +46,8 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A40000000000000000000001 = {isa = PBXGroup; children = (A40000000000000000000002 /* LinkVideo */, A40000000000000000000006 /* Products */,); sourceTree = "<group>"; };
-		A40000000000000000000002 /* LinkVideo */ = {isa = PBXGroup; children = (A40000000000000000000003 /* Core */, A40000000000000000000004 /* App */, A40000000000000000000005 /* Resources */,); path = LinkVideo; sourceTree = "<group>"; };
+		A40000000000000000000001 = {isa = PBXGroup; children = (A40000000000000000000002 /* DouCun */, A40000000000000000000006 /* Products */,); sourceTree = "<group>"; };
+		A40000000000000000000002 /* DouCun */ = {isa = PBXGroup; children = (A40000000000000000000003 /* Core */, A40000000000000000000004 /* App */, A40000000000000000000005 /* Resources */,); path = DouCun; sourceTree = "<group>"; };
 		A40000000000000000000003 /* Core */ = {isa = PBXGroup; children = (A20000000000000000000001, A20000000000000000000002, A20000000000000000000003, A2000000000000000000000D,); path = Core; sourceTree = "<group>"; };
 		A40000000000000000000004 /* App */ = {isa = PBXGroup; children = (A20000000000000000000004, A20000000000000000000005, A20000000000000000000006, A20000000000000000000007, A20000000000000000000008, A2000000000000000000000E, A2000000000000000000000F,); path = App; sourceTree = "<group>"; };
 		A40000000000000000000005 /* Resources */ = {isa = PBXGroup; children = (A20000000000000000000009, A2000000000000000000000A, A2000000000000000000000C, A20000000000000000000010,); path = Resources; sourceTree = "<group>"; };
@@ -55,14 +55,14 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A50000000000000000000001 /* LinkVideo */ = {
+		A50000000000000000000001 /* DouCun */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A90000000000000000000002;
 			buildPhases = (A70000000000000000000001 /* Sources */, A30000000000000000000001 /* Frameworks */, A70000000000000000000002 /* Resources */,);
 			buildRules = ();
 			dependencies = ();
-			name = LinkVideo;
-			productName = LinkVideo;
+			name = DouCun;
+			productName = DouCun;
 			productReference = A2000000000000000000000B;
 			productType = "com.apple.product-type.application";
 		};
@@ -81,7 +81,7 @@
 			productRefGroup = A40000000000000000000006;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A50000000000000000000001 /* LinkVideo */,);
+			targets = (A50000000000000000000001 /* DouCun */,);
 		};
 /* End PBXProject section */
 
@@ -106,12 +106,12 @@
 		};
 		A80000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 9; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = LinkVideo/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.5.1; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
+			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 10; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = DouCun/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.5.2; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
 			name = Debug;
 		};
 		A80000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
-			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 9; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = LinkVideo/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.5.1; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
+			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 10; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = DouCun/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.5.2; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
