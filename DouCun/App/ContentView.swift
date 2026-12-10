@@ -28,7 +28,7 @@ struct ContentView: View {
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { becameActive() }
-                else if phase == .background { clipboard.suspendAutomaticCheck(); store.stopForBackground() }
+                else if phase == .background { clipboard.suspendAutomaticCheck(); store.enteredBackground() }
             }
             .onChange(of: store.busy) { busy in if !busy { resumePendingClipboard() } }
             .onChange(of: automaticSaving) { enabled in
@@ -94,6 +94,10 @@ struct ContentView: View {
                 if let progress = store.batchProgress { Text(progress).font(.subheadline.weight(.medium)) }
                 TransferProgress(downloader: store.downloader)
                 Button("取消当前保存", role: .cancel) { store.cancel() }
+            }
+            if store.waitingToResume && !store.busy {
+                Button("继续未完成的保存") { store.resumePendingSave(using: browser) }
+                Button("放弃未完成的保存", role: .destructive) { store.cancel() }
             }
             if store.needsPhotosPermission && !store.busy {
                 Button("打开 DouCun 的系统设置") {
@@ -191,22 +195,29 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button { openBrowser() } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
                 Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
-                Text("请保持 App 在前台直到保存结束。切出或锁屏会取消未完成项目，已保存的不会删除。")
+                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载并写入相册。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，完成或主动取消后删除；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 1.5.3 · 图标更新版").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 1.6 · 后台续存版").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
     private func becameActive() {
+        if store.enteredForeground(using: browser) {
+            if !debugHasManualStart {
+                clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving,
+                                                allowed: automaticContextAllowed && !store.hasPendingSave)
+            }
+            return
+        }
         if runDebugStartIfRequested() { return }
         clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving, allowed: automaticContextAllowed)
     }
 
     private func resumePendingClipboard() {
-        guard scenePhase == .active, !debugHasManualStart else { return }
+        guard scenePhase == .active, !debugHasManualStart, !store.hasPendingSave else { return }
         clipboard.resumePendingAutomaticSave(store: store, browser: browser, enabled: automaticSaving, allowed: automaticContextAllowed)
     }
 

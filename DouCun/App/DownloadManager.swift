@@ -42,7 +42,8 @@ enum TransferFiles {
     static var fileCount: Int { (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).count) ?? 0 }
 }
 
-/// Foreground transfer with scoped ephemeral cookies, redirect checks and file signatures.
+/// Scoped transfer with ephemeral cookies, redirect checks and file signatures.
+/// VideoStore holds a finite UIKit assertion to continue it after a foreground save is backgrounded.
 @MainActor
 final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     @Published private(set) var progress: Double?

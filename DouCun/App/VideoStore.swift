@@ -97,8 +97,20 @@ final class VideoStore: ObservableObject {
     @Published private(set) var failedItems: [String: String] = [:]
     @Published private(set) var thumbnails: [String: UIImage] = [:]
     @Published var resavePrompt: AlbumResavePrompt?
+    @Published private(set) var waitingToResume = false
     let downloader = DownloadManager()
     private var operation: Task<Void, Never>?
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundToken: UUID?
+    private var pauseRequested = false
+    private var applicationIsActive = UIApplication.shared.applicationState == .active
+    private var pendingSave: PendingAlbumSave?
+    private weak var recoveryBrowser: BrowserModel?
+    #if DEBUG && targetEnvironment(simulator)
+    private var debugBackgroundEvent: Task<Void, Never>?
+    private var debugWaitedForBackground = false
+    #endif
+    var hasPendingSave: Bool { pendingSave != nil }
     private var cookies: [HTTPCookie] = []
     private var inputPage: URL?
     private var currentWorkID: String?
@@ -132,6 +144,54 @@ final class VideoStore: ObservableObject {
     init() {
         TransferFiles.cleanupAbandoned()
         loadLedger()
+        loadPendingSave()
+    }
+
+    private func pendingSaveURL() throws -> URL {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var folder = support.appendingPathComponent("DouCun", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        return folder.appendingPathComponent("pending-save.json")
+    }
+
+    private func loadPendingSave() {
+        guard let url = try? pendingSaveURL(), FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= 64 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
+            let job = try PendingAlbumSave.decode(Data(contentsOf: url))
+            guard !job.isComplete else { try? FileManager.default.removeItem(at: url); return }
+            pendingSave = job; waitingToResume = true; input = job.page.absoluteString
+            notify("有未完成的保存，返回 App 后会自动继续。")
+        } catch { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private func persistPendingSave() {
+        do {
+            let url = try pendingSaveURL()
+            if let pendingSave {
+                try JSONEncoder().encode(pendingSave).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } else if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+            }
+        } catch {
+            let message = "未完成项目的恢复记录暂时无法写入；本次会话内仍可继续，请勿强制退出。"
+            if !diagnostics.contains(message) { diagnostics.append(message) }
+        }
+    }
+
+    private func checkpoint(_ selected: [VideoCandidate], force: Bool) {
+        guard let pageURL else { return }
+        pendingSave = PendingAlbumSave(page: pageURL, remainingKeys: selected.map(itemKey), force: force,
+                                      createdAt: pendingSave?.createdAt ?? Date())
+        persistPendingSave()
+    }
+
+    private func markProcessed(_ key: String) {
+        pendingSave?.markProcessed(key)
+        persistPendingSave()
     }
 
     func notify(_ message: String, error: Bool = false) { status = message; isError = error }
@@ -210,7 +270,7 @@ final class VideoStore: ObservableObject {
     }
 
     /// One user-intended operation: link -> parse -> verified temporary media -> Photos.
-    func saveLink(_ text: String, using browser: BrowserModel, automatic: Bool) {
+    func saveLink(_ text: String, using browser: BrowserModel, automatic: Bool, recovery: PendingAlbumSave? = nil) {
         guard !busy else { return }
         let url: URL
         do { url = try ShareLink.extract(from: text) }
@@ -223,6 +283,9 @@ final class VideoStore: ObservableObject {
         }
         debugSaveRequests += 1
         if automatic { debugAutomaticRequests += 1 }
+        recoveryBrowser = browser
+        pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false)
+        persistPendingSave()
         beginOperation()
         operation = Task {
             defer { finishOperation() }
@@ -237,18 +300,26 @@ final class VideoStore: ObservableObject {
                 guard let workID = currentWorkID else {
                     throw MediaOperationError(message: "未确认具体作品编号，已停止自动保存。请使用作品分享链接，避免误保存推荐内容。")
                 }
-                let selected = albumCandidates
+                var selected = albumCandidates
+                if let keys = recovery?.remainingKeys {
+                    let wanted = Set(keys)
+                    selected = selected.filter { wanted.contains(itemKey($0)) }
+                    guard Set(selected.map(itemKey)) == wanted else {
+                        throw MediaOperationError(message: "部分未完成项目未能重新取得，请使用手动网页处理后重试。")
+                    }
+                }
                 guard !selected.isEmpty else { throw DouCunError.noVideo }
-                if !automatic && selected.allSatisfy({ isFullySaved($0) }) {
+                if recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                         message: "本 App 记录这条作品已保存过。如已从相册删除，或确实需要另一份，可以再次保存。")
                     notify("这条作品已保存过。确认后可再保存一份；自动流程不会重复写入。")
                     return
                 }
-                try await performSaveBatch(selected, force: false)
+                try await performSaveBatch(selected, force: recovery?.force ?? false)
             } catch is CancellationError { reportCancellation() }
             catch let error as URLError where error.code == .cancelled { reportCancellation() }
             catch {
+                if !applicationIsActive { pauseRequested = true; return }
                 if isResolving { needsManualWeb = true }
                 notify(error.localizedDescription, error: true)
             }
@@ -354,25 +425,32 @@ final class VideoStore: ObservableObject {
         startSaving(prompt.candidates, force: true, confirmIfAllSaved: false)
     }
 
-    private func startSaving(_ selected: [VideoCandidate], force: Bool, confirmIfAllSaved: Bool) {
+    private func startSaving(_ selected: [VideoCandidate], force: Bool, confirmIfAllSaved: Bool, recovering: Bool = false) {
         guard !busy, !selected.isEmpty, let workID = currentWorkID else { return }
         if confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
             resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                 message: "这些项目已保存过。再次保存会在相册中新建副本；若你已经删除相册中的原副本，可确认重新保存。")
             return
         }
+        if !recovering { pendingSave = nil }
+        checkpoint(selected, force: force)
         beginOperation()
         operation = Task {
             defer { finishOperation() }
             do { try await requestPhotosPermission(); try Task.checkCancellation(); try await performSaveBatch(selected, force: force) }
             catch is CancellationError { reportCancellation() }
             catch let error as URLError where error.code == .cancelled { reportCancellation() }
-            catch { notify(error.localizedDescription, error: true) }
+            catch {
+                if !applicationIsActive { pauseRequested = true }
+                else { notify(error.localizedDescription, error: true) }
+            }
         }
     }
 
     private func beginOperation() {
         busy = true; isResolving = false; resavePrompt = nil; needsPhotosPermission = false
+        pauseRequested = false; waitingToResume = false
+        beginBackgroundExecution()
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
         livePhotoSavedCount = 0; staticFallbackCount = 0
         downloader.resetProgress(); batchProgress = nil
@@ -380,23 +458,42 @@ final class VideoStore: ObservableObject {
     }
 
     private func finishOperation() {
+        endBackgroundExecution()
+        #if DEBUG && targetEnvironment(simulator)
+        debugBackgroundEvent?.cancel(); debugBackgroundEvent = nil
+        #endif
+        let interrupted = pauseRequested && pendingSave != nil && pendingSave?.isComplete != true
+        waitingToResume = interrupted
+        if interrupted {
+            notify("后台保存已暂停，进度已保留；回到 App 后会自动继续未完成项目。")
+        } else {
+            pendingSave = nil; persistPendingSave()
+        }
         busy = false; isResolving = false; batchProgress = nil; operation = nil
         writeDebugReport()
+        if interrupted && applicationIsActive, let browser = recoveryBrowser {
+            Task { [weak self] in self?.resumePendingSave(using: browser) }
+        }
     }
 
     private func reportCancellation() {
+        if pauseRequested {
+            if pendingSave?.isComplete == true { notify("本次已保存到相册 \(savedThisOperation) 项，临时文件已清理。") }
+            return
+        }
         notify("已取消。本次已保存相册 \(savedThisOperation) 项，跳过已保存 \(skippedThisOperation) 项；可用相册按钮继续未完成项目。")
     }
 
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
+        checkpoint(selected, force: force)
         for (index, candidate) in selected.enumerated() {
             try Task.checkCancellation()
             let key = itemKey(candidate)
             guard !key.isEmpty else { throw MediaOperationError(message: "无法建立作品保存标识，已停止，避免误保存或重复。") }
-            if !force && isFullySaved(candidate) { skippedThisOperation += 1; continue }
+            if !force && isFullySaved(candidate) { skippedThisOperation += 1; markProcessed(key); continue }
             failedItems[key] = nil
             batchProgress = "第 \(index + 1) / \(selected.count) 项"
-            notify("正在保存\(candidate.kind == .image ? "图片" : "视频")到 iPhone 相册…请保持 App 在前台。")
+            notify("正在保存\(candidate.kind == .image ? "图片" : "视频")到 iPhone 相册…可切换 App，系统允许时会在后台继续。")
             do {
                 #if DEBUG && targetEnvironment(simulator)
                 let args = ProcessInfo.processInfo.arguments
@@ -419,6 +516,7 @@ final class VideoStore: ObservableObject {
                 case .existingStatic:
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
+                markProcessed(key)
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
                 if let i = cancelArgs.firstIndex(of: "--test-cancel-after"), cancelArgs.indices.contains(i + 1),
@@ -430,8 +528,10 @@ final class VideoStore: ObservableObject {
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
+                if !applicationIsActive { throw error }
                 failedThisOperation += 1; failedItems[key] = error.localizedDescription
                 diagnostics.append("第 \(candidate.imageIndex ?? index + 1) 项保存失败：\(error.localizedDescription)")
+                markProcessed(key)
             }
         }
         if savedThisOperation == 0 && failedThisOperation == 0 && skippedThisOperation > 0 && staticFallbackCount == 0 && !motionInspectionIncomplete && mediaAvailabilityWarning == nil {
@@ -553,11 +653,123 @@ final class VideoStore: ObservableObject {
         needsPhotosPermission = false
     }
 
-    func cancel() { operation?.cancel(); downloader.cancel() }
-    func stopForBackground() { if busy { cancel() } }
+    private func beginBackgroundExecution() {
+        guard backgroundTaskID == .invalid else { return }
+        let token = UUID()
+        backgroundToken = token
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "DouCun.SaveToPhotos") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.backgroundToken == token else { return }
+                self.pauseForBackground()
+            }
+        }
+        if backgroundTaskID == .invalid { backgroundToken = nil }
+    }
+
+    private func endBackgroundExecution() {
+        let identifier = backgroundTaskID
+        backgroundTaskID = .invalid; backgroundToken = nil
+        if identifier != .invalid { UIApplication.shared.endBackgroundTask(identifier) }
+    }
+
+    private func pauseForBackground() {
+        guard busy else { endBackgroundExecution(); return }
+        pauseRequested = true
+        persistPendingSave()
+        operation?.cancel(); downloader.cancel()
+        // Expiration handlers must release the assertion promptly, even when Photos is still committing.
+        endBackgroundExecution()
+        writeDebugReport()
+    }
+
+    func enteredBackground() {
+        applicationIsActive = false
+        writeDebugReport()
+        guard busy else { return }
+        // No cancellation merely because the scene left the foreground.
+        if backgroundTaskID == .invalid { pauseForBackground() }
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        for flag in ["--test-background-expire-after", "--test-background-cancel-after"] {
+            if let i = args.firstIndex(of: flag), args.indices.contains(i + 1),
+               let seconds = Double(args[i + 1]), seconds > 0, seconds <= 60 {
+                let token = backgroundToken
+                debugBackgroundEvent?.cancel()
+                debugBackgroundEvent = Task { [weak self] in
+                    do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+                    catch { return }
+                    guard let self, !self.applicationIsActive, self.backgroundToken == token else { return }
+                    if flag == "--test-background-cancel-after" { self.cancel() }
+                    else { self.pauseForBackground() }
+                }
+            }
+        }
+        #endif
+        writeDebugReport()
+    }
+
+    @discardableResult
+    func enteredForeground(using browser: BrowserModel) -> Bool {
+        applicationIsActive = true; recoveryBrowser = browser
+        #if DEBUG && targetEnvironment(simulator)
+        debugBackgroundEvent?.cancel(); debugBackgroundEvent = nil
+        #endif
+        writeDebugReport()
+        if busy { return true }
+        return resumePendingSave(using: browser)
+    }
+
+    @discardableResult
+    func resumePendingSave(using browser: BrowserModel) -> Bool {
+        guard !busy, let job = pendingSave else { return busy }
+        guard applicationIsActive else { return true }
+        guard ledgerHealthy else {
+            notify("防重复记录暂不可用，未自动恢复。请手动保存或放弃未完成任务。", error: true)
+            return true
+        }
+        if job.isComplete {
+            pendingSave = nil; waitingToResume = false; persistPendingSave()
+            return false
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        // Recreate only explicitly requested local fixtures after terminating a QA process.
+        if candidates.isEmpty, ProcessInfo.processInfo.arguments.contains("--test-live-scenario"),
+           let workID = AlbumSavePolicy.workID(from: job.page), workID.hasPrefix("99990000000000000"),
+           let keys = job.remainingKeys {
+            let recovered = keys.map { key -> VideoCandidate in
+                let parts = key.split(separator: ":")
+                let kind = MediaKind(rawValue: String(parts[2]))!
+                return VideoCandidate(url: URL(string: kind == .image ? "https://p3.douyinpic.com/__doucun_qa__/still.jpg" : "https://v3.douyinvod.com/__doucun_qa__/motion.mov")!,
+                    source: "QA recovery", kind: kind, imageIndex: kind == .image ? Int(parts[3]) : nil,
+                    albumIndex: parts[0] == "v2" ? Int(parts[3]) : nil)
+            }
+            try? applyMedia(recovered, page: job.page, title: "QA 本地恢复")
+        }
+        #endif
+        if currentWorkID == AlbumSavePolicy.workID(from: job.page), let keys = job.remainingKeys, !candidates.isEmpty {
+            let wanted = Set(keys)
+            let selected = albumCandidates.filter { wanted.contains(itemKey($0)) }
+            if Set(selected.map(itemKey)) == wanted {
+                startSaving(selected, force: job.force, confirmIfAllSaved: false, recovering: true)
+                return true
+            }
+        }
+        // Re-resolve the original trusted work after process restart; don't persist signed media URLs or cookies.
+        saveLink(job.page.absoluteString, using: browser, automatic: false, recovery: job)
+        return true
+    }
+
+    func cancel() {
+        pauseRequested = false; waitingToResume = false
+        pendingSave = nil; persistPendingSave()
+        operation?.cancel(); downloader.cancel()
+        if !busy { notify("已放弃未完成的保存，已存入相册的项目会保留。") }
+        writeDebugReport()
+    }
 
     func clearSession() {
         guard !busy else { return }
+        pendingSave = nil; waitingToResume = false; persistPendingSave()
         cookies = []; candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []
         currentWorkID = nil; resavePrompt = nil; cookieRevision += 1
         needsManualWeb = false; usedAutomaticWeb = false
@@ -568,6 +780,18 @@ final class VideoStore: ObservableObject {
     private func testLocalFixture(_ candidate: VideoCandidate) async throws -> TemporaryMedia {
         let args = ProcessInfo.processInfo.arguments
         let scenario = args.firstIndex(of: "--test-live-scenario").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } ?? ""
+        if args.contains("--test-await-background"), !debugWaitedForBackground {
+            debugWaitedForBackground = true
+            writeDebugReport()
+            while applicationIsActive {
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+        if let i = args.firstIndex(of: "--test-transfer-delay"), args.indices.contains(i + 1),
+           let seconds = Double(args[i + 1]), seconds > 0, seconds <= 60 {
+            writeDebugReport()
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
         if candidate.kind == .video && ["fallback", "fallback-repeat"].contains(scenario) {
             throw MediaOperationError(message: "模拟器专用：注入配套视频失败，验收静态回退。")
         }
@@ -590,17 +814,21 @@ final class VideoStore: ObservableObject {
         let identities = ["static": "9999000000000000001", "video": "9999000000000000002",
                           "live": "9999000000000000003", "fallback": "9999000000000000004",
                           "fallback-repeat": "9999000000000000004", "upgrade": "9999000000000000004",
-                          "cancel": "9999000000000000005"]
+                          "cancel": "9999000000000000005", "background-image": "9999000000000000011",
+                          "background-video": "9999000000000000012", "background-batch": "9999000000000000013"]
         guard let id = identities[scenario], let page = URL(string: "https://www.douyin.com/note/\(id)") else { return }
         resetSelection(for: page); currentWorkID = id; title = "QA 本地资源 · \(scenario)"
         let image = URL(string: "https://p3.douyinpic.com/__doucun_qa__/still.jpg")!
         let motion = URL(string: "https://v3.douyinvod.com/__doucun_qa__/motion.mov")!
-        let candidate = scenario == "video" ? VideoCandidate(url: motion, source: "QA", kind: .video) :
+        let candidate = ["video", "background-video"].contains(scenario) ? VideoCandidate(url: motion, source: "QA", kind: .video) :
             VideoCandidate(url: image, source: "QA", kind: .image, imageIndex: 1,
-                           pairedVideoURLs: scenario == "static" ? [] : [motion])
-        candidates = [candidate]
+                           pairedVideoURLs: scenario == "static" || scenario.hasPrefix("background-") ? [] : [motion])
+        candidates = scenario == "background-batch" ? (1...3).map {
+            VideoCandidate(url: image, source: "QA", kind: .image, imageIndex: $0)
+        } : [candidate]
         debugSaveRequests += 1
-        startSaving(candidates, force: false, confirmIfAllSaved: scenario == "static")
+        let force = ProcessInfo.processInfo.arguments.contains("--test-force-resave")
+        startSaving(candidates, force: force, confirmIfAllSaved: !force && scenario == "static")
         if scenario == "cancel" { cancel() }
         if !busy { writeDebugReport() }
     }
@@ -667,6 +895,11 @@ final class VideoStore: ObservableObject {
         guard ProcessInfo.processInfo.arguments.contains("--test-report") else { return }
         let report: [String: Any] = [
             "status": status, "error": isError, "busy": busy, "input": input,
+            "applicationState": UIApplication.shared.applicationState.rawValue,
+            "backgroundTaskActive": backgroundTaskID != .invalid, "waitingToResume": waitingToResume,
+            "pendingSaveExists": pendingSave != nil, "pendingSaveKeys": pendingSave?.remainingKeys ?? [],
+            "pendingSaveForce": pendingSave?.force ?? false,
+            "photoAssetCount": PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized ? PHAsset.fetchAssets(with: nil).count : -1,
             "isResolving": isResolving, "usedAutomaticWeb": usedAutomaticWeb,
             "motionInspectionIncomplete": motionInspectionIncomplete,
             "mediaAvailabilityWarning": mediaAvailabilityWarning ?? "",

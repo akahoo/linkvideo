@@ -18,8 +18,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.5.3'
-BUILD = 11
+VERSION = '1.6'
+BUILD = 12
 APP_NAME = 'DouCun'
 
 
@@ -85,7 +85,7 @@ def verify_app(app):
     macho = run(['xcrun', 'vtool', '-show-build', str(binary)])
     assert 'platform IOS\n' in macho and 'minos 16.0' in macho and 'sdk 18.2' in macho
     strings = run(['/usr/bin/strings', '-a', str(binary)])
-    for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__doucun_qa__']:
+    for marker in ['--test-report', '--test-live-scenario', '--test-livephoto-pair', '--test-auto-input', '__doucun_qa__', '--test-transfer-delay', '--test-background-expire-after', '--test-background-cancel-after', '--test-force-resave', '--test-await-background']:
         assert marker not in strings, f'Debug test entry remains: {marker}'
     assert (APP_NAME + ' ' + VERSION).encode('utf-8') in binary.read_bytes()
     for name in ['VideoProbe.js', 'MediaCapture.js']:

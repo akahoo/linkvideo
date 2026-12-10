@@ -1,10 +1,10 @@
-# 构建和验证DouCun 1.5.3
+# 构建和验证DouCun 1.6
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
 ## 图标尺寸
 
-AppIcon 使用提供的白底紫色 DC 图片，保留完整方形画布。已生成 18 个 iPhone / iPad / 营销图标槽位，共 13 种像素尺寸（20 至 1024）。macOS 上可用以下命令重新生成：
+AppIcon 使用提供的黑底白色 DC 图片，保留完整方形画布。已生成 18 个 iPhone / iPad / 营销图标槽位，共 13 种像素尺寸（20 至 1024）。macOS 上可用以下命令重新生成：
 
 ```sh
 python3 scripts/generate-icon.py
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v11-unsigned.ipa`
-- `DouCun-iOS-source-v11.zip`
+- `DouCun-v12-unsigned.ipa`
+- `DouCun-iOS-source-v12.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -56,7 +56,7 @@ node scripts/test-media-capture.cjs
 python3 scripts/validate-config.py
 ```
 
-纯源码包不附带私有捕获。默认 Swift 135 项中 6 项因缺少可选文件 skip，其他 129 项运行；Node 默认运行 61 和 44 项。指定原始私有样本时，Swift 可运行全部 135 项；`.validation` 中存在对应历史捕获时，Node 运行 62 和 47 项。
+纯源码包不附带私有捕获。默认 Swift 141 项中 6 项因缺少可选文件 skip，其他 135 项运行；Node 默认运行 61 和 44 项。指定原始私有样本时，Swift 可运行全部 141 项；`.validation` 中存在对应历史捕获时，Node 运行 62 和 47 项。
 
 Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON`、`DOUCUN_SANTABARBARA_NETWORK_JSON`、`DOUCUN_WEBKIT_GALLERY_JSON`、`DOUCUN_WEBKIT_VIDEO_JSON`、`DOUCUN_GALLERY_HTML`、`DOUCUN_VIDEO_HTML`。这些样本只用于离线解析回归，不能证明当前网站或相册已重新验收。
 
@@ -74,8 +74,20 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 11` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 12` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
 该测试使用明确的本地素材，不能作为抖音某条链接动态获取成功的证据。1.5.2 曾在独立模拟器中运行界面预览；相册事务与实况验收的范围以 VALIDATION.md 为准。
+
+## 后台保存与恢复验收
+
+```sh
+python3 scripts/run-background-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
+```
+
+脚本只操作自己创建的 DouCun Background QA 模拟器，使用本地素材和 Debug 测试入口，验证图片/视频切到其他 App 后完成、后台超时恢复、再次保存中的续存、进程重启恢复，以及主动取消后不会自动恢复。实际切换前后台，超时回调用受控注入以便重复验证；相册新增数量只读测试专用模拟器数据库核对，不申请额外的照片读取权限。正式版不包含这些测试入口。
+
+保存操作开始前调用 UIKit beginBackgroundTask，结束或系统到期时及时释放；到期后保留未完成项目编号，回到前台继续。此机制不会赋予无限后台运行时间，也没有添加无关的音频、定位或后台模式。解析仍需网页可用；进程重启后重新解析原作品以获取新媒体地址，不持久化媒体直链或 Cookie。
+
+Apple 机制：[后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。
