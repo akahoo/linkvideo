@@ -145,6 +145,7 @@ final class VideoStore: ObservableObject {
     private var debugImageAudioDuration: Double = 0
     private var debugImageAudioTracks = 0
     private var debugImageAudioPeak: Double = 0
+    private var debugDownloadedVideoURL = ""
     var imageCandidates: [VideoCandidate] { albumCandidates.filter { $0.kind == .image } }
     var videoCandidates: [VideoCandidate] { albumCandidates.filter { $0.kind == .video } }
     var albumCandidates: [VideoCandidate] { AlbumSavePolicy.preferredCandidates(candidates) }
@@ -742,7 +743,11 @@ final class VideoStore: ObservableObject {
         }
         #endif
         var lastError: Error = DouCunError.invalidDownload
-        for url in candidate.urls.prefix(8) {
+        let urls = candidate.kind == .video ? VideoDownloadPolicy.downloadURLs(candidate.urls) : candidate.urls
+        guard !urls.isEmpty else {
+            throw MediaOperationError(message: "目前只取得带水印的视频接口，暂未取得可用的普通播放版本。请打开作品页后重新检测。")
+        }
+        for url in urls.prefix(8) {
             try Task.checkCancellation()
             var temporary: URL?
             do {
@@ -752,6 +757,9 @@ final class VideoStore: ObservableObject {
                     try await Task.detached(priority: .utility) { try ImageSupport.validate(file) }.value
                 } else {
                     try await validateVideo(file)
+                    #if DEBUG && targetEnvironment(simulator)
+                    debugDownloadedVideoURL = url.absoluteString
+                    #endif
                 }
                 try Task.checkCancellation()
                 let bytes = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
@@ -1066,6 +1074,8 @@ final class VideoStore: ObservableObject {
         guard ProcessInfo.processInfo.arguments.contains("--test-report") else { return }
         let report: [String: Any] = [
             "status": status, "error": isError, "busy": busy, "input": input,
+            "downloadedVideoURL": debugDownloadedVideoURL,
+            "candidateSources": candidates.map { ["source": $0.source, "kind": $0.kind.rawValue, "urls": $0.urls.map(\.absoluteString)] as [String: Any] },
             "imageAudioDuration": debugImageAudioDuration, "imageAudioTracks": debugImageAudioTracks,
             "imageAudioPeak": debugImageAudioPeak, "imageAudioFallbackPending": imageAudioFallbackPrompt != nil,
             "applicationState": UIApplication.shared.applicationState.rawValue,

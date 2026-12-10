@@ -55,13 +55,6 @@
     const id = attribute(work, 'data-aweme-id') || attribute(work, 'data-item-id');
     return !expectedID || !id || id === expectedID;
   }
-  document.querySelectorAll('video').forEach(video => {
-    if (!belongsToTarget(video)) return;
-    addVideo(video.currentSrc, '正在播放的视频');
-    addVideo(video.src, '网页视频元素');
-    video.querySelectorAll('source').forEach(source => addVideo(source.src, '网页视频源'));
-  });
-
   function addressURLs(value, kind, depth = 0, result = []) {
     if (depth > 12 || value == null || result.length >= MAX_ALTERNATIVES + 1) return result;
     if (typeof value === 'string') {
@@ -216,7 +209,9 @@
       const title = value.desc || value.title;
       if (typeof title === 'string' && title.trim()) workTitle = title.slice(0, 200);
     }
-    for (const key of Object.keys(value)) {
+    const addressOrder = ['playaddr', 'playaddrh264', 'playaddrbytevc1', 'playurl', 'downloadaddr', 'downloadurl'];
+    const rank = key => { const index = addressOrder.indexOf(normalize(key)); return index < 0 ? addressOrder.length : index; };
+    for (const key of Object.keys(value).sort((a, b) => rank(a) - rank(b))) {
       const normalized = normalize(key);
       if (ignored.has(normalized) || recommendationKey(key)) continue;
       const child = value[key];
@@ -247,6 +242,15 @@
     try { walk(JSON.parse(raw)); }
     catch (_) { try { walk(JSON.parse(decodeURIComponent(raw))); } catch (_) { /* Changed data format. */ } }
   }
+
+  // Structured playback addresses take precedence over the share player's DOM,
+  // which can point to a watermarked download even while the work has a playback variant.
+  document.querySelectorAll('video').forEach(video => {
+    if (!belongsToTarget(video)) return;
+    addVideo(video.currentSrc, '正在播放的视频');
+    addVideo(video.src, '网页视频元素');
+    video.querySelectorAll('source').forEach(source => addVideo(source.src, '网页视频源'));
+  });
 
   let photos = [], missingVideoSlots = [], missingLiveSlots = [];
   if (albums.length) {

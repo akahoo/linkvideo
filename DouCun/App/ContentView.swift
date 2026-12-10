@@ -220,7 +220,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 1.7 · 单图配乐版").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 1.7.1 · 视频保存修复").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

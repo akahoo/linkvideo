@@ -127,7 +127,13 @@ public enum VideoParser {
             guard depth < 25 else { return }
             if let array = value as? [Any] { array.forEach { collectVideo($0, depth: depth + 1) }; return }
             guard let dict = value as? [String: Any] else { return }
-            for key in dict.keys.sorted() where !skip(key) && normalized(key) != "images" {
+            let order = ["playaddr", "playaddrh264", "playaddrbytevc1", "playurl", "downloadaddr", "downloadurl"]
+            let keys = dict.keys.sorted {
+                let a = order.firstIndex(of: normalized($0)) ?? order.count
+                let b = order.firstIndex(of: normalized($1)) ?? order.count
+                return a == b ? $0 < $1 : a < b
+            }
+            for key in keys where !skip(key) && normalized(key) != "images" {
                 guard let item = dict[key] else { continue }
                 if addressKeys.contains(normalized(key)) {
                     let source = normalized(key).contains("download") ? "页面下载地址" : "页面播放地址"
@@ -384,5 +390,38 @@ public enum VideoParser {
             }
         }
         return nil
+    }
+}
+
+/// Select an actual playback resource before saving. Never edit signed CDN URLs.
+/// The public share player may expose only the official `playwm` variant; its
+/// same-ID `play` endpoint is tried after any playback URLs supplied by the page.
+public enum VideoDownloadPolicy {
+    public static func isWatermarkedEndpoint(_ url: URL) -> Bool {
+        ["/aweme/v1/playwm", "/aweme/v1/playwm/"].contains(url.path.lowercased())
+    }
+
+    public static func playbackEquivalent(of url: URL) -> URL? {
+        guard VideoParser.mediaURL(url.absoluteString) != nil,
+              url.host?.lowercased() == "aweme.snssdk.com", isWatermarkedEndpoint(url),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let ids = (parts.queryItems ?? []).filter { $0.name == "video_id" }
+        guard ids.count == 1, let id = ids[0].value, !id.isEmpty, id.utf8.count <= 128,
+              id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                  (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        // Keep the host, video ID, all query bytes, signatures and quality exactly.
+        parts.percentEncodedPath = parts.percentEncodedPath.hasSuffix("/") ? "/aweme/v1/play/" : "/aweme/v1/play"
+        return parts.url.flatMap { VideoParser.mediaURL($0.absoluteString) }
+    }
+
+    public static func downloadURLs(_ urls: [URL]) -> [URL] {
+        var provided: [URL] = [], equivalents: [URL] = [], seen = Set<String>()
+        for url in urls where VideoParser.mediaURL(url.absoluteString) != nil {
+            if isWatermarkedEndpoint(url) {
+                if let playback = playbackEquivalent(of: url) { equivalents.append(playback) }
+            } else { provided.append(url) }
+        }
+        // A failed playback attempt must not silently save the known watermarked variant.
+        return (provided + equivalents).filter { seen.insert($0.absoluteString).inserted }
     }
 }

@@ -63,6 +63,13 @@ final class DouCunCoreTests: XCTestCase {
         let html = #"<script type="application/json">{"video":{"playAddrH264":{"urlList":["https://v3.douyinvod.com/h264.mp4"]},"download_addr":{"url_list":["https://v3.douyinvod.com/download.mp4"]}}}</script>"#
         XCTAssertEqual(VideoParser.parse(html: html).candidates.count, 2)
     }
+    func testPlaybackPrecedesDownloadRegardlessOfJSONKeyOrder() throws {
+        let html = #"<script>{"video":{"download_addr":{"url_list":["https://v3.douyinvod.com/download.mp4?token=a%2Fb"]},"play_addr":{"url_list":["https://v3.douyinvod.com/play.mp4?token=c%2Fd"]}}}</script>"#
+        let candidates = VideoParser.parse(html: html).candidates
+        let selected = try XCTUnwrap(AlbumSavePolicy.preferredCandidates(candidates).first)
+        XCTAssertEqual(selected.url.absoluteString, "https://v3.douyinvod.com/play.mp4?token=c%2Fd")
+        XCTAssertTrue(selected.urls.contains { $0.absoluteString == "https://v3.douyinvod.com/download.mp4?token=a%2Fb" })
+    }
     func testDeduplicatesMedia() {
         let html = "<video src='\(media)'><source src='\(media)'></video>"
         XCTAssertEqual(VideoParser.parse(html: html).candidates.count, 1)

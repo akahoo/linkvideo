@@ -58,6 +58,15 @@ function run({videos = [], audios = [], data, initial, ssr, captured, captureSta
 let passed = 0;
 function test(name, body) { body(); passed++; console.log(`PASS ${name}`); }
 
+test('structured playback precedes a download variant and a watermarked DOM player', () => {
+  const marked = 'https://aweme.snssdk.com/aweme/v1/playwm/?video_id=current&ratio=720p&token=a%2Fb';
+  const playback = 'https://v3.douyinvod.com/play.mp4?token=c%2Fd';
+  const result = run({videos: [{currentSrc: marked}], data: {aweme_id: target,
+    video: {download_addr: {url_list: [marked]}, play_addr: {url_list: [playback]}}}});
+  assert.equal(result.candidates[0].url, playback);
+  assert.ok(result.candidates.some(candidate => candidate.url === marked));
+});
+
 test('reads active video, explicitly types video and deduplicates', () => {
   const result = run({videos: [{currentSrc: media, src: media}]});
   assert.equal(result.candidates.length, 1);

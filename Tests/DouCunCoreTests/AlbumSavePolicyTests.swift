@@ -105,6 +105,44 @@ final class AlbumSavePolicyTests: XCTestCase {
         XCTAssertTrue(AlbumSavePolicy.preferredCandidates([]).isEmpty)
         XCTAssertEqual(AlbumSavePolicy.preferredCandidates([video()]), [video()])
     }
+    func testOfficialWatermarkedEndpointUsesSameVideoPlaybackWithoutChangingQuery() throws {
+        let raw = "https://aweme.snssdk.com/aweme/v1/playwm/?line=0&logo_name=aweme_diversion_search&ratio=720p&video_id=v1e00test&token=a%2Fb%2fc+e&x=1&x=2"
+        let original = try XCTUnwrap(URL(string: raw))
+        let playback = try XCTUnwrap(VideoDownloadPolicy.playbackEquivalent(of: original))
+        XCTAssertEqual(playback.absoluteString, raw.replacingOccurrences(of: "/playwm/", with: "/play/"))
+        XCTAssertEqual(VideoDownloadPolicy.downloadURLs([original]), [playback])
+        XCTAssertFalse(VideoDownloadPolicy.downloadURLs([original]).contains(original))
+    }
+    func testReturnedPlaybackWinsBeforeDerivedEquivalentAndDuplicatesCollapse() throws {
+        let marked = try XCTUnwrap(URL(string: "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=v1test"))
+        let playback = try XCTUnwrap(VideoDownloadPolicy.playbackEquivalent(of: marked))
+        let direct = try XCTUnwrap(URL(string: "https://v3.douyinvod.com/actual.mp4?signature=a%2Fb"))
+        XCTAssertEqual(VideoDownloadPolicy.downloadURLs([marked, direct, direct]), [direct, playback])
+        XCTAssertEqual(VideoDownloadPolicy.downloadURLs([marked, playback]), [playback])
+    }
+    func testSignedCDNURLsAndUnrelatedWatermarkTextRemainUnmodified() throws {
+        let direct = try XCTUnwrap(URL(string: "https://v3.douyinvod.com/real.mp4?signature=a%2Fb&watermark=1&comment=playwm"))
+        XCTAssertEqual(VideoDownloadPolicy.downloadURLs([direct]), [direct])
+        XCTAssertNil(VideoDownloadPolicy.playbackEquivalent(of: direct))
+    }
+    func testPlaybackEquivalentRejectsUnknownHostsInvalidIDsAndUnsafeURLs() throws {
+        for raw in [
+            "https://aweme.snssdk.com.evil.com/aweme/v1/playwm/?video_id=v1test",
+            "https://m.douyin.com/aweme/v1/playwm/?video_id=v1test",
+            "http://aweme.snssdk.com/aweme/v1/playwm/?video_id=v1test",
+            "https://u:p@aweme.snssdk.com/aweme/v1/playwm/?video_id=v1test",
+            "https://aweme.snssdk.com:8443/aweme/v1/playwm/?video_id=v1test",
+            "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=",
+            "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=one&video_id=two",
+            "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=one%2Ftwo",
+            "https://aweme.snssdk.com/aweme/v1/playwm/?ratio=720p",
+            "https://aweme.snssdk.com/other/playwm/?video_id=v1test"
+        ] { XCTAssertNil(VideoDownloadPolicy.playbackEquivalent(of: try XCTUnwrap(URL(string: raw))), raw) }
+    }
+    func testUnsupportedWatermarkedHostIsNotSilentlyDownloaded() throws {
+        let marked = try XCTUnwrap(URL(string: "https://m.douyin.com/aweme/v1/playwm/?video_id=v1test"))
+        XCTAssertTrue(VideoDownloadPolicy.downloadURLs([marked]).isEmpty)
+    }
     func testImageKeyIgnoresURLHostAndSignature() {
         let a = image(3, url: "https://p3-sign.douyinpic.com/a.webp?signature=expired")
         let b = image(3, url: "https://p5-sign.douyinpic.com/mirror.jpg?signature=fresh")
