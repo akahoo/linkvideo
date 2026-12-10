@@ -18,8 +18,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.5.2'
-BUILD = 10
+VERSION = '1.5.3'
+BUILD = 11
 APP_NAME = 'DouCun'
 
 
@@ -45,17 +45,25 @@ def png_dimensions(data):
 def install_bundle_icons(app):
     assert png_dimensions(ICON.read_bytes()) == (1024, 1024)
     sizes = {
+        'AppIcon20x20@2x.png': 40, 'AppIcon20x20@3x.png': 60,
+        'AppIcon29x29@2x.png': 58, 'AppIcon29x29@3x.png': 87,
+        'AppIcon40x40@2x.png': 80, 'AppIcon40x40@3x.png': 120,
         'AppIcon60x60@2x.png': 120, 'AppIcon60x60@3x.png': 180,
+        'AppIcon20x20~ipad.png': 20, 'AppIcon20x20@2x~ipad.png': 40,
+        'AppIcon29x29~ipad.png': 29, 'AppIcon29x29@2x~ipad.png': 58,
+        'AppIcon40x40~ipad.png': 40, 'AppIcon40x40@2x~ipad.png': 80,
         'AppIcon76x76~ipad.png': 76, 'AppIcon76x76@2x~ipad.png': 152,
         'AppIcon83.5x83.5@2x~ipad.png': 167,
     }
     for filename, size in sizes.items():
-        run(['/usr/bin/sips', '-z', str(size), str(size), str(ICON), '--out', str(app / filename)])
+        source = ICON.parent / f'AppIcon-{size}.png'
+        assert png_dimensions(source.read_bytes()) == (size, size)
+        (app / filename).write_bytes(source.read_bytes())
         assert png_dimensions((app / filename).read_bytes()) == (size, size)
     info_path = app / 'Info.plist'
     info = plistlib.loads(info_path.read_bytes())
-    for key, names in [('CFBundleIcons', ['AppIcon60x60']),
-                       ('CFBundleIcons~ipad', ['AppIcon76x76', 'AppIcon83.5x83.5'])]:
+    for key, names in [('CFBundleIcons', ['AppIcon20x20', 'AppIcon29x29', 'AppIcon40x40', 'AppIcon60x60']),
+                       ('CFBundleIcons~ipad', ['AppIcon20x20', 'AppIcon29x29', 'AppIcon40x40', 'AppIcon76x76', 'AppIcon83.5x83.5'])]:
         info[key] = {'CFBundlePrimaryIcon': {'CFBundleIconFiles': names, 'UIPrerenderedIcon': False}}
     info_path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 

@@ -13,13 +13,13 @@
 
 ## 下载与安装
 
-当前版本：**1.5.2（build 10）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**1.5.3（build 11）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v1.5.2-build10/DouCun-v10-unsigned.ipa) · [下载源码 ZIP](releases/v1.5.2-build10/DouCun-iOS-source-v10.zip)
+[下载 IPA 安装包](releases/v1.5.3-build11/DouCun-v11-unsigned.ipa) · [下载源码 ZIP](releases/v1.5.3-build11/DouCun-iOS-source-v11.zip)
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 
-工程、源码模块与应用名称已统一为 **DouCun**。底部“使用与隐私”默认收起，保存按钮图标与文字居中。
+本版使用紫色 DC 标志图标，已适配 iPhone / iPad 所需尺寸。工程、源码模块与应用名称已统一为 **DouCun**。底部“使用与隐私”默认收起，保存按钮图标与文字居中。
 
 ## 使用方法
 

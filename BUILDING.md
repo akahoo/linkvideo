@@ -1,6 +1,18 @@
-# 构建和验证DouCun 1.5.2
+# 构建和验证DouCun 1.5.3
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
+
+## 图标尺寸
+
+AppIcon 使用提供的白底紫色 DC 图片，保留完整方形画布。已生成 18 个 iPhone / iPad / 营销图标槽位，共 13 种像素尺寸（20 至 1024）。macOS 上可用以下命令重新生成：
+
+```sh
+python3 scripts/generate-icon.py
+# 更换为另一张不透明方形 PNG：
+python3 scripts/generate-icon.py --source /absolute/path/logo.png
+```
+
+脚本使用系统 sips 等比缩放，不裁剪画布，不预加系统圆角。
 
 ## 正式 IPA 和源码包
 
@@ -22,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v10-unsigned.ipa`
-- `DouCun-iOS-source-v10.zip`
+- `DouCun-v11-unsigned.ipa`
+- `DouCun-iOS-source-v11.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -62,8 +74,8 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 10` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 11` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
-该测试使用明确的本地素材，不能作为抖音某条链接动态获取成功的证据。1.5.2 已在独立模拟器中运行界面预览；相册事务与实况验收的范围以 VALIDATION.md 为准。
+该测试使用明确的本地素材，不能作为抖音某条链接动态获取成功的证据。1.5.2 曾在独立模拟器中运行界面预览；相册事务与实况验收的范围以 VALIDATION.md 为准。
