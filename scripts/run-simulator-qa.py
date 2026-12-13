@@ -17,7 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / '.validation'
 BUNDLE = 'com.personal.LinkVideo'
-QA_NAME = 'DouCun QA build 16'
+QA_NAME = 'DouCun QA build 18'
 
 
 def sim(*arguments):

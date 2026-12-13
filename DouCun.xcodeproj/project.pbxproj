@@ -1,127 +1,683 @@
 // !$*UTF8*$!
 {
-	archiveVersion = 1;
-	classes = {};
-	objectVersion = 56;
-	objects = {
-
-/* Begin PBXBuildFile section */
-		A10000000000000000000011 /* PendingAlbumSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011; };
-		A10000000000000000000001 /* ShareLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* ShareLink.swift */; };
-		A10000000000000000000002 /* VideoParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* VideoParser.swift */; };
-		A10000000000000000000003 /* MediaValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* MediaValidation.swift */; };
-		A10000000000000000000004 /* DouCunApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* DouCunApp.swift */; };
-		A10000000000000000000005 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* ContentView.swift */; };
-		A10000000000000000000006 /* VideoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* VideoStore.swift */; };
-		A10000000000000000000007 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* BrowserView.swift */; };
-		A10000000000000000000008 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* DownloadManager.swift */; };
-		A10000000000000000000009 /* VideoProbe.js in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* VideoProbe.js */; };
-		A1000000000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* Assets.xcassets */; };
-		A1000000000000000000000D /* AlbumSavePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* AlbumSavePolicy.swift */; };
-		A1000000000000000000000E /* ClipboardController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* ClipboardController.swift */; };
-		A1000000000000000000000F /* LivePhotoBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F; };
-		A10000000000000000000010 /* MediaCapture.js in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010; };
-/* End PBXBuildFile section */
-
-/* Begin PBXFileReference section */
-		A20000000000000000000011 /* PendingAlbumSave.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingAlbumSave.swift; sourceTree = "<group>"; };
-		A20000000000000000000001 /* ShareLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareLink.swift; sourceTree = "<group>"; };
-		A20000000000000000000002 /* VideoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoParser.swift; sourceTree = "<group>"; };
-		A20000000000000000000003 /* MediaValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaValidation.swift; sourceTree = "<group>"; };
-		A20000000000000000000004 /* DouCunApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DouCunApp.swift; sourceTree = "<group>"; };
-		A20000000000000000000005 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		A20000000000000000000006 /* VideoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoStore.swift; sourceTree = "<group>"; };
-		A20000000000000000000007 /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
-		A20000000000000000000008 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
-		A20000000000000000000009 /* VideoProbe.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = VideoProbe.js; sourceTree = "<group>"; };
-		A2000000000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A2000000000000000000000B /* DouCun.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DouCun.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A2000000000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A2000000000000000000000D /* AlbumSavePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumSavePolicy.swift; sourceTree = "<group>"; };
-		A2000000000000000000000E /* ClipboardController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardController.swift; sourceTree = "<group>"; };
-		A2000000000000000000000F /* LivePhotoBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePhotoBuilder.swift; sourceTree = "<group>"; };
-		A20000000000000000000010 /* MediaCapture.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = MediaCapture.js; sourceTree = "<group>"; };
-/* End PBXFileReference section */
-
-/* Begin PBXFrameworksBuildPhase section */
-		A30000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-/* End PBXFrameworksBuildPhase section */
-
-/* Begin PBXGroup section */
-		A40000000000000000000001 = {isa = PBXGroup; children = (A40000000000000000000002 /* DouCun */, A40000000000000000000006 /* Products */,); sourceTree = "<group>"; };
-		A40000000000000000000002 /* DouCun */ = {isa = PBXGroup; children = (A40000000000000000000003 /* Core */, A40000000000000000000004 /* App */, A40000000000000000000005 /* Resources */,); path = DouCun; sourceTree = "<group>"; };
-		A40000000000000000000003 /* Core */ = {isa = PBXGroup; children = (A20000000000000000000001, A20000000000000000000002, A20000000000000000000003, A2000000000000000000000D, A20000000000000000000011,); path = Core; sourceTree = "<group>"; };
-		A40000000000000000000004 /* App */ = {isa = PBXGroup; children = (A20000000000000000000004, A20000000000000000000005, A20000000000000000000006, A20000000000000000000007, A20000000000000000000008, A2000000000000000000000E, A2000000000000000000000F,); path = App; sourceTree = "<group>"; };
-		A40000000000000000000005 /* Resources */ = {isa = PBXGroup; children = (A20000000000000000000009, A2000000000000000000000A, A2000000000000000000000C, A20000000000000000000010,); path = Resources; sourceTree = "<group>"; };
-		A40000000000000000000006 /* Products */ = {isa = PBXGroup; children = (A2000000000000000000000B,); name = Products; sourceTree = "<group>"; };
-/* End PBXGroup section */
-
-/* Begin PBXNativeTarget section */
-		A50000000000000000000001 /* DouCun */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = A90000000000000000000002;
-			buildPhases = (A70000000000000000000001 /* Sources */, A30000000000000000000001 /* Frameworks */, A70000000000000000000002 /* Resources */,);
-			buildRules = ();
-			dependencies = ();
-			name = DouCun;
-			productName = DouCun;
-			productReference = A2000000000000000000000B;
-			productType = "com.apple.product-type.application";
-		};
-/* End PBXNativeTarget section */
-
-/* Begin PBXProject section */
-		A60000000000000000000001 /* Project object */ = {
-			isa = PBXProject;
-			attributes = {BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {A50000000000000000000001 = {CreatedOnToolsVersion = 15.0; ProvisioningStyle = Automatic; }; }; };
-			buildConfigurationList = A90000000000000000000001;
-			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = "zh-Hans";
-			hasScannedForEncodings = 0;
-			knownRegions = ("zh-Hans", en, Base,);
-			mainGroup = A40000000000000000000001;
-			productRefGroup = A40000000000000000000006;
-			projectDirPath = "";
-			projectRoot = "";
-			targets = (A50000000000000000000001 /* DouCun */,);
-		};
-/* End PBXProject section */
-
-/* Begin PBXResourcesBuildPhase section */
-		A70000000000000000000002 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000009 /* VideoProbe.js in Resources */, A1000000000000000000000C /* Assets.xcassets in Resources */, A10000000000000000000010 /* MediaCapture.js in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
-/* End PBXResourcesBuildPhase section */
-
-/* Begin PBXSourcesBuildPhase section */
-		A70000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000004, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000008, A1000000000000000000000D, A1000000000000000000000E, A1000000000000000000000F, A10000000000000000000011,); runOnlyForDeploymentPostprocessing = 0; };
-/* End PBXSourcesBuildPhase section */
-
-/* Begin XCBuildConfiguration section */
-		A80000000000000000000001 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; GCC_C_LANGUAGE_STANDARD = gnu17; GCC_OPTIMIZATION_LEVEL = 0; IPHONEOS_DEPLOYMENT_TARGET = 16.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; };
-			name = Debug;
-		};
-		A80000000000000000000002 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; ENABLE_NS_ASSERTIONS = NO; GCC_C_LANGUAGE_STANDARD = gnu17; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; VALIDATE_PRODUCT = YES; };
-			name = Release;
-		};
-		A80000000000000000000003 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 16; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = DouCun/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.7.3; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
-			name = Debug;
-		};
-		A80000000000000000000004 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 16; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = DouCun/Resources/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 16.0; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",); MARKETING_VERSION = 1.7.3; PRODUCT_BUNDLE_IDENTIFIER = com.personal.LinkVideo; PRODUCT_NAME = "$(TARGET_NAME)"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; };
-			name = Release;
-		};
-/* End XCBuildConfiguration section */
-
-/* Begin XCConfigurationList section */
-		A90000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (A80000000000000000000001, A80000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A90000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A80000000000000000000003, A80000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-/* End XCConfigurationList section */
+	"classes" = {
 	};
-	rootObject = A60000000000000000000001 /* Project object */;
+	"objectVersion" = "56";
+	"archiveVersion" = "1";
+	"objects" = {
+		"A40000000000000000000001" = {
+			"isa" = "PBXGroup";
+			"sourceTree" = "<group>";
+			"children" = (
+				"A40000000000000000000002",
+				"A40000000000000000000007",
+				"A40000000000000000000006",
+			);
+		};
+		"A70000000000000000000001" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+				"A10000000000000000000001",
+				"A10000000000000000000002",
+				"A10000000000000000000003",
+				"A10000000000000000000004",
+				"A10000000000000000000005",
+				"A10000000000000000000006",
+				"A10000000000000000000007",
+				"A10000000000000000000008",
+				"A1000000000000000000000D",
+				"A1000000000000000000000E",
+				"A1000000000000000000000F",
+				"A10000000000000000000011",
+				"A10000000000000000000012",
+				"A10000000000000000000013",
+				"A10000000000000000000014",
+				"A10000000000000000000015",
+				"A10000000000000000000016",
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"A20000000000000000000012" = {
+			"path" = "SaveDiagnostics.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A2000000000000000000000F" = {
+			"path" = "LivePhotoBuilder.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000006" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000006";
+		};
+		"A20000000000000000000004" = {
+			"path" = "DouCunApp.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A40000000000000000000006" = {
+			"isa" = "PBXGroup";
+			"name" = "Products";
+			"children" = (
+				"A2000000000000000000000B",
+				"A2000000000000000000001A",
+			);
+			"sourceTree" = "<group>";
+		};
+		"A80000000000000000000004" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
+				"DEVELOPMENT_TEAM" = "";
+				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "1.8.0";
+				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"SWIFT_VERSION" = "5.0";
+				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
+				"SWIFT_EMIT_LOC_STRINGS" = "YES";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"CODE_SIGN_ENTITLEMENTS" = "DouCun/Resources/DouCun.entitlements";
+			};
+			"name" = "Release";
+		};
+		"A20000000000000000000011" = {
+			"path" = "PendingAlbumSave.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A90000000000000000000002" = {
+			"isa" = "XCConfigurationList";
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+			"buildConfigurations" = (
+				"A80000000000000000000003",
+				"A80000000000000000000004",
+			);
+		};
+		"A2000000000000000000000E" = {
+			"path" = "ClipboardController.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000005" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000005";
+		};
+		"A20000000000000000000003" = {
+			"path" = "MediaValidation.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000009" = {
+			"path" = "VideoProbe.js";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.javascript";
+			"sourceTree" = "<group>";
+		};
+		"A30000000000000000000001" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"A40000000000000000000005" = {
+			"path" = "Resources";
+			"isa" = "PBXGroup";
+			"children" = (
+				"A20000000000000000000009",
+				"A2000000000000000000000A",
+				"A2000000000000000000000C",
+				"A20000000000000000000010",
+				"A20000000000000000000020",
+			);
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000012" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000012";
+		};
+		"A20000000000000000000010" = {
+			"path" = "MediaCapture.js";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.javascript";
+			"sourceTree" = "<group>";
+		};
+		"A60000000000000000000001" = {
+			"buildConfigurationList" = "A90000000000000000000001";
+			"targets" = (
+				"A50000000000000000000001",
+				"A50000000000000000000002",
+			);
+			"developmentRegion" = "zh-Hans";
+			"knownRegions" = (
+				"zh-Hans",
+				"en",
+				"Base",
+			);
+			"isa" = "PBXProject";
+			"compatibilityVersion" = "Xcode 14.0";
+			"productRefGroup" = "A40000000000000000000006";
+			"projectDirPath" = "";
+			"attributes" = {
+				"LastSwiftUpdateCheck" = "1500";
+				"BuildIndependentTargetsInParallel" = "YES";
+				"LastUpgradeCheck" = "1500";
+				"TargetAttributes" = {
+					"A50000000000000000000001" = {
+						"ProvisioningStyle" = "Automatic";
+						"CreatedOnToolsVersion" = "15.0";
+					};
+					"A50000000000000000000002" = {
+						"CreatedOnToolsVersion" = "16.2";
+						"ProvisioningStyle" = "Automatic";
+					};
+				};
+			};
+			"hasScannedForEncodings" = "0";
+			"projectRoot" = "";
+			"mainGroup" = "A40000000000000000000001";
+		};
+		"A80000000000000000000003" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
+				"DEVELOPMENT_TEAM" = "";
+				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "1.8.0";
+				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"SWIFT_VERSION" = "5.0";
+				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
+				"SWIFT_EMIT_LOC_STRINGS" = "YES";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"CODE_SIGN_ENTITLEMENTS" = "DouCun/Resources/DouCun.entitlements";
+			};
+			"name" = "Debug";
+		};
+		"A1000000000000000000000F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A2000000000000000000000F";
+		};
+		"A2000000000000000000000D" = {
+			"path" = "AlbumSavePolicy.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A90000000000000000000001" = {
+			"isa" = "XCConfigurationList";
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+			"buildConfigurations" = (
+				"A80000000000000000000001",
+				"A80000000000000000000002",
+			);
+		};
+		"A10000000000000000000004" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000004";
+		};
+		"A20000000000000000000008" = {
+			"path" = "DownloadManager.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000002" = {
+			"path" = "VideoParser.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A40000000000000000000004" = {
+			"path" = "App";
+			"isa" = "PBXGroup";
+			"children" = (
+				"A20000000000000000000004",
+				"A20000000000000000000005",
+				"A20000000000000000000006",
+				"A20000000000000000000007",
+				"A20000000000000000000008",
+				"A2000000000000000000000E",
+				"A2000000000000000000000F",
+				"A20000000000000000000015",
+				"A20000000000000000000016",
+			);
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000011" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000011";
+		};
+		"A80000000000000000000002" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"CLANG_ENABLE_MODULES" = "YES";
+				"ENABLE_NS_ASSERTIONS" = "NO";
+				"CLANG_ENABLE_OBJC_ARC" = "YES";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"SDKROOT" = "iphoneos";
+				"SWIFT_VERSION" = "5.0";
+				"GCC_C_LANGUAGE_STANDARD" = "gnu17";
+				"VALIDATE_PRODUCT" = "YES";
+			};
+			"name" = "Release";
+		};
+		"A1000000000000000000000E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A2000000000000000000000E";
+		};
+		"A2000000000000000000000C" = {
+			"path" = "Assets.xcassets";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "folder.assetcatalog";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000009" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000009";
+		};
+		"A10000000000000000000003" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000003";
+		};
+		"A20000000000000000000001" = {
+			"path" = "ShareLink.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000007" = {
+			"path" = "BrowserView.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A40000000000000000000003" = {
+			"path" = "Core";
+			"isa" = "PBXGroup";
+			"children" = (
+				"A20000000000000000000001",
+				"A20000000000000000000002",
+				"A20000000000000000000003",
+				"A2000000000000000000000D",
+				"A20000000000000000000011",
+				"A20000000000000000000012",
+				"A20000000000000000000013",
+				"A20000000000000000000014",
+			);
+			"sourceTree" = "<group>";
+		};
+		"A50000000000000000000001" = {
+			"buildConfigurationList" = "A90000000000000000000002";
+			"productReference" = "A2000000000000000000000B";
+			"productType" = "com.apple.product-type.application";
+			"productName" = "DouCun";
+			"isa" = "PBXNativeTarget";
+			"buildPhases" = (
+				"A70000000000000000000001",
+				"A30000000000000000000001",
+				"A70000000000000000000002",
+				"A70000000000000000000005",
+			);
+			"dependencies" = (
+				"A60000000000000000000003",
+			);
+			"name" = "DouCun";
+			"buildRules" = (
+			);
+		};
+		"A10000000000000000000010" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000010";
+		};
+		"A80000000000000000000001" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG $(inherited)";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"GCC_C_LANGUAGE_STANDARD" = "gnu17";
+				"ENABLE_TESTABILITY" = "YES";
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"SDKROOT" = "iphoneos";
+				"SWIFT_VERSION" = "5.0";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"CLANG_ENABLE_OBJC_ARC" = "YES";
+			};
+			"name" = "Debug";
+		};
+		"A1000000000000000000000D" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A2000000000000000000000D";
+		};
+		"A2000000000000000000000B" = {
+			"path" = "DouCun.app";
+			"isa" = "PBXFileReference";
+			"includeInIndex" = "0";
+			"explicitFileType" = "wrapper.application";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"A10000000000000000000008" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000008";
+		};
+		"A10000000000000000000002" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000002";
+		};
+		"A20000000000000000000006" = {
+			"path" = "VideoStore.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A40000000000000000000002" = {
+			"path" = "DouCun";
+			"isa" = "PBXGroup";
+			"children" = (
+				"A40000000000000000000003",
+				"A40000000000000000000004",
+				"A40000000000000000000005",
+			);
+			"sourceTree" = "<group>";
+		};
+		"A70000000000000000000002" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+				"A10000000000000000000009",
+				"A1000000000000000000000C",
+				"A10000000000000000000010",
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"A1000000000000000000000C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A2000000000000000000000C";
+		};
+		"A2000000000000000000000A" = {
+			"path" = "Info.plist";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000007" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000007";
+		};
+		"A20000000000000000000005" = {
+			"path" = "ContentView.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000001" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000001";
+		};
+		"A20000000000000000000013" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "SaveQueue.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000013" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000013";
+		};
+		"A20000000000000000000014" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "ShareInbox.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000014" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000014";
+		};
+		"A20000000000000000000015" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "BackgroundSaveScheduler.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000015" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000015";
+		};
+		"A20000000000000000000016" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "QueueViews.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000016" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000016";
+		};
+		"A20000000000000000000017" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "ShareViewController.swift";
+			"sourceTree" = "<group>";
+		};
+		"A10000000000000000000017" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000017";
+		};
+		"A20000000000000000000018" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Info.plist";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000019" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Share.entitlements";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000020" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "DouCun.entitlements";
+			"sourceTree" = "<group>";
+		};
+		"A40000000000000000000007" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"A20000000000000000000017",
+				"A20000000000000000000018",
+				"A20000000000000000000019",
+			);
+			"path" = "ShareExtension";
+			"sourceTree" = "<group>";
+		};
+		"A2000000000000000000001A" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.app-extension";
+			"includeInIndex" = 0;
+			"path" = "DouCunShare.appex";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"A1000000000000000000001A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A2000000000000000000001A";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"A1000000000000000000001B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000001";
+		};
+		"A1000000000000000000001C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000014";
+		};
+		"A70000000000000000000003" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"A10000000000000000000017",
+				"A1000000000000000000001B",
+				"A1000000000000000000001C",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A70000000000000000000004" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A70000000000000000000005" = {
+			"isa" = "PBXCopyFilesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"dstPath" = "";
+			"dstSubfolderSpec" = 13;
+			"files" = (
+				"A1000000000000000000001A",
+			);
+			"name" = "Embed App Extensions";
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A30000000000000000000002" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A60000000000000000000002" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "A60000000000000000000001";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "A50000000000000000000002";
+			"remoteInfo" = "DouCunShare";
+		};
+		"A60000000000000000000003" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "A50000000000000000000002";
+			"targetProxy" = "A60000000000000000000002";
+		};
+		"A50000000000000000000002" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "A90000000000000000000003";
+			"buildPhases" = (
+				"A70000000000000000000003",
+				"A30000000000000000000002",
+				"A70000000000000000000004",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+			);
+			"name" = "DouCunShare";
+			"productName" = "DouCunShare";
+			"productReference" = "A2000000000000000000001A";
+			"productType" = "com.apple.product-type.app-extension";
+		};
+		"A80000000000000000000005" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"APPLICATION_EXTENSION_API_ONLY" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
+				"DEVELOPMENT_TEAM" = "";
+				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "1.8.0";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo.Share";
+				"PRODUCT_NAME" = "DouCunShare";
+				"PRODUCT_MODULE_NAME" = "DouCunShare";
+				"SKIP_INSTALL" = "YES";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"SWIFT_VERSION" = "5.0";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+			};
+		};
+		"A80000000000000000000006" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"APPLICATION_EXTENSION_API_ONLY" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
+				"DEVELOPMENT_TEAM" = "";
+				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "1.8.0";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo.Share";
+				"PRODUCT_NAME" = "DouCunShare";
+				"PRODUCT_MODULE_NAME" = "DouCunShare";
+				"SKIP_INSTALL" = "YES";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"SWIFT_VERSION" = "5.0";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+			};
+		};
+		"A90000000000000000000003" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"A80000000000000000000005",
+				"A80000000000000000000006",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+	};
+	"rootObject" = "A60000000000000000000001";
 }

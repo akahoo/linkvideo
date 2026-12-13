@@ -6,10 +6,12 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
     public let page: URL
     public private(set) var remainingKeys: [String]?
     public let force: Bool
+    public let queueID: UUID?
+    public private(set) var pausedByUser: Bool?
     public let createdAt: Date
     public var isComplete: Bool { remainingKeys?.isEmpty == true }
 
-    public init?(page: URL, remainingKeys: [String]?, force: Bool,
+    public init?(page: URL, remainingKeys: [String]?, force: Bool, queueID: UUID? = nil, pausedByUser: Bool = false,
                  createdAt: Date = Date(), now: Date = Date()) {
         guard ShareLink.isAllowedPage(page), page.absoluteString.utf8.count <= 16_384,
               now.timeIntervalSince(createdAt) <= 86_400,
@@ -21,17 +23,53 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
                       AlbumSavePolicy.isPersistableItemKey(key) && key.split(separator: ":")[1] == Substring(workID)
                   }) else { return nil }
         }
-        self.page = page; self.remainingKeys = remainingKeys; self.force = force; self.createdAt = createdAt
+        self.page = page; self.remainingKeys = remainingKeys; self.force = force; self.queueID = queueID; self.createdAt = createdAt
+        self.pausedByUser = pausedByUser
     }
 
     public mutating func markProcessed(_ key: String) {
         remainingKeys?.removeAll { $0 == key }
     }
 
+    public mutating func setUserPaused(_ paused: Bool) { pausedByUser = paused }
+
+    public enum SelectionError: LocalizedError {
+        case differentWork, missingItems
+
+        public var errorDescription: String? {
+            switch self {
+            case .differentWork:
+                return "重新解析的页面不是原来的作品，已停止重试。请检查原作品链接。"
+            case .missingItems:
+                return "部分未完成项目未能重新取得，请使用手动网页处理后重试。"
+            }
+        }
+    }
+
+    /// Match stable item identities against fresh media, never cached signed URLs.
+    /// Validate the entire selection before the caller starts any Photos writes.
+    public func selectCandidates(from candidates: [VideoCandidate], resolvedPage: URL) throws -> [VideoCandidate] {
+        guard let resolvedWork = AlbumSavePolicy.workID(from: resolvedPage),
+              AlbumSavePolicy.workID(from: page).map({ $0 == resolvedWork }) ?? true else {
+            throw SelectionError.differentWork
+        }
+        let preferred = AlbumSavePolicy.preferredCandidates(candidates)
+        guard let remainingKeys else { return preferred }
+        let wanted = Set(remainingKeys)
+        let selected = preferred.enumerated().filter { index, candidate in
+            wanted.contains(AlbumSavePolicy.itemKey(workID: resolvedWork, candidate: candidate, fallbackIndex: index + 1))
+        }
+        let found = Set(selected.map { index, candidate in
+            AlbumSavePolicy.itemKey(workID: resolvedWork, candidate: candidate, fallbackIndex: index + 1)
+        })
+        guard found == wanted else { throw SelectionError.missingItems }
+        return selected.map(\.element)
+    }
+
     public static func decode(_ data: Data, now: Date = Date()) throws -> PendingAlbumSave {
         guard data.count <= 64 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
         let raw = try JSONDecoder().decode(Self.self, from: data)
-        guard let validated = Self(page: raw.page, remainingKeys: raw.remainingKeys, force: raw.force,
+        guard let validated = Self(page: raw.page, remainingKeys: raw.remainingKeys, force: raw.force, queueID: raw.queueID, pausedByUser: raw.pausedByUser ?? false,
                                    createdAt: raw.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
         // The retired single-photo soundtrack task now resumes as the original still.
         var seen = Set<String>()
@@ -39,7 +77,7 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
             let parts = key.split(separator: ":")
             return parts[0] == "v3" ? "v1:\(parts[1]):image:1" : key
         }.filter { seen.insert($0).inserted } }
-        guard let migrated = Self(page: validated.page, remainingKeys: keys, force: validated.force,
+        guard let migrated = Self(page: validated.page, remainingKeys: keys, force: validated.force, queueID: validated.queueID, pausedByUser: validated.pausedByUser ?? false,
                                   createdAt: validated.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
         return migrated
     }

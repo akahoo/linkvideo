@@ -54,6 +54,9 @@ public enum MediaValidation {
 public enum MediaRedirectPolicy {
     public static let maximumRedirects = 8
     private static let deliveryDomains = ["vegslb.com", "bdcgslb.com"]
+    // Exact host observed in the user's authenticated douyinvod HTTPS redirect.
+    // Redirect-only: neither this host's siblings nor hbtl.cn are initial sources.
+    private static let observedVideoDeliveryHosts: Set<String> = ["down-updatekh18.hbtl.cn"]
 
     public enum RejectionReason: String, Sendable {
         case redirectLimit, unsafeSource, unsafeDestination, untrustedSource, untrustedDestination
@@ -72,8 +75,9 @@ public enum MediaRedirectPolicy {
     private static func originalResource(_ url: URL, kind: MediaKind) -> URL? {
         if let direct = VideoParser.allowedURL(url.absoluteString, kind: kind) { return direct }
         guard kind == .video, url.absoluteString.utf8.count <= 16_384,
-              ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased(),
-              deliveryDomains.contains(where: { host.hasSuffix("." + $0) }),
+              ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased() else { return nil }
+        if observedVideoDeliveryHosts.contains(host) { return url }
+        guard deliveryDomains.contains(where: { host.hasSuffix("." + $0) }),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = parts.percentEncodedPath
         guard path.hasPrefix("/"), let slash = path.dropFirst().firstIndex(of: "/") else { return nil }

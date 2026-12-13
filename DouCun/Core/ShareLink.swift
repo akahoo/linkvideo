@@ -4,6 +4,7 @@ public enum DouCunError: LocalizedError {
     case invalidLink, unsupportedPage, noVideo, pageUnavailable, unsafeURL
     case unsupportedMedia, invalidDownload, http(Int), tooLarge
     case invalidImage, imageTooLarge
+    case tooManyLinks, inputTooLong
 
     public var errorDescription: String? {
         switch self {
@@ -18,6 +19,8 @@ public enum DouCunError: LocalizedError {
         case .tooLarge: return "视频超过本工具的 500 MB 限制。"
         case .invalidImage: return "返回的内容不是受支持的有效图片，已停止保存。"
         case .imageTooLarge: return "单张图片超过本工具的 30 MB 限制。"
+        case .tooManyLinks: return "一次最多添加 50 条不同的作品链接，请分批添加。"
+        case .inputTooLong: return "分享内容太长，请只保留需要保存的作品链接。"
         }
     }
 }
@@ -48,6 +51,22 @@ public enum ShareLink {
             return url
         }
         throw DouCunError.invalidLink
+    }
+
+    /// Explicit batch input only. Automatic clipboard inspection still consumes one link.
+    public static func extractAll(from text: String) throws -> [URL] {
+        guard text.utf8.count <= 65_536 else { throw DouCunError.inputTooLong }
+        let regex = try NSRegularExpression(pattern: #"https?://[^\s<>\"'，。；！、（）【】]+"#, options: .caseInsensitive)
+        var pages = [URL](), seen = Set<String>()
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text), let page = try? extract(from: String(text[range])),
+                  page.absoluteString.utf8.count <= 16_384,
+                  seen.insert(page.absoluteString).inserted else { continue }
+            pages.append(page)
+            if pages.count > 50 { throw DouCunError.tooManyLinks }
+        }
+        guard !pages.isEmpty else { throw DouCunError.invalidLink }
+        return pages
     }
 
     public static func isPublicHTTPS(_ url: URL) -> Bool {

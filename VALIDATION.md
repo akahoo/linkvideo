@@ -1,4 +1,68 @@
-# DouCun 1.7.3 / build 16 验证记录
+# 当前版本：DouCun 1.8.0 / build 18 验证记录
+
+日期：2026-12-13。最低 iOS 16，SDK 18.2，Release arm64。本版本通过 GitHub 的 `releases/v1.8.0-build18` 目录分发。
+
+## 截图故障的定位与修复
+
+用户截图的作品编号 7718347344496330722，下载第 2 跳从 v5-jx-daily-cold.douyinvod.com 指向 down-updatekh18.hbtl.cn，返回 untrustedDestination。旧代码确实没有包含这个主机。新增 5 项针对该边界的回归，在修复前有 2 项失败；修复后全部通过。测试 URL 的路径和签名为合成值，截图没有完整目标 URL，不能称作原始链路回放。
+
+仅将精确主机 down-updatekh18.hbtl.cn 接受为视频下载跳转节点，不开放 hbtl.cn 或其他子域，不加入初始媒体地址。可信来源、HTTPS、无用户凭据、正常端口、跳数上限以及媒体内容验证保留。实际 DownloadManager 的本地 URLProtocol 已覆盖该目标、原始跳转字节与去授权；没有重新取得这条作品的实时网络链路，不能声称已经在手机完整保存成功。
+
+## 本轮功能
+
+- 首页使用紧凑导航与输入区域，明确显示解析、下载、存入相册三个阶段；下载字节进度只在下载阶段显示。
+- 新增最多 50 个作品的任务队列，支持批量链接、顺序保存、暂停和继续、失败重新排队、清理已结束任务。完成状态与旧成功账本分开；失败不会自动循环重试。
+- 队列及未完成项目只在本机保留 24 小时，不持久保存 Cookie 或签名媒体直链。恢复记录关联队列任务；手动暂停标记跨进程保留，必须显式继续。取消不自动恢复该项。
+- 增加独立 DouCunShare 分享扩展。有效 App Group 签名时，原子写入共享接收箱，主应用将任务持久化后才确认消费；未配置共享组时显示显式复制入口。扩展读取最多 50 个支持的分享项，保留顺序；超时或不完整读取时不悄悄提交部分结果。
+- 新增 BGProcessingTask 调度，注册标识与 Info.plist 一致，要求网络、不强制外接电源。到期保留未完成项目，手动暂停不自动执行。后台权限未授予时不在后台弹相册授权。
+- 保留 v17 刷新地址后按原范围重试、诊断复制、单图静态与实况规则，不恢复已撤回的单图配乐。
+
+## 验证与边界
+
+本轮 Core 200 项注册：194 项通过、6 项可选私有样本跳过、0 失败；包括新增 5 项分发主机和 16 项队列、共享接收箱、暂停恢复检查。VideoProbe 66 项、MediaCapture 48 项通过；这两组使用模拟网页和本机历史样本。
+
+实际 DownloadManager 的 10 项本地 URLProtocol 检查通过，包含新增分发节点的落盘字节、授权头清理和初始地址拒绝。payload 为 280 字节合成容器头，不是实时网站或视频解码。
+
+工程 25 项引用、主应用 17 个源、分享扩展 3 个源与嵌入关系通过配置检查；Debug 类型检查和 Release 编译分别覆盖两个 target，分享扩展使用 -application-extension。正式 IPA 验证两个 arm64 二进制、iOS 16 最低版本、SDK 18.2、一致版本、JS 和图标、只添加相册权限、无个人签名和调试入口排除。
+
+本机 CoreSimulatorService 连接被拒绝；没有运行新版界面、Photos 写入、后台真实调度或分享菜单，也未在用户 iPhone 上验收。不得把类型检查称为模拟器运行。BGProcessingTask 的启动时机和执行时长由 iOS 决定，本版不是字节级断点续传或无限后台运行。有效共享队列需要实际 App Group 签名；无该权限时使用复制入口。
+
+证据位于 .validation/v18，不进入公开源码包。产物 dist/v1.8.0-build18：DouCun-v18-unsigned.ipa、DouCun-iOS-source-v18.zip、BUILD-INFO.json、SHA256SUMS.txt。需由用户原签名方式覆盖安装；扩展需由签名工具保留和签名。本轮未操作用户手机。线上分发文件与本机交付使用相同构建；手机运行、分享菜单和后台调度仍未实测。
+
+Apple 参考：[后台处理](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app)、[扩展共享数据](https://developer.apple.com/documentation/technologyoverviews/shared-data)、[后台 URLSession 自动跟随跳转](https://developer.apple.com/documentation/foundation/urlsessiontaskdelegate/urlsession(_:task:willperformhttpredirection:newrequest:completionhandler:))。
+
+---
+
+# 上一版：DouCun 1.7.4 / build 17 验证记录
+
+日期：2026-12-13。最低 iOS 16，iOS 18.2 SDK、Release arm64。本轮为本机交付，尚未同步远端。
+
+## 本轮改进
+
+- 增加“重新解析并重试”。普通及单项失败重试先刷新原作品，匹配稳定项目编号后使用新取得的媒体地址。
+- 部分成功只补完未完成项目；“再保存一份”的失败重试保留强制保存意图，只补原范围中的失败项。刷新失败时在本次进程内保留原重试范围。
+- 刷新结果必须属于原作品；缺少请求项目时整组选取失败，不先保存部分结果，也不展示另一作品为可保存结果。
+- 本次单项失败优先于旧成功记录显示，结果按钮区分“重试未完成项目”和“重试这一项”。
+- 增加“复制诊断信息”：版本、系统版本、作品编号、计数、状态和最近诊断。URL 仅保留域名，省略路径、查询和凭据字段；不读取或导出原始剪贴板、Cookie、媒体与用户目录。摘要不能被 ShareLink 当作自动保存链接。
+
+## 已完成检查
+
+- Swift Core 注册 179 项：173 项通过，6 项因未提供可选私有样本跳过，0 失败；新增 14 项重试选取和诊断检查全部通过。
+- VideoProbe 66 项、MediaCapture 48 项通过，使用本机已有历史样本与模拟网页环境。
+- 实际 DownloadManager 的 7 项本地 URLProtocol 检查通过：可信重签和路径变更、字节保留、去授权、未知域 / HTTP 降级 / 循环拒绝、拒绝后复用。此轮使用 280 字节合成容器头，不是实际视频解码。
+- 工程 17 项引用通过；新增 SaveDiagnostics.swift 同时纳入 Swift Package 与 iOS 工程。
+- 全部 13 个工程 Swift 源通过 Debug 模拟器目标类型检查，以及 Release arm64 编译和 IPA 校验。类型检查不等于安装或运行了模拟器。
+- 正式包仍为 iOS 16 最低版本、SDK 18.2、仅添加照片权限、无个人签名；调试入口排除、JS 和图标校验通过。
+
+## 验证边界与交付
+
+本轮未重新运行实时网站请求、Photos 写入、后台切换或实况配对，没有在用户 iPhone 上验收。不能据此声称之前失败的具体作品已在手机成功保存。单图静态、视频版本选择、下载跳转、实况构建与原有后台机制未作功能扩展；历史验证保留在下方。
+
+证据位于本机 .validation/v17，私有样本、报告和媒体不进入源码 ZIP。产物位于 dist/v1.7.4-build17，安装包 DouCun-v17-unsigned.ipa 需沿用原签名方式覆盖安装；底部版本“DouCun 1.7.4 · 重试与诊断”。本轮未同步 GitHub。
+
+---
+
+# 上一版：DouCun 1.7.3 / build 16 验证记录
 
 日期：2026-12-10。最低 iOS 16，iOS 18.2 SDK，Release arm64。
 

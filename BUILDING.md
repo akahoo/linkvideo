@@ -1,4 +1,4 @@
-# 构建和验证DouCun 1.7.3
+# 构建和验证 DouCun 1.8.0
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v16-unsigned.ipa`
-- `DouCun-iOS-source-v15.zip`
+- `DouCun-v18-unsigned.ipa`
+- `DouCun-iOS-source-v18.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -56,7 +56,7 @@ node scripts/test-media-capture.cjs
 python3 scripts/validate-config.py
 ```
 
-纯源码包不附带私有捕获。默认 Swift 165 项中 6 项因缺少可选文件 skip，其他 159 项运行；Node 默认运行 65 和 45 项。指定原始私有样本时，Swift 可运行全部 165 项；`.validation` 中存在对应历史捕获时，Node 运行 66 和 48 项。
+纯源码包不附带私有捕获。默认 Swift 200 项中 6 项因缺少可选文件 skip，其他 194 项运行；Node 默认运行 65 和 45 项。指定原始私有样本时，Swift 可运行全部 200 项；`.validation` 中存在对应历史捕获时，Node 运行 66 和 48 项。
 
 Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON`、`DOUCUN_SANTABARBARA_NETWORK_JSON`、`DOUCUN_WEBKIT_GALLERY_JSON`、`DOUCUN_WEBKIT_VIDEO_JSON`、`DOUCUN_GALLERY_HTML`、`DOUCUN_VIDEO_HTML`。这些样本只用于离线解析回归，不能证明当前网站或相册已重新验收。
 
@@ -74,7 +74,7 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 16` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 18` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
@@ -107,10 +107,10 @@ MediaRedirectPolicy 仅在已验证媒体响应的跳转中接受观察到的 ve
 ## 构建服务不可用时的后备方式
 
 ```sh
-python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v1.7.3-build16
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v1.8.0-build18
 ```
 
-直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的全部 12 个 Swift 源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。
+直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 17 个 Swift 源文件，并以 -application-extension 编译分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。
 
 ## 原生下载器的受控跳转验收
 
@@ -121,3 +121,11 @@ python3 scripts/test-download-manager.py --video /absolute/path/test.mp4
 ```
 
 该脚本将实际 DownloadManager、Core 和独立验收程序编译为 macOS 可执行文件。为每次下载注入仅用于测试的 URLProtocol，受控验证重签名和路径迁移、URL 与文件字节保留、授权头移除、未知目标 / HTTP 降级 / 跳转循环拒绝，以及拒绝后重新下载。所有响应均为本地测试数据，不访问网站，不提交 Photos，不关闭 TLS 校验。默认使用合成的容器头，只验证下载器；不把它算作完整视频解码。
+
+## 分享扩展与系统后台处理
+
+工程包含 DouCun 和 DouCunShare 两个 target，主 target 依赖并嵌入分享扩展。direct-swiftc 后备会同时生成 PlugIns/DouCunShare.appex，并验证两个二进制的 arm64、iOS 16、SDK 18.2 与一致版本号。源码包包含 ShareExtension 和双方 App Group entitlement 模板；不包含个人签名或描述文件。
+
+在 Xcode 的 Signing & Capabilities 为两个 target 选择自己的团队并配置同一有效 App Group。Info.plist 的 DouCunAppGroupIdentifier 必须与双方 entitlement 一致。未取得共享组权限时使用扩展的复制入口，不宣称共享队列已经可用。
+
+后台采用 BGProcessingTaskRequest，requiresNetworkConnectivity=true，不强制外接电源；注册和 Info.plist 的许可标识均为 com.personal.LinkVideo.process。此方式保留现有下载逐跳校验。URLSession.background 会自动跟随重定向，因此本版未将现有受控下载器直接替换为不经过逐跳检查的后台会话。系统决定后台任务何时启动、何时到期；不承诺无限后台运行或字节断点续传。

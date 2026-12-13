@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.7.3'
-BUILD = 16
+VERSION = '1.8.0'
+BUILD = 18
 APP_NAME = 'DouCun'
 
 
@@ -33,7 +33,7 @@ def run(command, **kwargs):
 
 
 def source_fingerprint():
-    paths = list((ROOT / 'DouCun').rglob('*')) + [ROOT / 'DouCun.xcodeproj/project.pbxproj']
+    paths = list((ROOT / 'DouCun').rglob('*')) + list((ROOT / 'ShareExtension').rglob('*')) + [ROOT / 'DouCun.xcodeproj/project.pbxproj']
     return {str(p.relative_to(ROOT)): digest(p) for p in sorted(paths) if p.is_file()}
 
 
@@ -79,6 +79,8 @@ def verify_app(app):
     assert info.get('NSPhotoLibraryAddUsageDescription')
     assert 'NSPhotoLibraryUsageDescription' not in info
     assert 'NSAppTransportSecurity' not in info
+    assert info['UIBackgroundModes'] == ['processing']
+    assert info['BGTaskSchedulerPermittedIdentifiers'] == ['com.personal.LinkVideo.process']
     assert not (app / 'embedded.mobileprovision').exists()
     assert not (app / '_CodeSignature').exists()
     binary = app / info['CFBundleExecutable']
@@ -95,14 +97,26 @@ def verify_app(app):
     for key in ['CFBundleIcons', 'CFBundleIcons~ipad']:
         names = info[key]['CFBundlePrimaryIcon']['CFBundleIconFiles']
         assert names and all(any(app.glob(name + '*.png')) for name in names)
+    extension = app / 'PlugIns/DouCunShare.appex'
+    extension_info = plistlib.loads((extension / 'Info.plist').read_bytes())
+    assert extension_info['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.Share'
+    assert (extension_info['CFBundleShortVersionString'], extension_info['CFBundleVersion']) == (VERSION, str(BUILD))
+    assert extension_info['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services'
+    assert extension_info['NSExtension']['NSExtensionPrincipalClass'] == 'DouCunShare.ShareViewController'
+    assert extension_info['DouCunAppGroupIdentifier'] == info['DouCunAppGroupIdentifier']
+    assert run(['xcrun', 'lipo', '-archs', str(extension / 'DouCunShare')]) == 'arm64'
+    extension_macho = run(['xcrun', 'vtool', '-show-build', str(extension / 'DouCunShare')])
+    assert 'platform IOS\n' in extension_macho and 'minos 16.0' in extension_macho and 'sdk 18.2' in extension_macho
+    assert not (extension / '_CodeSignature').exists() and not (extension / 'embedded.mobileprovision').exists()
     return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
             'formalPhotosPermission': 'add-only', 'testHooksExcludedFromRelease': True,
-            'personallySigned': False}
+            'personallySigned': False, 'shareExtensionBundled': True, 'shareQueueRequiresAppGroupSignature': True,
+            'backgroundProcessingScheduledBySystem': True}
 
 
 def source_files():
-    roots = ['DouCun', 'DouCun.xcodeproj', 'Tests', 'scripts']
+    roots = ['DouCun', 'DouCun.xcodeproj', 'ShareExtension', 'Tests', 'scripts']
     for folder in roots:
         for path in sorted((ROOT / folder).rglob('*')):
             if path.is_file() and not any(part in ['xcuserdata', '__pycache__'] for part in path.parts) and path.suffix not in ['.pyc', '.xcuserstate']:
@@ -114,6 +128,34 @@ def source_files():
             yield path
 
 
+def build_share_extension(app, developer):
+    extension = app / 'PlugIns/DouCunShare.appex'
+    extension.mkdir(parents=True, exist_ok=True)
+    compiler = developer / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'
+    sdk = (developer / 'Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk').resolve()
+    command = [str(compiler), '-sdk', str(sdk), '-target', 'arm64-apple-ios16.0', '-swift-version', '5',
+               '-O', '-whole-module-optimization', '-parse-as-library', '-application-extension',
+               '-module-name', 'DouCunShare', '-emit-executable', '-module-cache-path', str(app.parent / 'ModuleCache'),
+               '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain',
+               '-Xlinker', '-platform_version', '-Xlinker', 'ios', '-Xlinker', '16.0', '-Xlinker', '18.2',
+               '-Xlinker', '-no_adhoc_codesign', '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../../Frameworks',
+               str(ROOT / 'DouCun/Core/ShareLink.swift'), str(ROOT / 'DouCun/Core/ShareInbox.swift'),
+               str(ROOT / 'ShareExtension/ShareViewController.swift'), '-o', str(extension / 'DouCunShare')]
+    log = LOGS / 'release-share-extension.log'
+    with log.open('w') as output:
+        result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise SystemExit(f'Share extension compiler exited {result.returncode}; see {log}')
+    template = (ROOT / 'ShareExtension/Info.plist').read_text()
+    for key, value in {'PRODUCT_BUNDLE_IDENTIFIER': 'com.personal.LinkVideo.Share', 'PRODUCT_MODULE_NAME': 'DouCunShare',
+                       'MARKETING_VERSION': VERSION, 'CURRENT_PROJECT_VERSION': str(BUILD)}.items():
+        template = template.replace('$(' + key + ')', value)
+    info = plistlib.loads(template.encode())
+    info['UIDeviceFamily'] = [1, 2]
+    info['CFBundleSupportedPlatforms'] = ['iPhoneOS']
+    extension.joinpath('Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+
+
 def build_direct_swiftc(app, log):
     """Compile this dependency-free target when Xcode's build services are unavailable."""
     developer = Path(os.environ['DEVELOPER_DIR'])
@@ -123,7 +165,8 @@ def build_direct_swiftc(app, log):
     # Require exactly the target's current source files, including every project reference.
     project = json.loads(run(['plutil', '-convert', 'json', '-o', '-', str(ROOT / 'DouCun.xcodeproj/project.pbxproj')]))
     objects = project['objects']
-    phase = next(value for value in objects.values() if value.get('isa') == 'PBXSourcesBuildPhase')
+    target = next(value for value in objects.values() if value.get('isa') == 'PBXNativeTarget' and value.get('name') == APP_NAME)
+    phase = next(objects[item] for item in target['buildPhases'] if objects[item]['isa'] == 'PBXSourcesBuildPhase')
     expected = [objects[objects[item]['fileRef']]['path'] for item in phase['files']]
     assert sorted(path.name for path in sources) == sorted(expected)
     app.mkdir(parents=True, exist_ok=True)
@@ -181,6 +224,7 @@ def main():
         log = LOGS / 'release-direct-swiftc.log'
         print('Compiling Release arm64 with Xcode Swift compiler; log:', log, flush=True)
         build_direct_swiftc(app, log)
+        build_share_extension(app, Path(os.environ['DEVELOPER_DIR']))
         install_bundle_icons(app)
         verified = verify_app(app)
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')

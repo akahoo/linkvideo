@@ -14,10 +14,11 @@ private func require(_ condition: @autoclosure () -> Bool, _ message: String) th
 }
 
 private final class CDNProtocol: URLProtocol {
-    enum Mode { case valid, unknown, downgrade, loop }
+    enum Mode { case valid, observedDelivery, unknown, downgrade, loop }
     static let start = URL(string: "https://v3.douyinvod.com/hash/video/clip/?signature=old%2Fsig")!
     static let first = URL(string: "https://route.vegslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh%2Fsig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D")!
     static let second = URL(string: "https://route.bdcgslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh/sig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D&edge_cache=hit")!
+    static let observed = URL(string: "https://down-updatekh18.hbtl.cn/fixture/clip.mp4?signature=fresh%2Fsig")!
     static var visited = [URLRequest]()
     static var payload = Data()
     static var mode = Mode.valid
@@ -35,6 +36,7 @@ private final class CDNProtocol: URLProtocol {
         case .downgrade: next = URL(string: "http://v3.douyinvod.com/clip.mp4?signature=private-value")!
         case .loop: next = current
         case .valid: next = current == Self.start ? Self.first : (current == Self.first ? Self.second : nil)
+        case .observedDelivery: next = current == Self.start ? Self.observed : nil
         }
         if let next {
             let response = HTTPURLResponse(url: current, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": next.absoluteString])!
@@ -84,6 +86,25 @@ private struct DownloadManagerHarness {
             }
             try await verifySuccess()
             cases += ["resigned-and-relocated-URL-preserved", "downloaded-bytes-preserved", "redirect-credentials-stripped"]
+
+            CDNProtocol.mode = .observedDelivery; CDNProtocol.visited = []
+            let observedFile = try await manager.download(CDNProtocol.start, referer: nil, cookies: [])
+            defer { TransferFiles.remove(observedFile) }
+            let observedBytes = try Data(contentsOf: observedFile)
+            try require(observedBytes == CDNProtocol.payload, "Observed delivery changed payload")
+            try require(CDNProtocol.visited.compactMap(\.url) == [CDNProtocol.start, CDNProtocol.observed], "Observed delivery URL changed")
+            try require(CDNProtocol.visited.last?.value(forHTTPHeaderField: "Cookie") == nil && CDNProtocol.visited.last?.value(forHTTPHeaderField: "Authorization") == nil, "Credentials forwarded to observed delivery host")
+            cases += ["screenshot-exact-host-delivery", "screenshot-host-credentials-stripped"]
+            CDNProtocol.visited = []
+            do {
+                let file = try await manager.download(CDNProtocol.observed, referer: nil, cookies: [])
+                TransferFiles.remove(file)
+                throw HarnessFailure(message: "Redirect-only host accepted as initial source")
+            } catch {
+                guard case DouCunError.unsafeURL = error else { throw error }
+                try require(CDNProtocol.visited.isEmpty, "Initial relay request was sent")
+            }
+            cases.append("screenshot-host-not-an-initial-source")
 
             for (mode, reason, host) in [(CDNProtocol.Mode.unknown, "untrustedDestination", "unknown.example"),
                                         (.downgrade, "unsafeDestination", "v3.douyinvod.com"),
