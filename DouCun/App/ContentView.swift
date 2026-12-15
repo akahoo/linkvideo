@@ -22,6 +22,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var browserAfterSettings = false
+    @State private var videoPreview: RecentSaves.Entry?
     @State private var sharingSession: RecentSaves.SharingSession?
     // Reversible presentation flags. Keep both workflows and their data intact.
     @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
@@ -35,7 +36,7 @@ struct ContentView: View {
     private var success: Bool {
         store.inputWarning == nil && !inputChanged && !store.busy && !store.isError && store.stage == .completed && store.savedThisOperation > 0
     }
-    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && sharingSession == nil && !showBrowser && !store.userPaused && store.resavePrompt == nil }
+    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && videoPreview == nil && sharingSession == nil && !showBrowser && !store.userPaused && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
@@ -76,6 +77,7 @@ struct ContentView: View {
                     if !showBrowser { resumePendingClipboard() }
                 } else { resumePendingClipboard() }
             }) { settings }
+            .sheet(item: $videoPreview, onDismiss: resumePendingClipboard) { RecentVideoPreview(entry: $0) }
             .sheet(item: $sharingSession, onDismiss: resumePendingClipboard) { session in
                 RecentSharing(session: session)
                     .tint(accent).preferredColorScheme(preferredScheme)
@@ -122,7 +124,6 @@ struct ContentView: View {
     private var inputSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
-                Text("功能").font(.headline).padding(.leading, 8).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     Image(systemName: "link").foregroundStyle(editing ? accent : Color.secondary)
                     TextField("粘贴链接或分享文案", text: $store.input, axis: .vertical)
@@ -214,7 +215,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.1.1 · Build 34")
+                            Text("DouCun 3.1.2 · Build 35")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -307,7 +308,10 @@ struct ContentView: View {
                 Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                RecentRow(entries: store.recent.homeCovers, selected: nil) { openSharing($0) }
+                RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
+                    clipboard.suspendAutomaticCheck()
+                    videoPreview = item
+                }) { openSharing($0) }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -474,7 +478,7 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、相册标识、作品与项目编号、媒体类型、时长和保存时间。仅分享时申请读取所选原件。可在设置中关闭并清空。")
+                Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、相册标识、作品与项目编号、媒体类型、时长和保存时间。仅在长按预览视频或分享时申请读取相应原件。可在设置中关闭并清空。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("防重只依据本 App 最近 5000 项保存成功记录，不读取相册；不能判断你是否后来删除了照片。旧版本保存过的内容不在新记录中，首次使用可能再次保存。")
                     .font(.caption).foregroundStyle(.secondary)

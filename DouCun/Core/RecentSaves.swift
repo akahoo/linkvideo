@@ -7,6 +7,7 @@ struct RecentSaves: Codable {
         // Optional for caches from builds that only stored one cover per work.
         var workID: String?
         var assetID: String?
+        var hasOriginalID: Bool { assetID?.isEmpty == false }
         var position: Int?
         var date: Date
         var cover: Data?
@@ -46,7 +47,7 @@ struct RecentSaves: Codable {
         let group = cover.map { $0.workID ?? $0.id }
         let indices = entries.indices.filter { (entries[$0].workID ?? entries[$0].id) == group }
         let selection = indices.compactMap { index -> String? in
-            guard let asset = entries[index].assetID, !asset.isEmpty else { return nil }
+            guard entries[index].hasOriginalID else { return nil }
             return entries[index].id
         }
         return SharingSession(entries: entries, selection: selection, focusIndex: indices.first)
@@ -88,6 +89,12 @@ struct RecentSaves: Codable {
 
 /// Resolve the whole selection before handing anything to another app.
 enum ShareSelection {
+    static func toggle(_ entry: RecentSaves.Entry, in selection: inout [String]) {
+        guard entry.hasOriginalID else { return }
+        if let index = selection.firstIndex(of: entry.id) { selection.remove(at: index) }
+        else { selection.append(entry.id) }
+    }
+
     static func assetIDs(_ selected: [String], in entries: [RecentSaves.Entry]) -> [String]? {
         guard !selected.isEmpty else { return nil }
         var lookup = [String: String]()

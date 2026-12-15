@@ -168,3 +168,36 @@ final class ShareContinuationTests: XCTestCase {
         }
     }
 }
+
+extension RecentSavesTests {
+    func testTapMixedCoverThenToggleAndReselectInOrder() throws {
+        var recent = RecentSaves()
+        for i in 1...5 {
+            recent.add(work: "mix", key: "\(i)", cover: Data([UInt8(i)]), video: i == 2 || i == 5,
+                       duration: nil, live: false, assetID: "item-\(i)", position: i)
+        }
+        let session = recent.sharingSession(for: try XCTUnwrap(recent.homeCovers.first))
+        var selection = session.selection
+        XCTAssertEqual(selection.count, 5)
+        let video = session.entries[1]
+        ShareSelection.toggle(video, in: &selection)
+        ShareSelection.toggle(session.entries[0], in: &selection)
+        ShareSelection.toggle(video, in: &selection)
+        XCTAssertEqual(ShareSelection.assetIDs(selection, in: session.entries), ["item-3","item-4","item-5","item-2"])
+        XCTAssertTrue(recent.sharingSession().selection.isEmpty)
+    }
+
+    func testEmptyPickerTogglesAndSkipsMissingIDs() {
+        var recent = RecentSaves()
+        for (i, id) in ["photo", "movie", "", nil].enumerated() {
+            recent.add(work: "mix", key: "\(i)", cover: nil, video: i == 1, duration: nil,
+                       live: false, assetID: id, position: i)
+        }
+        let session = recent.sharingSession()
+        var selection = session.selection
+        for item in session.entries { ShareSelection.toggle(item, in: &selection) }
+        XCTAssertEqual(ShareSelection.assetIDs(selection, in: session.entries), ["photo","movie"])
+        for item in session.entries { ShareSelection.toggle(item, in: &selection) }
+        XCTAssertTrue(selection.isEmpty)
+    }
+}

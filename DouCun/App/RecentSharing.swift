@@ -2,6 +2,130 @@ import SwiftUI
 import Photos
 import UniformTypeIdentifiers
 
+import AVKit
+
+// Both screens use the same hit target, including the badge and selection circle.
+private struct ThumbnailTouch: UIViewRepresentable {
+    let tap: () -> Void
+    let hold: (Bool) -> Void
+
+    final class Coordinator: NSObject {
+        var actions: ThumbnailTouch
+        init(_ actions: ThumbnailTouch) { self.actions = actions }
+
+        @objc func tapped() { actions.tap() }
+        @objc func held(_ sender: UILongPressGestureRecognizer) {
+            switch sender.state {
+            case .began: actions.hold(true)
+            case .ended, .cancelled, .failed: actions.hold(false)
+            default: break
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
+        press.minimumPressDuration = 0.35
+        press.allowableMovement = 10
+        let click = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        click.require(toFail: press)
+        view.addGestureRecognizer(press)
+        view.addGestureRecognizer(click)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.actions = self
+        view.isUserInteractionEnabled = context.environment.isEnabled
+    }
+}
+
+struct RecentVideoPreview: View {
+    let entry: RecentSaves.Entry
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+    @State private var request: PHImageRequestID?
+    @State private var generation = UUID()
+    @State private var error: String?
+    @State private var needsAccess = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let player {
+                    VideoPlayer(player: player)
+                } else if let error {
+                    VStack(spacing: 18) {
+                        Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
+                        if needsAccess {
+                            Button("设置软件权限") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        }
+                        Button("重新加载") { generation = UUID() }
+                    }.buttonStyle(.borderedProminent).padding()
+                } else {
+                    ProgressView("正在读取视频…").tint(.white).foregroundStyle(.white)
+                }
+            }
+            .navigationTitle("视频预览").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("完成") { dismiss() } }
+        }
+        .task(id: generation) { await load(generation) }
+        .onDisappear {
+            generation = UUID()
+            if let request { PHImageManager.default().cancelImageRequest(request) }
+            request = nil
+            player?.pause()
+            player = nil
+        }
+    }
+
+    @MainActor private func load(_ token: UUID) async {
+        error = nil
+        needsAccess = false
+        guard let id = entry.assetID, !id.isEmpty else {
+            error = "这条旧记录只有封面，请到系统相册播放视频。"
+            return
+        }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        guard !Task.isCancelled, token == generation else { return }
+        guard status == .authorized || status == .limited else {
+            needsAccess = true
+            error = "请允许 DouCun 读取要预览的视频。"
+            return
+        }
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+              asset.mediaType == .video else {
+            needsAccess = status == .limited
+            error = "找不到视频，请确认原件仍在相册中，且已授权读取。"
+            return
+        }
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        request = PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { item, _ in
+            DispatchQueue.main.async {
+                guard token == generation else { return }
+                request = nil
+                guard let item else {
+                    error = "无法读取视频。如果原件在 iCloud，请检查网络后重试。"
+                    return
+                }
+                let video = AVPlayer(playerItem: item)
+                player = video
+                video.play()
+            }
+        }
+    }
+}
+
 struct CoverPreviewKey: PreferenceKey {
     static var defaultValue: Data? { nil }
     static func reduce(value: inout Data?, nextValue: () -> Data?) {
@@ -32,11 +156,12 @@ struct CoverPreview: View {
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
+    let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
     @AppStorage("palette") private var palette = Palette.sea
     @AppStorage("haptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var previewID: String?
+    @State private var previewID: String?
     private var spacing: CGFloat { selected == nil ? 5 : 3 }
 
     var body: some View {
@@ -49,7 +174,7 @@ struct RecentRow: View {
     }
 
     private func tile(_ entry: RecentSaves.Entry, number: Int?) -> some View {
-        let selectable = selected == nil || entry.assetID != nil
+        let selectable = selected == nil || entry.hasOriginalID
         let shape = RoundedRectangle(cornerRadius: selected == nil ? 13 : 8, style: .continuous)
         return shape.fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
             .overlay {
@@ -62,7 +187,7 @@ struct RecentRow: View {
             .clipShape(shape)
             .overlay(shape.fill(.black.opacity(number == nil ? 0 : 0.16)))
             .overlay(alignment: .bottomTrailing) {
-                if entry.keys.count > 1 || entry.live || entry.video || entry.assetID == nil {
+                if entry.keys.count > 1 || entry.live || entry.video || !entry.hasOriginalID {
                     Text(badge(entry)).font(.caption2.bold()).monospacedDigit()
                         .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 3)
                         .background(.black.opacity(0.62), in: Capsule()).padding(5)
@@ -83,7 +208,19 @@ struct RecentRow: View {
             .scaleEffect(number == nil || reduceMotion ? 1 : 0.965)
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: number != nil)
             .contentShape(Rectangle())
-            .simultaneousGesture(interaction(entry, selectable: selectable))
+            .overlay {
+                ThumbnailTouch {
+                    if selectable { activate(entry) }
+                } hold: { down in
+                    if down {
+                        if entry.video && entry.hasOriginalID { play(entry) }
+                        else { previewID = entry.id }
+                    } else if previewID == entry.id {
+                        previewID = nil
+                    }
+                }
+            }
+            .onDisappear { if previewID == entry.id { previewID = nil } }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(number == nil ? [] : .isSelected)
@@ -98,22 +235,9 @@ struct RecentRow: View {
         tap(entry)
     }
 
-    private func interaction(_ entry: RecentSaves.Entry, selectable: Bool) -> some Gesture {
-        // The second press holds the preview until release. Scrolling cancels the first press.
-        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
-            .sequenced(before: LongPressGesture(minimumDuration: .infinity, maximumDistance: 80))
-            .exclusively(before: TapGesture())
-            .updating($previewID) { state, id, _ in
-                if case .first(.second(true, _)) = state { id = entry.id }
-            }
-            .onEnded { state in
-                if case .second = state, selectable { activate(entry) }
-            }
-    }
-
     private func badge(_ item: RecentSaves.Entry) -> String {
         if item.keys.count > 1 { return "\(item.keys.count) 项" }
-        if item.assetID == nil { return item.workID == nil ? "旧版封面" : "仅预览" }
+        if !item.hasOriginalID { return item.workID == nil ? "旧版封面" : "仅预览" }
         if item.live { return "实况" }
         if let seconds = item.duration { return String(format: "▶ %d:%02d", seconds / 60, seconds % 60) }
         return item.video ? "视频" : "图片"
@@ -124,6 +248,7 @@ struct RecentSharing: View {
     let entries: [RecentSaves.Entry]
     @AppStorage("palette") private var palette = Palette.sea
     @Environment(\.dismiss) private var dismiss
+    @State private var videoPreview: RecentSaves.Entry?
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
     @State private var chooseFileMode = false
@@ -151,14 +276,13 @@ struct RecentSharing: View {
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
-                        if entries.contains(where: { $0.assetID == nil }) {
+                        if entries.contains(where: { !$0.hasOriginalID }) {
                             Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                         }
                         ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected) { item in
-                                if let index = selected.firstIndex(of: item.id) { selected.remove(at: index) }
-                                else { selected.append(item.id) }
+                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, play: { videoPreview = $0 }) { item in
+                                ShareSelection.toggle(item, in: &selected)
                             }.id(offset)
                         }
                     }.padding(.horizontal, 5).padding(.vertical, 6)
@@ -191,7 +315,7 @@ struct RecentSharing: View {
                             sequenceActions(index, vertical: true)
                         }
                     } else {
-                        Text(notice ?? "长按预览 · 实况照片仅分享静态图")
+                        Text(notice ?? "轻点选择，长按预览 · 实况仅分享静态图")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                         Button { showShareOptions = true } label: {
                             Label("分享", systemImage: "square.and.arrow.up")
@@ -234,6 +358,7 @@ struct RecentSharing: View {
             }
             .onChange(of: selected) { _ in endSequence() }
             .onChange(of: scenePhase) { _ in offerNext() }
+            .sheet(item: $videoPreview) { RecentVideoPreview(entry: $0) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil
