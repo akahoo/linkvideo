@@ -4,6 +4,10 @@ import Foundation
 struct RecentSaves: Codable {
     struct Entry: Identifiable, Codable {
         let id: String
+        // Optional for caches from builds that only stored one cover per work.
+        var workID: String?
+        var assetID: String?
+        var position: Int?
         var date: Date
         var cover: Data?
         var duration: Int?
@@ -14,26 +18,27 @@ struct RecentSaves: Codable {
 
     private(set) var entries: [Entry] = []
 
-    mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool, now: Date = Date()) {
+    mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool,
+                      assetID: String? = nil, position: Int? = nil, now: Date = Date()) {
         guard !work.isEmpty, !key.isEmpty else { return }
-        var entry = Entry(id: work, date: now)
-        if let index = entries.firstIndex(where: { $0.id == work }) {
-            entry = entries.remove(at: index)
-        }
-        entry.date = now
-        entry.keys.insert(key)
-        entry.live = entry.live || live
-        entry.video = entry.video || video
-        entry.duration = duration ?? entry.duration
-        if entry.cover == nil { entry.cover = cover }
-        entries.insert(entry, at: 0)
-        entries = Array(entries.prefix(20))
+        var group = entries.filter { $0.workID == work && !$0.keys.contains(key) }
+        entries.removeAll { ($0.workID ?? $0.id) == work }
+        group.append(Entry(id: work + "|" + key, workID: work, assetID: assetID, position: position,
+                           date: now, cover: cover, duration: duration, keys: [key], live: live, video: video))
+        group.sort { ($0.position ?? Int.max) < ($1.position ?? Int.max) }
+        entries.insert(contentsOf: group, at: 0)
+        // Drop the oldest works together, never split a gallery at the cache boundary.
+        var works = Set<String>()
+        entries = Array(entries.prefix { item in
+            works.insert(item.workID ?? item.id)
+            return works.count <= 20
+        })
     }
 
     static func load(from file: URL) -> Self {
         guard let data = try? Data(contentsOf: file),
               let result = try? PropertyListDecoder().decode(Self.self, from: data),
-              result.entries.count <= 20 else { return Self() }
+              Set(result.entries.map { $0.workID ?? $0.id }).count <= 20 else { return Self() }
         return result
     }
 

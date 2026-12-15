@@ -151,10 +151,10 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func remember(_ candidate: VideoCandidate, key: String, live: Bool) {
+    private func remember(_ candidate: VideoCandidate, key: String, live: Bool, assetID: String?) {
         guard historyEnabled, let work = currentWorkID else { return }
         recent.add(work: work, key: key, cover: thumbnails[key]?.jpegData(compressionQuality: 0.72),
-                   video: candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil, live: live)
+                   video: candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil, live: live, assetID: assetID, position: candidate.albumIndex ?? candidate.imageIndex)
         persistHistory()
     }
 
@@ -201,6 +201,7 @@ final class VideoStore: ObservableObject {
     }
 
     init() {
+        ShareStorage.cleanAfterRelaunch()
         if historyEnabled { recent = RecentSaves.load(from: Self.historyURL) }
         else { clearHistory() }
         TransferFiles.cleanupAbandoned()
@@ -640,7 +641,7 @@ final class VideoStore: ObservableObject {
                     throw MediaOperationError(message: "模拟器验收注入的单项失败。")
                 }
                 #endif
-                let outcome = try await downloadAndSave(candidate, key: key, preserveExistingStatic: !force && ledger.contains(key))
+                let (outcome, assetID) = try await downloadAndSave(candidate, key: key, preserveExistingStatic: !force && ledger.contains(key))
                 // Never check cancellation between confirmed Photos success and recording it.
                 switch outcome {
                 case .live:
@@ -654,7 +655,7 @@ final class VideoStore: ObservableObject {
                 case .existingStatic:
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
-                if outcome != .existingStatic { remember(candidate, key: key, live: outcome == .live) }
+                if outcome != .existingStatic { remember(candidate, key: key, live: outcome == .live, assetID: assetID) }
                 markProcessed(key)
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
@@ -688,7 +689,7 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> PhotoSaveOutcome {
+    private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, String?) {
         let file = try await downloadValidated(candidate)
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
@@ -717,9 +718,9 @@ final class VideoStore: ObservableObject {
                     alternativeURLs: Array(candidate.pairedVideoURLs.dropFirst())
                 ))
                 defer { TransferFiles.remove(video.url) }
-                try await saveLivePhotoPair(photo: file, video: video)
+                let identifier = try await saveLivePhotoPair(photo: file, video: video)
                 diagnostics.append("Live Photo 配对写入完成：匹配标识照片 + 含时间元数据的 MOV。")
-                return .live
+                return (.live, identifier)
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
@@ -727,7 +728,7 @@ final class VideoStore: ObservableObject {
                 try Task.checkCancellation()
                 if preserveExistingStatic {
                     diagnostics.append("此项此前已有静态保存记录，本次不重复保存静态图；实况仍可重试。")
-                    return .existingStatic
+                    return (.existingStatic, nil)
                 }
             }
         }
@@ -737,11 +738,13 @@ final class VideoStore: ObservableObject {
         defer { if resource != file.url { TransferFiles.remove(resource) } }
         try Task.checkCancellation()
         stage = .writing
+        var identifier: String?
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             request.addResource(with: file.kind == .image ? .photo : .video, fileURL: resource, options: nil)
+            identifier = request.placeholderForCreatedAsset?.localIdentifier
         }
-        return preferLive && candidate.hasPairedVideo ? .staticFallback : .standard
+        return (preferLive && candidate.hasPairedVideo ? .staticFallback : .standard, identifier)
     }
 
     @discardableResult

@@ -22,8 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>分享最近保存时，读取你选中的照片或视频原件。可只授权选中的项目。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>仅在你选择保存时，将已下载的图片或视频添加到系统相册；不读取你的照片或视频。</string>
+	<string>将你选择保存的图片或视频添加到系统相册。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

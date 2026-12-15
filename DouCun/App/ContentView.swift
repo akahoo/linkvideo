@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var browserAfterSettings = false
     @State private var showHistory = false
+    @State private var firstSelection: String?
     @State private var confirmClear = false
     @State private var inputChanged = false
     @FocusState private var editing: Bool
@@ -67,11 +68,8 @@ struct ContentView: View {
                 } else { resumePendingClipboard() }
             }) { settings }
             .sheet(isPresented: $showHistory, onDismiss: resumePendingClipboard) {
-                NavigationStack {
-                    ScrollView { RecentGrid(entries: store.recent.entries, expanded: true).padding() }
-                        .navigationTitle("最近保存").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("完成") { showHistory = false } }
-                }
+                RecentSharing(entries: store.recent.entries, initialID: firstSelection)
+                    .tint(accent).preferredColorScheme(preferredScheme)
             }
             .onChange(of: store.input) { _ in inputChanged = !store.busy; store.inputWarning = nil }
             .sheet(isPresented: $showBrowser, onDismiss: resumePendingClipboard) {
@@ -222,20 +220,30 @@ struct ContentView: View {
         }.tint(accent).preferredColorScheme(preferredScheme)
     }
 
+    private func openSharing(_ id: String?) {
+        clipboard.suspendAutomaticCheck()
+        firstSelection = id
+        showHistory = true
+    }
+
     private var recentSection: some View {
         Section {
             if store.recent.entries.isEmpty {
-                Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
+                Label("保存后，图片和视频会逐项显示在这里", systemImage: "photo.on.rectangle.angled")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                RecentGrid(entries: store.recent.entries).padding(.vertical, 6)
+                ForEach(Array(stride(from: 0, to: store.recent.entries.count, by: 3)), id: \.self) { offset in
+                    RecentRow(entries: Array(store.recent.entries.dropFirst(offset).prefix(3)), selected: nil) { item in
+                        openSharing(item.assetID == nil ? nil : item.id)
+                    }.padding(.vertical, 4).listRowSeparator(.hidden)
+                }
             }
         } header: {
             HStack {
                 Text("最近保存").font(.headline).foregroundStyle(Color.primary)
                 Spacer()
                 if !store.recent.entries.isEmpty {
-                    Button("查看全部") { clipboard.suspendAutomaticCheck(); showHistory = true }.font(.subheadline)
+                    Button { openSharing(nil) } label: { Label("选择分享", systemImage: "square.and.arrow.up") }.font(.subheadline)
                 }
             }
         } footer: {
@@ -384,7 +392,7 @@ struct ContentView: View {
             DisclosureGroup("使用与隐私", isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、作品与项目编号、媒体类型、时长和保存时间。可在设置中关闭并清空。")
+                Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、相册标识、作品与项目编号、媒体类型、时长和保存时间。仅分享时申请读取所选原件。可在设置中关闭并清空。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("防重只依据本 App 最近 5000 项保存成功记录，不读取相册；不能判断你是否后来删除了照片。旧版本保存过的内容不在新记录中，首次使用可能再次保存。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -399,7 +407,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.2.1 · Build 22").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.3.0 · Build 23").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

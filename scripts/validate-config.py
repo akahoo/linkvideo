@@ -13,7 +13,7 @@ assert isinstance(manifest, dict), "SwiftUI App requires an explicit scene manif
 assert manifest.get("UIApplicationSupportsMultipleScenes") is False
 assert isinstance(manifest.get("UISceneConfigurations"), dict)
 assert "NSPhotoLibraryAddUsageDescription" in info
-assert "NSPhotoLibraryUsageDescription" not in info, "App needs only add-only Photos access."
+assert "分享" in info["NSPhotoLibraryUsageDescription"]
 assert "NSAppTransportSecurity" not in info, "Do not introduce broad ATS exemptions."
 assert info.get("UIBackgroundModes") == ["processing"]
 assert info.get("BGTaskSchedulerPermittedIdentifiers") == ["com.personal.LinkVideo.process"]
@@ -51,7 +51,7 @@ assert "NSPhotoLibraryUsageDescription" not in extension
 for name in ["DouCun/Resources/DouCun.entitlements", "ShareExtension/Share.entitlements"]:
     entitlements = plistlib.loads((root / name).read_bytes())
     assert entitlements["com.apple.security.application-groups"] == [info["DouCunAppGroupIdentifier"]]
-for name, expected in [("DouCun", 19), ("DouCunShare", 3)]:
+for name, expected in [("DouCun", 20), ("DouCunShare", 3)]:
     phases = [objects[key] for key in targets[name]["buildPhases"] if objects[key]["isa"] == "PBXSourcesBuildPhase"]
     assert sum(len(phase["files"]) for phase in phases) == expected
 copy_phases = [objects[key] for key in targets["DouCun"]["buildPhases"] if objects[key]["isa"] == "PBXCopyFilesBuildPhase"]

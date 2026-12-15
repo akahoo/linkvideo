@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '2.2.1'
-BUILD = 22
+VERSION = '2.3.0'
+BUILD = 23
 APP_NAME = 'DouCun'
 
 
@@ -77,7 +77,7 @@ def verify_app(app):
     assert info['CFBundleName'] == APP_NAME and info['CFBundleExecutable'] == APP_NAME
     assert info['MinimumOSVersion'] == '16.0'
     assert info.get('NSPhotoLibraryAddUsageDescription')
-    assert 'NSPhotoLibraryUsageDescription' not in info
+    assert '分享' in info['NSPhotoLibraryUsageDescription']
     assert 'NSAppTransportSecurity' not in info
     assert info['UIBackgroundModes'] == ['processing']
     assert info['BGTaskSchedulerPermittedIdentifiers'] == ['com.personal.LinkVideo.process']
@@ -110,7 +110,7 @@ def verify_app(app):
     assert not (extension / '_CodeSignature').exists() and not (extension / 'embedded.mobileprovision').exists()
     return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
-            'formalPhotosPermission': 'add-only', 'testHooksExcludedFromRelease': True,
+            'formalPhotosPermission': 'add-only on save, read-write on explicit share', 'testHooksExcludedFromRelease': True,
             'personallySigned': False, 'shareExtensionBundled': True, 'shareHandoffRequiresAppGroupSignature': True,
             'backgroundProcessingScheduledBySystem': True}
 
