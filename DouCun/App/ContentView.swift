@@ -32,7 +32,7 @@ struct ContentView: View {
     private var success: Bool {
         store.inputWarning == nil && !inputChanged && !store.busy && !store.isError && store.stage == .completed && store.savedThisOperation > 0
     }
-    private var automaticContextAllowed: Bool { !store.choosingAlbum && !showSettings && !browserAfterSettings && !showHistory && !showBrowser && !store.userPaused && store.resavePrompt == nil }
+    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && !showHistory && !showBrowser && !store.userPaused && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
@@ -74,14 +74,6 @@ struct ContentView: View {
                 }
             }
             .onChange(of: store.input) { _ in inputChanged = !store.busy; store.inputWarning = nil }
-            .sheet(isPresented: Binding(get: {
-                store.choosingAlbum && !showBrowser && !showHistory && !showSettings && !store.busy
-            }, set: { if !$0 { store.choosingAlbum = false } }), onDismiss: resumePendingClipboard) {
-                AlbumChoiceView(store: store)
-            }
-            .onChange(of: store.choosingAlbum) { choosing in
-                if choosing { clipboard.suspendAutomaticCheck(); showBrowser = false }
-            }
             .sheet(isPresented: $showBrowser, onDismiss: resumePendingClipboard) {
                 BrowserView(model: browser, store: store)
             }
@@ -131,7 +123,7 @@ struct ContentView: View {
                         .background((success ? Color.green : accent).opacity(0.12), in: Circle())
                         .id(success).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
                     Text(success ? "已保存到相册" : "保存抖音作品").font(.title3.bold())
-                    Text(success ? (store.movieSaved ? "已合成 1 个配乐视频" : "本次已保存 \(store.savedThisOperation) 项") : "视频 · 图集 · 实况照片")
+                    Text(success ? "本次已保存 \(store.savedThisOperation) 项" : "视频 · 图集 · 实况照片")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }.animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: success)
                 HStack(spacing: 8) {
@@ -263,7 +255,7 @@ struct ContentView: View {
             if store.busy {
                 if let progress = store.batchProgress { Text(progress).font(.subheadline.weight(.medium)) }
                 if store.stage == .downloading { TransferProgress(downloader: store.downloader) }
-                if !store.makingMovie { Button("暂停保存") { store.pauseCurrentSave() } }
+                Button("暂停保存") { store.pauseCurrentSave() }
                 Button("取消当前保存", role: .cancel) { store.cancel() }
             }
             if store.waitingToResume && !store.busy {
@@ -278,10 +270,7 @@ struct ContentView: View {
             if !store.backgroundSchedulingNotice.isEmpty {
                 Text(store.backgroundSchedulingNotice).font(.caption).foregroundStyle(.secondary)
             }
-            if store.canMakeMovie && !store.busy && !store.waitingToResume {
-                Button("选择图集保存方式") { store.choosingAlbum = true }
-            }
-            if store.canRetryCurrentSave && !store.movieFailure {
+            if store.canRetryCurrentSave {
                 Button {
                     clipboard.suspendAutomaticCheck()
                     store.retryCurrentSave(using: browser)
@@ -310,7 +299,6 @@ struct ContentView: View {
 
     private var errorSummary: String {
         if store.needsPhotosPermission { return "请允许 DouCun 向相册添加照片" }
-        if store.movieFailure { return store.status }
         if !store.failedItems.isEmpty { return "已保存 \(store.savedThisOperation) 项，\(store.failedItems.count) 项下载或保存失败" }
         if store.staticFallbackCount > 0 { return "静态图片已保留，部分实况照片可重试" }
         if store.motionInspectionIncomplete || store.mediaAvailabilityWarning != nil { return "部分媒体未获取完整，请重试" }
@@ -411,7 +399,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.2.0 · Build 21").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.2.1 · Build 22").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

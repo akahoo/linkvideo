@@ -25,12 +25,10 @@
 				"A10000000000000000000005",
 				"A10000000000000000000006",
 				"A100000000000000000000F2",
-				"A100000000000000000000F4",
 				"A10000000000000000000007",
 				"A10000000000000000000008",
 				"A1000000000000000000000D",
 				"A100000000000000000000F1",
-				"A100000000000000000000F3",
 				"A1000000000000000000000E",
 				"A1000000000000000000000F",
 				"A10000000000000000000011",
@@ -62,10 +60,6 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A200000000000000000000F2";
 		};
-		"A100000000000000000000F4" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "A200000000000000000000F4";
-		};
 		"A20000000000000000000004" = {
 			"path" = "DouCunApp.swift";
 			"isa" = "PBXFileReference";
@@ -90,8 +84,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "21";
-				"MARKETING_VERSION" = "2.2.0";
+				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "2.2.1";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -217,8 +211,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "21";
-				"MARKETING_VERSION" = "2.2.0";
+				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "2.2.1";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -246,12 +240,6 @@
 		};
 		"A200000000000000000000F1" = {
 			"path" = "RecentSaves.swift";
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"sourceTree" = "<group>";
-		};
-		"A200000000000000000000F3" = {
-			"path" = "ImageAudio.swift";
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"sourceTree" = "<group>";
@@ -289,7 +277,6 @@
 				"A20000000000000000000005",
 				"A20000000000000000000006",
 				"A200000000000000000000F2",
-				"A200000000000000000000F4",
 				"A20000000000000000000007",
 				"A20000000000000000000008",
 				"A2000000000000000000000E",
@@ -359,7 +346,6 @@
 				"A20000000000000000000003",
 				"A2000000000000000000000D",
 				"A200000000000000000000F1",
-				"A200000000000000000000F3",
 				"A20000000000000000000011",
 				"A20000000000000000000012",
 				"A20000000000000000000013",
@@ -416,10 +402,6 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A200000000000000000000F1";
 		};
-		"A100000000000000000000F3" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "A200000000000000000000F3";
-		};
 		"A2000000000000000000000B" = {
 			"path" = "DouCun.app";
 			"isa" = "PBXFileReference";
@@ -443,12 +425,6 @@
 		};
 		"A200000000000000000000F2" = {
 			"path" = "HomeStyle.swift";
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "sourcecode.swift";
-			"sourceTree" = "<group>";
-		};
-		"A200000000000000000000F4" = {
-			"path" = "AlbumMovie.swift";
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"sourceTree" = "<group>";
@@ -671,8 +647,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "21";
-				"MARKETING_VERSION" = "2.2.0";
+				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "2.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -698,8 +674,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "21";
-				"MARKETING_VERSION" = "2.2.0";
+				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "2.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";

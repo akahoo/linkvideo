@@ -12,6 +12,17 @@ final class StaticPhotoTests: XCTestCase {
             pageURL: URL(string: "https://www.douyin.com/note/\(work)")!).candidates
     }
 
+    func testAlbumKeepsPhotoOrderAndIdentityRegardlessOfMusic() throws {
+        let urls = [photo, "https://p3.douyinpic.com/second.jpg", photo]
+        for music: [String: Any] in [[:], ["play_url": ["url_list": ["https://sf3.douyinstatic.com/music.mp3"]]]] {
+            let items = try parse(urls.map { ["url_list": [$0]] }, music: music)
+            XCTAssertEqual(items.map { $0.url.absoluteString }, urls)
+            XCTAssertTrue(items.allSatisfy { $0.kind == .image && !$0.hasPairedVideo })
+            XCTAssertEqual(items.map { AlbumSavePolicy.itemKey(workID: work, candidate: $0) },
+                           (1...3).map { "v1:\(work):image:\($0)" })
+        }
+    }
+
     func testSinglePhotoWithMusicKeepsOriginalPhotoAndLegacyIdentity() throws {
         let item = try XCTUnwrap(parse([["url_list": [photo]]], music: ["play_url": ["url_list": ["https://sf3-cdn-tos.douyinstatic.com/music.mp3"]]]).first)
         XCTAssertEqual(item.kind, .image)

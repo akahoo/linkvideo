@@ -3,7 +3,7 @@ import Foundation
 public enum DouCunError: LocalizedError {
     case invalidLink, unsupportedPage, noVideo, pageUnavailable, unsafeURL
     case unsupportedMedia, invalidDownload, http(Int), tooLarge
-    case invalidImage, imageTooLarge, invalidAudio, audioTooLarge
+    case invalidImage, imageTooLarge
     case tooManyLinks, inputTooLong
 
     public var errorDescription: String? {
@@ -19,8 +19,6 @@ public enum DouCunError: LocalizedError {
         case .tooLarge: return "视频超过本工具的 500 MB 限制。"
         case .invalidImage: return "返回的内容不是受支持的有效图片，已停止保存。"
         case .imageTooLarge: return "单张图片超过本工具的 30 MB 限制。"
-        case .invalidAudio: return "配乐不可用，请改选本地音频或保存图片。"
-        case .audioTooLarge: return "音频超过 80 MB。"
         case .tooManyLinks: return "一次只能保存一个作品，请只分享一条链接。"
         case .inputTooLong: return "分享内容太长，请只保留需要保存的作品链接。"
         }

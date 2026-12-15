@@ -423,7 +423,7 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
       assert.equal(records.length, 1);
       assert.equal(records[0].images.length, 19);
       assert.equal(records[0].images.filter(item => item.video).length, 0);
-      assert.ok(Object.keys(records[0]).every(key => ['aweme_id', 'desc', 'images', 'albumSize', 'audio_track'].includes(key)));
+      assert.ok(Object.keys(records[0]).every(key => ['aweme_id', 'desc', 'images'].includes(key)));
     });
   }
   await test('mixed clip types survive minimization without forcing them all into Live Photos', () => {
@@ -498,12 +498,5 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
     assert.doesNotMatch(JSON.stringify(record), /music\.mp3/);
   });
 
-  
-  await test('multi-photo response retains matching soundtrack metadata', () => {
-    const env = setup();
-    const url = 'https://sf3-cdn-tos.douyinstatic.com/music.mp3';
-    xhrResponse(env, work({images: [{url_list: [image]}, {url_list: [image]}], music: {play_url: {url_list: [url]}}}));
-    assert.equal(env.records()[0].audio_track.urls[0], url);
-  });
-console.log(`\n${passed} MediaCapture tests passed. Mock page-issued requests only; no network or WebView.`);
+  console.log(`\n${passed} MediaCapture tests passed. Mock page-issued requests only; no network or WebView.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

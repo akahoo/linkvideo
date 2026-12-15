@@ -463,13 +463,4 @@ test('retired original-audio metadata is never collected as an extra work video'
   assert.equal(result.candidates[0].kind, 'image');
 });
 
-
-test('album audio stays with matching photos and ignores another work', () => {
-  const url = 'https://sf3-cdn-tos.douyinstatic.com/music.mp3';
-  const images = [{url_list: [photo]}, {url_list: [mirror]}];
-  const data = {aweme_id: target, images, music: {play_url: {url_list: [url]}}};
-  assert.equal(photos(run({data}))[0].albumAudio.urls[0], url);
-  assert.equal(photos(run({data}))[0].albumCount, 2);
-  assert.equal(photos(run({data:{aweme_id:target,images},captured:[{...data,aweme_id:other}]}))[0].albumAudio, undefined);
-});
 console.log(`\n${passed} JavaScript detection tests passed. Mock DOM only; no network or real WebView used.`);
