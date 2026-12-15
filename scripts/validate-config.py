@@ -51,7 +51,7 @@ assert "NSPhotoLibraryUsageDescription" not in extension
 for name in ["DouCun/Resources/DouCun.entitlements", "ShareExtension/Share.entitlements"]:
     entitlements = plistlib.loads((root / name).read_bytes())
     assert entitlements["com.apple.security.application-groups"] == [info["DouCunAppGroupIdentifier"]]
-for name, expected in [("DouCun", 19), ("DouCunShare", 3)]:
+for name, expected in [("DouCun", 21), ("DouCunShare", 3)]:
     phases = [objects[key] for key in targets[name]["buildPhases"] if objects[key]["isa"] == "PBXSourcesBuildPhase"]
     assert sum(len(phase["files"]) for phase in phases) == expected
 copy_phases = [objects[key] for key in targets["DouCun"]["buildPhases"] if objects[key]["isa"] == "PBXCopyFilesBuildPhase"]

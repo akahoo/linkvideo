@@ -319,7 +319,130 @@ final class VideoStore: ObservableObject {
         } catch { notify(error.localizedDescription, error: true); return false }
     }
 
+    @Published var choosingAlbum = false
+    @Published private(set) var makingMovie = false
+    @Published private(set) var movieFailure = false
+    @Published private(set) var movieSaved = false
+    private var albumTrack: ImageAudioTrack?
+    private var automaticAlbum = false
+    var hasMusic: Bool { albumTrack != nil }
+    var canMakeMovie: Bool { AlbumMoviePolicy.complete(albumCandidates) && mediaAvailabilityWarning == nil }
+    var previousMovie: Bool {
+        guard let id = currentWorkID else { return false }
+        return UserDefaults.standard.stringArray(forKey: "movieWorkIDs")?.contains(id) == true
+    }
+
+    private func offerAlbum(automatic: Bool) -> Bool {
+        guard canMakeMovie else { return false }
+        automaticAlbum = automatic
+        choosingAlbum = true
+        notify("已识别 \(imageCandidates.count) 张图片，请选择保存方式。")
+        return true
+    }
+
+    func chooseImages() {
+        guard !busy, canMakeMovie else { return }
+        choosingAlbum = false
+        movieFailure = false
+        movieSaved = false
+        startSaving(albumCandidates, force: false, confirmIfAllSaved: !automaticAlbum)
+    }
+
+    func chooseMovie(local: URL? = nil) {
+        guard !busy, canMakeMovie, let work = currentWorkID, local != nil || hasMusic else { return }
+        let items = albumCandidates
+        let track = local == nil ? albumTrack : nil
+        choosingAlbum = false
+        movieFailure = false
+        movieSaved = false
+        makingMovie = true
+        resolutionRetry = nil
+        pendingSave = nil
+        persistPendingSave()
+        beginOperation()
+        operation = Task {
+            defer { makingMovie = false; finishOperation() }
+            do {
+                try await requestPhotosPermission()
+                try await saveMovie(items, work: work, track: track, local: local)
+            } catch {
+                if operationCancelled || Task.isCancelled {
+                    notify(pauseRequested ? "后台时间不足，合成已中断，请重新选择保存方式。" : "已取消合成，没有另存图片。")
+                    movieFailure = pauseRequested
+                    operationCancelled = true
+                } else {
+                    movieFailure = true
+                    failedThisOperation = 1
+                    diagnostics.append("配乐视频：" + error.localizedDescription)
+                    notify("配乐视频未保存，可改用本地音频或保存图片。", error: true)
+                }
+            }
+        }
+    }
+
+    private func saveMovie(_ items: [VideoCandidate], work: String, track: ImageAudioTrack?, local: URL?) async throws {
+        var photos = [URL]()
+        var downloaded: URL?
+        defer {
+            photos.forEach { TransferFiles.remove($0) }
+            if let downloaded { TransferFiles.remove(downloaded) }
+        }
+        let access = local?.startAccessingSecurityScopedResource() ?? false
+        defer { if access { local?.stopAccessingSecurityScopedResource() } }
+        stage = .downloading
+        batchProgress = "准备配乐"
+        if let track {
+            var last: Error = DouCunError.invalidAudio
+            for url in track.urls {
+                try Task.checkCancellation()
+                do {
+                    downloaded = try await downloader.downloadAudio(url, referer: pageURL, cookies: cookies)
+                    break
+                } catch { last = error }
+            }
+            guard downloaded != nil else { throw last }
+        }
+        guard let audio = local ?? downloaded else { throw DouCunError.invalidAudio }
+        let bytes = try audio.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard bytes > 0, bytes <= MediaValidation.maximumAudioBytes else { throw DouCunError.audioTooLarge }
+        let asset = AVURLAsset(url: audio)
+        let protected = try await asset.load(.hasProtectedContent)
+        guard !protected, try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw DouCunError.invalidAudio }
+        var total: Int64 = 0
+        for (index, candidate) in items.enumerated() {
+            try Task.checkCancellation()
+            batchProgress = "下载图片 \(index + 1) / \(items.count)"
+            let file = try await downloadValidated(candidate)
+            photos.append(file.url)
+            total += file.bytes
+            guard total <= MediaValidation.maximumBytes else { throw MediaOperationError(message: "图集超过 500 MB，请改为保存图片。") }
+        }
+        stage = .preparing
+        batchProgress = "合成配乐视频，请保持 App 打开"
+        let output = try await AlbumMovie.prepare(photos: photos, audioURL: audio, track: track)
+        defer { TransferFiles.remove(output) }
+        try Task.checkCancellation()
+        stage = .writing
+        batchProgress = "正在写入相册"
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: output, options: nil)
+        }
+        savedThisOperation = 1
+        movieSaved = true
+        let ids = UserDefaults.standard.stringArray(forKey: "movieWorkIDs") ?? []
+        UserDefaults.standard.set([work] + ids.filter { $0 != work }.prefix(499), forKey: "movieWorkIDs")
+        if historyEnabled {
+            let seconds = try? await AVURLAsset(url: output).load(.duration).seconds
+            let cover = photos.first.flatMap { ImageSupport.thumbnail($0) }.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.72) }
+            recent.add(work: work + "-movie", key: "movie", cover: cover, video: true,
+                       duration: seconds.flatMap { $0.isFinite ? Int($0.rounded()) : nil }, live: false)
+            persistHistory()
+        }
+        notify("配乐视频已保存到相册，未另存图片。")
+    }
+
     private func resetSelection(for url: URL) {
+        choosingAlbum = false; albumTrack = nil; movieFailure = false; movieSaved = false
         inputPage = url; pageURL = url; currentWorkID = nil
         candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []; liveFallbackKeys = []; title = "抖音作品"
         forcedRetryKeys = []
@@ -376,6 +499,7 @@ final class VideoStore: ObservableObject {
                     selected = try recovery.selectCandidates(from: candidates, resolvedPage: pageURL)
                 }
                 guard !selected.isEmpty else { throw DouCunError.noVideo }
+                if recovery?.remainingKeys == nil, recovery?.force != true, offerAlbum(automatic: automatic) { return }
                 if askAgain && recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                         message: "本 App 记录这条作品已保存过。如已从相册删除，或确实需要另一份，可以再次保存。")
@@ -453,6 +577,10 @@ final class VideoStore: ObservableObject {
             try Task.checkCancellation()
             cookies = result.cookies
             try applyMedia(result.candidates, page: result.page, title: result.title, diagnostic: result.diagnostic)
+            if let (fallback, original) = initialPhotos, AlbumSavePolicy.workID(from: original) == currentWorkID,
+               albumTrack == nil, canMakeMovie {
+                albumTrack = fallback.candidates.compactMap(\.albumAudio).first
+            }
             if let diagnostic = result.diagnostic { diagnostics.append(diagnostic) }
         } catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
@@ -470,6 +598,7 @@ final class VideoStore: ObservableObject {
         guard ShareLink.isAllowedPage(page), let workID = AlbumSavePolicy.workID(from: page) else {
             throw MediaOperationError(message: "页面未指向可确认的具体作品，请手动检查分享链接。")
         }
+        albumTrack = discovered.compactMap(\.albumAudio).first
         pageURL = page; currentWorkID = workID
         if let title, !title.isEmpty { self.title = String(title.prefix(120)) }
         var seen = Set<String>()
@@ -483,9 +612,11 @@ final class VideoStore: ObservableObject {
         guard !busy else { return }
         do {
             guard let page else { throw DouCunError.noVideo }
+            resetSelection(for: page); input = page.absoluteString
             self.cookies = cookies
             try applyMedia(discovered, page: page, title: title, diagnostic: diagnostic)
             if let diagnostic { diagnostics.append(diagnostic) }
+            if offerAlbum(automatic: false) { return }
             startSaving(albumCandidates, force: false, confirmIfAllSaved: false)
         } catch {
             needsManualWeb = true
@@ -547,6 +678,7 @@ final class VideoStore: ObservableObject {
             return
         }
         if !recovering { pendingSave = nil; resolutionRetry = nil }
+        movieSaved = false; movieFailure = false
         checkpoint(selected, force: force)
         beginOperation()
         operation = Task {
@@ -589,6 +721,7 @@ final class VideoStore: ObservableObject {
             userPaused = false
             stage = operationCancelled ? .ready : (isError ? .failed : .completed)
         }
+        if choosingAlbum { stage = .ready }
         if stage == .failed {
             journal.record(stage: failedStage, permission: needsPhotosPermission,
                            live: staticFallbackCount > 0 || motionInspectionIncomplete,
@@ -886,7 +1019,7 @@ final class VideoStore: ObservableObject {
         debugBackgroundEvent?.cancel(); debugBackgroundEvent = nil
         #endif
         writeDebugReport()
-        if busy { return true }
+        if busy || choosingAlbum { return true }
         if userPaused { return true }
         if resumePendingSave(using: browser) { return true }
         return importSingleShare(using: browser)
@@ -963,7 +1096,7 @@ final class VideoStore: ObservableObject {
     }
 
     func receiveSingleLink(_ text: String, using browser: BrowserModel) {
-        guard !busy, !hasPendingSave, resavePrompt == nil else {
+        guard !busy, !choosingAlbum, !hasPendingSave, resavePrompt == nil else {
             inputWarning = "请先完成或取消当前保存，再打开新链接。"
             return
         }
@@ -1024,6 +1157,7 @@ final class VideoStore: ObservableObject {
     func clearSession() {
         guard !busy else { return }
         userPaused = false
+        albumTrack = nil; movieSaved = false; movieFailure = false; choosingAlbum = false
         resolutionRetry = nil; forcedRetryKeys = []
         pendingSave = nil; waitingToResume = false; persistPendingSave()
         cookies = []; candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []

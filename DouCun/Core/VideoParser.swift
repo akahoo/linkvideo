@@ -13,6 +13,8 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
     public let pairedVideoURLs: [URL]
     /// A standalone clip's original one-based slot in a mixed album; nil for legacy video mirrors.
     public let albumIndex: Int?
+    public var albumAudio: ImageAudioTrack?
+    public var albumCount: Int?
     public var hasPairedVideo: Bool { kind == .image && !pairedVideoURLs.isEmpty }
     public var id: String {
         if kind == .image { return "image:\(imageIndex ?? 0):\(url.absoluteString)" }
@@ -151,7 +153,7 @@ public enum VideoParser {
             }
             return result
         }
-        func collectImages(_ images: [Any], workID: String?) {
+        func collectImages(_ images: [Any], workID: String?, music: ImageAudioTrack?) {
             for (index, image) in images.prefix(50).enumerated() {
                 guard let dict = image as? [String: Any] else { continue }
                 let position = index + 1
@@ -203,11 +205,16 @@ public enum VideoParser {
                     found[offset] = VideoCandidate(url: previous.url, source: previous.source, kind: .image,
                                                    imageIndex: previous.imageIndex, alternativeURLs: Array(unique.dropFirst()),
                                                    pairedVideoURLs: allPaired)
+                    found[offset].albumAudio = music ?? previous.albumAudio
+                    found[offset].albumCount = max(previous.albumCount ?? 0, images.count)
                 } else {
                     imagePositions[identity] = found.count
                     found.append(VideoCandidate(url: primary, source: "作品图片 \(position)", kind: .image,
                                                 imageIndex: position, alternativeURLs: Array(urls.dropFirst()),
                                                 pairedVideoURLs: paired))
+                    let inserted = found.count - 1
+                    found[inserted].albumAudio = music
+                    found[inserted].albumCount = images.count
                 }
             }
         }
@@ -230,7 +237,7 @@ public enum VideoParser {
             if isWork {
                 var album = field("images", in: dict) as? [Any] ?? []
                 if album.isEmpty, let imagePost { album = field("images", in: imagePost) as? [Any] ?? [] }
-                if !album.isEmpty { collectImages(album, workID: workID) }
+                if !album.isEmpty { collectImages(album, workID: workID, music: album.count > 1 && workID != nil && workID == expectedID ? ImageAudioTrack.fromWork(dict) : nil) }
                 else if let video { collectVideo(video) }
                 else if workID != nil { collectVideo(dict) }
             }

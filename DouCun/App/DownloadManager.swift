@@ -1,6 +1,28 @@
 import Foundation
 import Combine
 
+private enum TransferKind: String {
+    case image, video, audio
+    var limit: Int64 {
+        switch self {
+        case .image: return MediaValidation.maximumImageBytes
+        case .video: return MediaValidation.maximumBytes
+        case .audio: return MediaValidation.maximumAudioBytes
+        }
+    }
+    func accepts(_ url: URL) -> Bool {
+        self == .audio ? ImageAudioTrack.allowedURL(url.absoluteString) != nil :
+            VideoParser.allowedURL(url.absoluteString, kind: self == .image ? .image : .video) != nil
+    }
+    var overflowError: DouCunError {
+        switch self {
+        case .image: return .imageTooLarge
+        case .video: return .tooLarge
+        case .audio: return .audioTooLarge
+        }
+    }
+}
+
 /// Own temporary transfer files only; never touches Documents/Images or Documents/Videos.
 enum TransferFiles {
     static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("DouCunTransfers", isDirectory: true).standardizedFileURL }
@@ -72,7 +94,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
-        guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw DouCunError.unsafeURL }
+        try await download(url, transferKind: kind == .image ? .image : .video, referer: referer, cookies: cookies)
+    }
+
+    func downloadAudio(_ url: URL, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
+        try await download(url, transferKind: .audio, referer: referer, cookies: cookies)
+    }
+
+    private func download(_ url: URL, transferKind kind: TransferKind, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
+        guard kind.accepts(url) else { throw DouCunError.unsafeURL }
         guard continuation == nil else { throw URLError(.cannotLoadFromNetwork) }
         resetProgress()
         let transferID = UUID()
@@ -137,8 +167,8 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         pending.resume(with: result)
     }
 
-    nonisolated private func kind(of task: URLSessionTask) -> MediaKind {
-        MediaKind(rawValue: task.taskDescription ?? "") ?? .video
+    nonisolated private func kind(of task: URLSessionTask) -> TransferKind {
+        TransferKind(rawValue: task.taskDescription ?? "") ?? .video
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -154,7 +184,12 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             self.redirectCount += 1
             let reason: MediaRedirectPolicy.RejectionReason?
             if let source = response.url, let url = request.url {
-                reason = MediaRedirectPolicy.rejectionReason(url, from: source, kind: mediaKind, hop: self.redirectCount)
+                if mediaKind == .audio {
+                    reason = self.redirectCount > MediaRedirectPolicy.maximumRedirects ? .redirectLimit :
+                        (mediaKind.accepts(source) && mediaKind.accepts(url) ? nil : .untrustedDestination)
+                } else {
+                    reason = MediaRedirectPolicy.rejectionReason(url, from: source, kind: mediaKind == .image ? .image : .video, hop: self.redirectCount)
+                }
             } else {
                 reason = response.url == nil ? .unsafeSource : .unsafeDestination
             }
@@ -179,12 +214,12 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                                totalBytesExpectedToWrite: Int64) {
-        let image = kind(of: downloadTask) == .image
-        let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
+        let type = kind(of: downloadTask)
+        let limit = type.limit
         if totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
             downloadTask.cancel()
             Task { @MainActor in
-                self.finish(.failure(image ? DouCunError.imageTooLarge : DouCunError.tooLarge), from: session)
+                self.finish(.failure(type.overflowError), from: session)
             }
             return
         }
@@ -200,26 +235,35 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                                didFinishDownloadingTo location: URL) {
         do {
             let image = kind(of: downloadTask) == .image
+            let audio = kind(of: downloadTask) == .audio
             guard let response = downloadTask.response as? HTTPURLResponse else { throw DouCunError.invalidDownload }
             if image {
                 guard response.statusCode == 200 else { throw DouCunError.http(response.statusCode) }
                 if response.expectedContentLength > MediaValidation.maximumImageBytes { throw DouCunError.imageTooLarge }
                 let mime = response.mimeType?.lowercased() ?? ""
                 if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw DouCunError.invalidImage }
+            } else if audio {
+                guard response.statusCode == 200 else { throw DouCunError.http(response.statusCode) }
+                if response.expectedContentLength > MediaValidation.maximumAudioBytes { throw DouCunError.audioTooLarge }
+                let mime = response.mimeType?.lowercased() ?? ""
+                if ["html", "json", "xml", "mpegurl"].contains(where: { mime.contains($0) }) { throw DouCunError.invalidAudio }
             } else {
                 try MediaValidation.validateResponse(status: response.statusCode, mimeType: response.mimeType,
                                                      expectedBytes: response.expectedContentLength)
             }
             let size = Int64(try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
             guard size > 0 else { throw image ? DouCunError.invalidImage : DouCunError.invalidDownload }
-            let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
-            guard size <= limit else { throw image ? DouCunError.imageTooLarge : DouCunError.tooLarge }
+            let limit = kind(of: downloadTask).limit
+            guard size <= limit else { throw kind(of: downloadTask).overflowError }
             let handle = try FileHandle(forReadingFrom: location)
             defer { try? handle.close() }
             let header = try handle.read(upToCount: 256) ?? Data()
             let fileExtension: String
             if image {
                 guard let detected = MediaValidation.imageFileExtension(header) else { throw DouCunError.invalidImage }
+                fileExtension = detected
+            } else if audio {
+                guard let detected = MediaValidation.audioFileExtension(header) else { throw DouCunError.invalidAudio }
                 fileExtension = detected
             } else {
                 guard MediaValidation.hasVideoContainerHeader(header) else { throw DouCunError.invalidDownload }

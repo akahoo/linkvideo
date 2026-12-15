@@ -195,10 +195,13 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             let index = entry["imageIndex"] as? Int
             let albumIndex = entry["albumIndex"] as? Int
             let motion = (entry["pairedVideoURLs"] as? [String] ?? []).prefix(8).compactMap { VideoParser.mediaURL($0) }
-            return VideoCandidate(url: url, source: entry["source"] as? String ?? "网页媒体", kind: kind,
+            var candidate = VideoCandidate(url: url, source: entry["source"] as? String ?? "网页媒体", kind: kind,
                                   imageIndex: kind == .image && (index ?? 0) > 0 ? index : nil,
                                   alternativeURLs: alternatives, pairedVideoURLs: motion,
                                   albumIndex: (albumIndex ?? 0) > 0 ? albumIndex : nil)
+            candidate.albumAudio = (entry["albumAudio"] as? [String: Any]).flatMap(ImageAudioTrack.fromDictionary)
+            candidate.albumCount = entry["albumCount"] as? Int
+            return candidate
         }
         let cookies = await current.configuration.websiteDataStore.httpCookieStore.lvCookiesSnapshot()
         try Task.checkCancellation()
