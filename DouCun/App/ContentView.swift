@@ -47,6 +47,11 @@ struct ContentView: View {
                 }
                 if historyEnabled { recentSection }
                 if !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
+                Text(verbatim: "版权所有@lokmir")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
@@ -113,17 +118,6 @@ struct ContentView: View {
     private var inputSection: some View {
         Section {
             VStack(spacing: 16) {
-                VStack(spacing: 6) {
-                    Image(systemName: success ? "checkmark.circle.fill" : "arrow.down.to.line")
-                        .font(.system(size: 29, weight: .semibold))
-                        .foregroundStyle(success ? Color.green : accent)
-                        .frame(width: 60, height: 60)
-                        .background((success ? Color.green : accent).opacity(0.12), in: Circle())
-                        .id(success).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
-                    Text(success ? "已保存到相册" : "保存抖音作品").font(.title3.bold())
-                    Text(success ? "本次已保存 \(store.savedThisOperation) 项" : "视频 · 图集 · 实况照片")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }.animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: success)
                 HStack(spacing: 8) {
                     Image(systemName: "link").foregroundStyle(.secondary)
                     TextField("粘贴链接或分享文案", text: $store.input, axis: .vertical)
@@ -168,9 +162,8 @@ struct ContentView: View {
                 if store.busy {
                     SaveStageProgress(stage: store.stage)
                 }
-            }.padding(.vertical, 12)
-            Toggle("回到 App 时自动保存", isOn: $automaticSaving).font(.subheadline).disabled(store.busy)
-                .tint(palette.button)
+            }
+            .listRowInsets(EdgeInsets(top: 24, leading: 20, bottom: 20, trailing: 20))
         } footer: {
             if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty {
                 Text(clipboard.hint).font(.caption)
@@ -249,9 +242,6 @@ struct ContentView: View {
                     Button { openSharing(nil) } label: { Label("选择分享", systemImage: "square.and.arrow.up") }.font(.subheadline)
                 }
             }
-        } footer: {
-            Label("本机解析 · 无第三方解析服务器", systemImage: "lock.shield")
-                .font(.caption).frame(maxWidth: .infinity).padding(.top, 8)
         }
     }
 
@@ -260,7 +250,10 @@ struct ContentView: View {
             if store.isError && !store.busy {
                 Label(errorSummary, systemImage: "exclamationmark.circle.fill")
                     .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-            } else if !store.busy && !success {
+            } else if success {
+                Label("已保存到相册 · \(store.savedThisOperation) 项", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.green)
+            } else if !store.busy {
                 Text(store.status).font(.subheadline).foregroundStyle(.secondary)
             }
             if store.busy {
@@ -410,7 +403,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.3.1 · Build 24").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.3.2 · Build 25").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
