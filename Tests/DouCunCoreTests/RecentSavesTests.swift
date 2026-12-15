@@ -2,6 +2,15 @@ import XCTest
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testSingleMovieUsesNativeURLWithoutChangingOtherShareRoutes() {
+        XCTAssertFalse(ShareSelection.useProviders(media: true, images: [false]))
+        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true]))
+        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true, true]))
+        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true, false]))
+        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [false, false]))
+        XCTAssertFalse(ShareSelection.useProviders(media: false, images: [true, false]))
+    }
+
     func testHomeSummarizesSixWorksWithoutChangingSelectionItems() {
         var index = RecentSaves()
         for work in ["old", "c", "d", "e", "a", "b"] {

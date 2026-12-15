@@ -399,6 +399,10 @@ struct RecentSharing: View {
                                 else { prepare(.files) }
                             }
                             Button("分享到微信") { prepare(.media) }
+                            if selected.count == 1, let id = selected.first,
+                               entries.contains(where: { $0.id == id && $0.isVideo && !$0.live }) {
+                                Button("分享兼容视频（MP4）") { prepare(.compatible) }
+                            }
                             Button("取消", role: .cancel) {}
                         }
                         .alert("分享原文件", isPresented: $chooseFileMode) {
@@ -440,7 +444,11 @@ struct RecentSharing: View {
                 OriginalActivity(batch: files) { completed, error in
                     guard continuation?.id == files.id else { return }
                     continuation?.finish(completed: completed, failed: error != nil, index: fileIndex, count: selected.count)
-                    if let error { notice = "分享未完成：" + error.localizedDescription }
+                    if let error {
+                        notice = "分享未完成：" + error.localizedDescription
+                    } else if !completed && files.media && files.files.count == 1 && files.files.first?.isImage == false {
+                        notice = "若微信没有响应，可重新点分享，选择「分享兼容视频（MP4）」。"
+                    }
                     batch = nil
                     offerNext()
                 }
@@ -476,7 +484,7 @@ struct RecentSharing: View {
         notice = nil
     }
 
-    private enum Route { case files, media, singleFile }
+    private enum Route { case files, media, singleFile, compatible }
 
     private func prepare(_ route: Route, index: Int = 0) {
         guard task == nil, !selected.isEmpty else { return }
@@ -491,8 +499,8 @@ struct RecentSharing: View {
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
             do {
-                let files = try await OriginalBatch.export(items, media: route == .media, offset: index) {
-                    progress = "正在读取 \($0 + index) / \(ids.count)"
+                let files = try await OriginalBatch.export(items, media: route == .media, compatible: route == .compatible, offset: index) {
+                    progress = $0 == 0 ? "正在生成兼容 MP4 副本…" : "正在读取 \($0 + index) / \(ids.count)"
                 }
                 if route == .singleFile && ids.count > 1 { fileIndex = index }
                 continuation = ShareContinuation(id: files.id)
@@ -525,6 +533,20 @@ enum ShareStorage {
     }
 }
 
+// Keep the non-Sendable AVFoundation session on one actor, including cancellation.
+@MainActor
+private final class CompatibleMovieJob {
+    private let session: AVAssetExportSession
+    init(_ session: AVAssetExportSession) { self.session = session }
+    func run() async {
+        guard !Task.isCancelled else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            session.exportAsynchronously { continuation.resume() }
+        }
+    }
+    func cancel() { session.cancelExport() }
+}
+
 private struct OriginalBatch: Identifiable {
     let id: URL
     struct File {
@@ -534,6 +556,29 @@ private struct OriginalBatch: Identifiable {
     }
     let files: [File]
     let media: Bool
+
+    @MainActor private static func makeCompatibleMovie(from source: URL, to output: URL) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720),
+              session.supportedFileTypes.contains(.mp4) else {
+            throw MediaOperationError(message: "此视频无法生成兼容 MP4，请尝试分享原文件。")
+        }
+        session.outputURL = output
+        session.outputFileType = .mp4
+        session.shouldOptimizeForNetworkUse = true
+        try Task.checkCancellation()
+        let job = CompatibleMovieJob(session)
+        await withTaskCancellationHandler(operation: {
+            await job.run()
+        }, onCancel: {
+            Task { @MainActor in job.cancel() }
+        })
+        try Task.checkCancellation()
+        guard session.status == .completed,
+              (try output.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
+            throw MediaOperationError(message: "兼容视频生成失败，原视频已保留。" + (session.error?.localizedDescription ?? ""))
+        }
+    }
 
     @MainActor static func assets(_ ids: [String]) async throws -> [PHAsset] {
         let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -555,7 +600,7 @@ private struct OriginalBatch: Identifiable {
         }
     }
 
-    @MainActor static func export(_ ids: [String], media: Bool, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
+    @MainActor static func export(_ ids: [String], media: Bool, compatible: Bool, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
         let ordered = try await assets(ids)
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -578,7 +623,19 @@ private struct OriginalBatch: Identifiable {
                 try Task.checkCancellation()
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size > 0 else { throw MediaOperationError(message: "原件读取失败，请重新选择。") }
-                files.append(File(url: url, type: resource.uniformTypeIdentifier, isImage: asset.mediaType == .image))
+                if compatible {
+                    guard ordered.count == 1, asset.mediaType == .video else {
+                        throw MediaOperationError(message: "兼容分享仅支持单个视频。")
+                    }
+                    progress(0)
+                    let copy = folder.appendingPathComponent("DouCun-compatible.mp4")
+                    try await makeCompatibleMovie(from: url, to: copy)
+                    try Task.checkCancellation()
+                    try? FileManager.default.removeItem(at: url)
+                    files.append(File(url: copy, type: UTType.mpeg4Movie.identifier, isImage: false))
+                } else {
+                    files.append(File(url: url, type: resource.uniformTypeIdentifier, isImage: asset.mediaType == .image))
+                }
             }
             return OriginalBatch(id: folder, files: files, media: media)
         } catch {
@@ -595,7 +652,7 @@ private struct OriginalActivity: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller: UIActivityViewController
-        if !batch.media {
+        if !ShareSelection.useProviders(media: batch.media, images: batch.files.map(\.isImage)) {
             // Let UIKit vend a native file URL. Some extensions reject file-only custom providers.
             controller = UIActivityViewController(activityItems: batch.files.map(\.url), applicationActivities: nil)
         } else {
