@@ -67,3 +67,17 @@ struct RecentSaves: Codable {
         }
     }
 }
+
+/// Resolve the whole selection before handing anything to another app.
+enum ShareSelection {
+    static func assetIDs(_ selected: [String], in entries: [RecentSaves.Entry]) -> [String]? {
+        guard !selected.isEmpty else { return nil }
+        var lookup = [String: String]()
+        for entry in entries {
+            if let id = entry.assetID, !id.isEmpty { lookup[entry.id] = id }
+        }
+        let ids = selected.compactMap { lookup[$0] }
+        guard ids.count == selected.count, Set(ids).count == ids.count else { return nil }
+        return ids
+    }
+}

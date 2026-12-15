@@ -184,16 +184,7 @@ struct ContentView: View {
                     Text("关闭重复提醒后，已保存的项目将直接跳过。实况照片需要作品提供动态片段。")
                 }.disabled(store.busy)
                 Section("外观与反馈") {
-                    Picker("显示模式", selection: $appearance) {
-                        Text("跟随系统").tag(0)
-                        Text("浅色").tag(1)
-                        Text("深色").tag(2)
-                    }
-                    Picker("主题色", selection: $palette) {
-                        ForEach(Palette.allCases, id: \.self) { color in
-                            Label(color.rawValue, systemImage: "circle.fill").foregroundStyle(color.accent(scheme)).tag(color)
-                        }
-                    }
+                    AppearanceMenus(appearance: $appearance, palette: $palette)
                     Toggle("保存成功时轻触反馈", isOn: $haptics)
                 }
                 Section {
@@ -238,14 +229,14 @@ struct ContentView: View {
                     Button(action: openSharing) {
                         HStack(spacing: 3) {
                             Image(systemName: "square.and.arrow.up")
-                            Text("选择")
+                            Text("分享")
                         }
-                        .font(.subheadline.weight(.medium))
+                        .font(.body.weight(.medium))
                         .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(accent)
-                    .accessibilityLabel("选择")
+                    .accessibilityLabel("分享")
                     .accessibilityHint("展开全部已保存的图片和视频进行分享")
                 }
             }.frame(maxWidth: .infinity, alignment: .trailing)
@@ -410,7 +401,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.3.3 · Build 26").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.4.0 · Build 27").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

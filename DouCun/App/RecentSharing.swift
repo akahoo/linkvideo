@@ -67,6 +67,10 @@ struct RecentSharing: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
+    @State private var showWeChat = false
+    @State private var preparedAlbum: (ids: [String], name: String, identifier: String)?
+    @State private var notice: String?
+    @State private var activeFolder: URL?
     @State private var progress: String?
     @State private var failure: String?
     @State private var task: Task<Void, Never>?
@@ -92,7 +96,7 @@ struct RecentSharing: View {
                     }
                 }.padding(.horizontal, 8)
             }.disabled(task != nil)
-            .navigationTitle(selected.isEmpty ? "选择" : "已选 \(selected.count) 项")
+            .navigationTitle(selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -107,11 +111,26 @@ struct RecentSharing: View {
                     if let progress {
                         HStack { ProgressView(); Text(progress); Spacer(); Button("停止") { task?.cancel() } }
                     } else {
-                        Text("按勾选顺序分享相册原件，实况发送静态图。选微信后，如有「原图」请勾选。")
+                        Text(notice ?? "按勾选顺序分享原件，实况只导出静态图。微信多图原图发送可用右侧按钮。")
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        Button(action: prepare) {
-                            Label("分享原件", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, 6)
-                        }.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                        HStack(spacing: 10) {
+                            Button { prepare(.originals) } label: {
+                                Text("分享原件").frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                            Button { showWeChat = true } label: {
+                                Text("分享到微信").frame(maxWidth: .infinity, minHeight: 34)
+                            }
+                            .tint(Color(red: 0.02, green: 0.51, blue: 0.25))
+                            .confirmationDialog("分享到微信", isPresented: $showWeChat, titleVisibility: .visible) {
+                                Button("微信相册发原图") { prepare(.album) }
+                                Button("系统菜单选微信") { prepare(.media) }
+                                Button("取消", role: .cancel) {}
+                            } message: {
+                                Text("相册方式会新建一个 DouCun 相簿并打开微信，不复制照片。请在聊天中点＋ → 相册，选该相簿，勾选原图发送。相簿会保留，可自行移除。系统菜单方式不建相簿。")
+                            }
+                        }
+                        .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        .buttonStyle(.borderedProminent).disabled(selected.isEmpty)
                     }
                 }.padding().background(.regularMaterial)
             }
@@ -119,53 +138,139 @@ struct RecentSharing: View {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
             } message: { Text(failure ?? "") }
-            .sheet(item: $batch) { files in
-                OriginalActivity(batch: files).onDisappear { try? FileManager.default.removeItem(at: files.id) }
+            .onChange(of: selected) { _ in notice = nil }
+            .sheet(item: $batch, onDismiss: {
+                if let activeFolder { ShareStorage.retire(activeFolder) }
+                activeFolder = nil
+            }) { files in
+                OriginalActivity(batch: files) { error in
+                    if let error { notice = "分享未完成：" + error.localizedDescription }
+                    batch = nil
+                }
             }
         }.onDisappear { task?.cancel() }
     }
 
-    private func prepare() {
+    private enum Route { case originals, media, album }
+
+    private func prepare(_ route: Route) {
         guard task == nil, !selected.isEmpty else { return }
-        let ids = selected.compactMap { key in entries.first { $0.id == key }?.assetID }
-        guard ids.count == selected.count else { failure = "所选项目已变化，请重新选择。"; return }
+        guard let ids = ShareSelection.assetIDs(selected, in: entries) else {
+            failure = "部分项目已变化或缺少原件，请重新选择。"; return
+        }
         progress = "准备原件…"
+        notice = nil
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
             do {
-                batch = try await OriginalBatch.export(ids) { progress = "正在读取 \($0) / \(ids.count)" }
+                if route == .album {
+                    try await openWeChat(ids)
+                } else {
+                    let files = try await OriginalBatch.export(ids, media: route == .media) {
+                        progress = "正在读取 \($0) / \(ids.count)"
+                    }
+                    activeFolder = files.id
+                    batch = files
+                }
             } catch {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }
+        }
+    }
+
+    @MainActor private func openWeChat(_ ids: [String]) async throws {
+        guard let url = URL(string: "weixin://"), UIApplication.shared.canOpenURL(url) else {
+            throw MediaOperationError(message: "无法打开微信，请确认已安装，或选择系统菜单分享。")
+        }
+        let assets = try await OriginalBatch.assets(ids)
+        if let previous = preparedAlbum, previous.ids == ids,
+           let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [previous.identifier], options: nil).firstObject {
+            let contents = PHAsset.fetchAssets(in: album, options: nil)
+            if contents.count == ids.count && ids.indices.allSatisfy({ contents.object(at: $0).localIdentifier == ids[$0] }) {
+                notice = "微信中请选择相簿「\(previous.name)」，勾选原图。"
+                _ = await UIApplication.shared.open(url)
+                return
+            }
+        }
+        let name = "DouCun · " + String(UUID().uuidString.prefix(5))
+        progress = "正在创建相簿…"
+        try Task.checkCancellation()
+        var identifier: String?
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+            request.addAssets(assets as NSArray)
+            identifier = request.placeholderForCreatedAssetCollection.localIdentifier
+        }
+        if let identifier { preparedAlbum = (ids, name, identifier) }
+        try Task.checkCancellation()
+        notice = "已创建「\(name)」，共 \(ids.count) 项。请在微信聊天中选择这个相簿并勾选原图。"
+        if !(await UIApplication.shared.open(url)) {
+            notice = "已创建「\(name)」。请手动打开微信，从相册中选取。"
         }
     }
 }
 
 enum ShareStorage {
     static var root: URL { FileManager.default.temporaryDirectory.appendingPathComponent("DouCunShareOriginals", isDirectory: true) }
-    static func cleanAfterRelaunch() { try? FileManager.default.removeItem(at: root) }
+    // The receiving extension can still be reading after the share sheet closes.
+    static func retire(_ folder: URL) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 600) {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    static func cleanAfterRelaunch() {
+        let manager = FileManager.default
+        let folders = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for folder in folders {
+            if let date = try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               date.timeIntervalSinceNow < -600 { try? manager.removeItem(at: folder) }
+            else { retire(folder) }
+        }
+    }
 }
 
 private struct OriginalBatch: Identifiable {
     let id: URL
-    let files: [URL]
+    struct File {
+        let url: URL
+        let type: String
+        let isImage: Bool
+    }
+    let files: [File]
+    let media: Bool
 
-    @MainActor static func export(_ ids: [String], progress: (Int) -> Void) async throws -> OriginalBatch {
+    @MainActor static func assets(_ ids: [String]) async throws -> [PHAsset] {
         let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard access == .authorized || access == .limited else {
             throw MediaOperationError(message: "请允许 DouCun 读取要分享的照片或视频。仅添加权限仍可正常保存。")
         }
         try Task.checkCancellation()
+        let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        var byID: [String: PHAsset] = [:]
+        for i in 0..<result.count {
+            let asset = result.object(at: i)
+            byID[asset.localIdentifier] = asset
+        }
+        return try ids.enumerated().map { index, id in
+            guard let asset = byID[id] else {
+                throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
+            }
+            return asset
+        }
+    }
+
+    @MainActor static func export(_ ids: [String], media: Bool, progress: (Int) -> Void) async throws -> OriginalBatch {
+        let ordered = try await assets(ids)
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var files: [URL] = []
+        var files: [File] = []
         do {
-            for (index, id) in ids.enumerated() {
+            for (index, asset) in ordered.enumerated() {
                 try Task.checkCancellation()
                 progress(index + 1)
-                guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-                      let resource = PHAssetResource.assetResources(for: asset).first(where: {
+                guard let resource = PHAssetResource.assetResources(for: asset).first(where: {
                           $0.type == (asset.mediaType == .video ? .video : .photo)
                       }) else {
                     throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
@@ -178,9 +283,9 @@ private struct OriginalBatch: Identifiable {
                 try Task.checkCancellation()
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size > 0 else { throw MediaOperationError(message: "原件读取失败，请重新选择。") }
-                files.append(url)
+                files.append(File(url: url, type: resource.uniformTypeIdentifier, isImage: asset.mediaType == .image))
             }
-            return OriginalBatch(id: folder, files: files)
+            return OriginalBatch(id: folder, files: files, media: media)
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
@@ -191,13 +296,48 @@ private struct OriginalBatch: Identifiable {
 private struct OriginalActivity: UIViewControllerRepresentable {
     let batch: OriginalBatch
 
+    let finished: (Error?) -> Void
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: batch.files, applicationActivities: nil)
-        let folder = batch.id
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            try? FileManager.default.removeItem(at: folder)
+        let providers = Self.providers(for: batch)
+        let config = UIActivityItemsConfiguration(itemProviders: providers)
+        let controller = UIActivityViewController(activityItemsConfiguration: config)
+        controller.completionWithItemsHandler = { _, _, _, error in
+            DispatchQueue.main.async { finished(error) }
         }
         return controller
     }
+
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private extension OriginalActivity {
+    nonisolated static func providers(for batch: OriginalBatch) -> [NSItemProvider] {
+        let providers = batch.files.map { file in
+            let provider = NSItemProvider()
+            provider.suggestedName = file.url.lastPathComponent
+            if batch.media && file.isImage {
+                // Offer original image bytes, without decoding or re-encoding a batch of UIImages.
+                provider.registerDataRepresentation(forTypeIdentifier: file.type, visibility: .all) { callback in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let result = Result { try Data(contentsOf: file.url, options: .mappedIfSafe) }
+                        DispatchQueue.main.async {
+                            switch result {
+                            case .success(let data): callback(data, nil)
+                            case .failure(let error): callback(nil, error)
+                            }
+                        }
+                    }
+                    return nil
+                }
+            } else {
+                provider.registerFileRepresentation(forTypeIdentifier: file.type, fileOptions: [], visibility: .all) { callback in
+                    callback(file.url, false, nil)
+                    return nil
+                }
+            }
+            return provider
+        }
+        return providers
+    }
 }

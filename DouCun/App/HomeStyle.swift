@@ -19,6 +19,64 @@ enum Palette: String, CaseIterable {
     }
 }
 
+// Draw the current values ourselves. A Form menu picker can retain the tint
+// from the time its UIKit control was created, even after its text changes.
+struct AppearanceMenus: View {
+    @Binding var appearance: Int
+    @Binding var palette: Palette
+    @Environment(\.colorScheme) private var scheme
+
+    private let modes = ["跟随系统", "浅色", "深色"]
+    private var effectiveScheme: ColorScheme { appearance == 1 ? .light : appearance == 2 ? .dark : scheme }
+    private var currentColor: Color { palette.accent(effectiveScheme) }
+
+    var body: some View {
+        Group {
+            Menu {
+                Picker("显示模式", selection: $appearance) {
+                    ForEach(modes.indices, id: \.self) { index in
+                        Text(modes[index]).tag(index)
+                    }
+                }.pickerStyle(.inline)
+            } label: {
+                row("显示模式", value: modes.indices.contains(appearance) ? modes[appearance] : modes[0])
+            }
+            .id("mode-\(palette.rawValue)-\(appearance)-\(effectiveScheme == .dark)")
+
+            Menu {
+                Picker("主题色", selection: $palette) {
+                    ForEach(Palette.allCases, id: \.self) { color in
+                        Label(color.rawValue, systemImage: "circle.fill")
+                            .foregroundStyle(color.accent(effectiveScheme)).tag(color)
+                    }
+                }.pickerStyle(.inline)
+            } label: {
+                row("主题色", value: palette.rawValue, swatch: true)
+            }
+            .id("palette-\(palette.rawValue)-\(appearance)-\(effectiveScheme == .dark)")
+        }
+        .tint(currentColor)
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ title: String, value: String, swatch: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(Color.primary)
+            Spacer(minLength: 4)
+            HStack(spacing: 5) {
+                if swatch { Circle().fill(currentColor).frame(width: 18, height: 18) }
+                Text(value)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+            }.foregroundStyle(currentColor)
+        }
+        .frame(maxWidth: .infinity, minHeight: 32)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+    }
+}
+
 struct DownloadAction: View {
     @ObservedObject var downloader: DownloadManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -76,3 +76,26 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 }
+
+extension RecentSavesTests {
+    func testShareAllSelectedAssetsInTapOrder() {
+        var index = RecentSaves()
+        for i in 1...50 {
+            index.add(work: "album", key: String(i), cover: nil, video: i == 5, duration: nil,
+                      live: i == 6, assetID: "photo-\(i)", position: i)
+        }
+        let reverse = index.entries.reversed().map(\.id)
+        XCTAssertEqual(ShareSelection.assetIDs(reverse, in: index.entries), (1...50).reversed().map { "photo-\($0)" })
+        XCTAssertEqual(ShareSelection.assetIDs(Array(reverse.prefix(3)), in: index.entries), ["photo-50","photo-49","photo-48"])
+    }
+
+    func testShareCannotSilentlyDropAnUnavailablePhoto() {
+        var index = RecentSaves()
+        index.add(work: "w", key: "1", cover: nil, video: false, duration: nil, live: false, assetID: "asset")
+        index.add(work: "w", key: "2", cover: nil, video: false, duration: nil, live: false)
+        for keys in [[], ["w|1","missing"], ["w|1","w|2"], ["w|1","w|1"]] {
+            XCTAssertNil(ShareSelection.assetIDs(keys, in: index.entries))
+        }
+        XCTAssertEqual(ShareSelection.assetIDs(["w|1"], in: index.entries), ["asset"])
+    }
+}
