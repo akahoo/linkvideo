@@ -13,7 +13,8 @@ import java.util.*;
 import org.json.*;
 
 public class Transfer extends Service {
-    static volatile boolean busy,stop,discard;
+    static volatile boolean busy,stop,discard,refreshVideo;
+    boolean redirectIssue;
     static volatile HttpURLConnection active;
     static JSONArray all;
     File cached;
@@ -43,7 +44,7 @@ public class Transfer extends Service {
         if(busy||plan.length()==0)return;
         all=plan;plan=Tasks.select(all,only);
         if(plan.length()==0)return;
-        discard=false;
+        discard=false;refreshVideo=false;
         busy=true;stop=false;pending=plan;work=key;agent=ua;referer=page;status="正在准备下载";
         new Store(a).checkpoint(all,key,page,"running");
         Intent i=new Intent(a,Transfer.class);
@@ -84,6 +85,7 @@ public class Transfer extends Service {
                 JSONObject task=pending.optJSONObject(number-1);
                 try{
                     status="正在保存 "+number+"/"+total;refresh();
+                    redirectIssue=false;
                     save(task);
                     done.add(task.getString("id"));
                     db.checkpoint(Tasks.remaining(all,done),work,referer,"running");
@@ -91,6 +93,8 @@ public class Transfer extends Service {
                 }catch(Exception e){
                     if(stop)break;
                     bad++;
+                    refreshVideo=redirectIssue&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
+                        &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     db.fail(Tasks.label(task.optString("id"))+" · "+error);
                 }
@@ -223,7 +227,8 @@ public class Transfer extends Service {
         }catch(Exception e){cr.delete(uri,null,null);throw e;}
     }
     void download(String raw,File file,boolean video)throws IOException{
-        for(int hop=0;hop<7;hop++){
+        boolean upgraded=false;
+        for(int hop=0;hop<=8;hop++){
             if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
             if(video && Parser.watermarked(java.net.URI.create(raw)))
                 throw new Problem("跳转到了带水印的视频地址，请刷新作品重试");
@@ -235,7 +240,18 @@ public class Transfer extends Service {
             h.setRequestProperty("Accept-Encoding","identity");
             try{
                 int code=h.getResponseCode();
-                if(code>=300&&code<400){raw=new URL(url,h.getHeaderField("Location")).toString();continue;}
+                if(code>=300&&code<400){
+                    String location=h.getHeaderField("Location");
+                    String next=Parser.redirect(raw,location,video,upgraded);
+                    if(next==null){
+                        redirectIssue=video;
+                        throw new Problem("下载跳转未通过安全检查，请刷新作品地址");
+                    }
+                    if(location.trim().regionMatches(true,0,"http:",0,5)){
+                        upgraded=true;redirectIssue=true;
+                    }
+                    raw=next;continue;
+                }
                 if(code==429||code>=500)throw new IOException("服务暂不可用");
                 if(code!=200)throw new Problem("HTTP "+code);
                 long count=0,len=h.getContentLengthLong();

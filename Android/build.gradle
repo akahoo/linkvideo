@@ -7,8 +7,8 @@ android {
         applicationId 'cn.lokmir.doucun'
         minSdk 29
         targetSdk 35
-        versionCode 3
-        versionName "1.1.1"
+        versionCode 4
+        versionName "1.2.0"
     }
     buildTypes.release {
         minifyEnabled true
@@ -28,6 +28,8 @@ tasks.register("copyProbe", Copy) {
 }
 preBuild.dependsOn copyProbe
 dependencies {
+    implementation 'androidx.media3:media3-transformer:1.5.1'
+    implementation 'androidx.media3:media3-effect:1.5.1' 
     testImplementation "org.robolectric:robolectric:4.14.1"
     implementation "androidx.core:core:1.15.0"
     implementation 'androidx.webkit:webkit:1.12.1'

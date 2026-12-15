@@ -25,6 +25,34 @@ final class Parser {
         } catch(Exception ignored){}
         return false;
     }
+    // Resolve a Location without ever sending a cleartext request.
+    static String redirect(String source,String location,boolean video,boolean upgraded){
+        if(!allowed(source,true)||location==null||location.trim().isEmpty())return null;
+        try{
+            String next=new java.net.URL(new java.net.URL(source),location).toString();
+            URI target=new URI(next);
+            if("http".equalsIgnoreCase(target.getScheme())){
+                if(!video||upgraded||target.getRawUserInfo()!=null||target.getHost()==null||
+                   (target.getPort()!=-1&&target.getPort()!=80))return null;
+                next="https://"+target.getHost()+target.getRawPath()+
+                    (target.getRawQuery()==null?"":"?"+target.getRawQuery());
+            }
+            if(!allowed(next,true)||next.equals(source)||video&&watermarked(target))return null;
+            return next;
+        }catch(Exception bad){return null;}
+    }
+    static JSONArray renewedVideo(String work,String page,JSONArray old,JSONArray fresh)throws JSONException{
+        JSONArray result=new JSONArray();
+        if(work.isEmpty()||!allowed(page,false)||!work.equals(work(page))||old.length()!=1||fresh.length()!=1)return result;
+        JSONObject before=old.getJSONObject(0),next=fresh.getJSONObject(0);
+        if(!before.optBoolean("standalone")||before.optBoolean("renewed")||!next.optBoolean("standalone"))return result;
+        Set<String> seen=new HashSet<>();
+        JSONArray tried=before.getJSONArray("urls"),urls=videoURLs(next.getJSONArray("urls")),unused=new JSONArray();
+        for(int i=0;i<tried.length();i++)seen.add(tried.getString(i));
+        for(int i=0;i<urls.length();i++)if(seen.add(urls.getString(i)))unused.put(urls.getString(i));
+        if(unused.length()>0)result.put(item("1v",true,unused).put("standalone",true).put("renewed",true));
+        return result;
+    }
     static String link(String text){
         if(text==null || text.length()>65536)return null;
         Matcher m=URL.matcher(text);
@@ -109,7 +137,7 @@ final class Parser {
             append(clips,c.optJSONArray("pairedVideoURLs"));
             if(!video && motion && clips.length()>0)tasks.put(item(slot+"m",true,clips));
         }
-        if(!album && single.length()>0)tasks.put(item("1v",true,single));
+        if(!album && single.length()>0)tasks.put(item("1v",true,single).put("standalone",true));
         return tasks;
     }
 }

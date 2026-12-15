@@ -43,4 +43,34 @@ public class ParserTest {
         String input=WM.substring(0,WM.length()-1)+QUERY;
         assertEquals(input.replace("playwm","play"),Parser.videoURLs(new JSONArray().put(input)).getString(0));
     }
+    @Test public void secureRedirect(){
+        String start="https://v1.douyinvod.com/video/a";
+        String target="http://v2.douyinvod.com:80/movie?sig=x%2Fy+z&ratio=1";
+        assertEquals("https://v2.douyinvod.com/movie?sig=x%2Fy+z&ratio=1",Parser.redirect(start,target,true,false));
+        assertNull(Parser.redirect(start,target,true,true));
+        assertNull(Parser.redirect(start,target,false,false));
+        for(String bad:new String[]{WM+QUERY,"http://127.0.0.1/a","http://user@v2.douyinvod.com/a",
+                "http://v2.douyinvod.com:8080/a","https://invalid.example/a",null,start})
+            assertNull(Parser.redirect(start,bad,true,false));
+        assertEquals("https://v1.douyinvod.com/b",Parser.redirect(start,"/b",true,false));
+    }
+    @Test public void refreshOnceAndOnlySameWork()throws Exception{
+        String id="12345678901",page="https://www.douyin.com/video/"+id;
+        String v="https://v1.douyinvod.com/";
+        JSONArray old=Parser.plan(new JSONObject("{candidates:[{kind:'video',url:'"+v+"a'}]}"),true);
+        JSONArray fresh=Parser.plan(new JSONObject("{candidates:[{kind:'video',url:'"+v+"a',alternativeURLs:['"+v+"b']}]}"),true);
+        JSONArray result=Parser.renewedVideo(id,page,old,fresh);
+        assertEquals(v+"b",result.getJSONObject(0).getJSONArray("urls").getString(0));
+        assertEquals(0,Parser.renewedVideo(id,page,result,fresh).length());
+        assertEquals(0,Parser.renewedVideo(id,page+"2",old,fresh).length());
+        assertEquals(0,Parser.renewedVideo(id,page,old,old).length());
+        fresh.getJSONObject(0).remove("standalone");
+        assertEquals(0,Parser.renewedVideo(id,page,old,fresh).length());
+    }
+    @Test public void movieDimensions(){
+        assertEquals(720,MovieShare.height(1920,1080));
+        assertEquals(1280,MovieShare.height(1080,1920));
+        assertEquals(480,MovieShare.height(640,480));
+        assertEquals(720,MovieShare.height(1080,1080));
+    }
 }

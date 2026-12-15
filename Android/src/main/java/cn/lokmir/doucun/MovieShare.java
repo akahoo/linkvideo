@@ -1,0 +1,118 @@
+package cn.lokmir.doucun;
+
+import android.app.AlertDialog;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.net.Uri;
+import androidx.core.content.FileProvider;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.effect.Presentation;
+import androidx.media3.transformer.*;
+import java.io.*;
+import java.util.*;
+
+// One export at a time. Only share the complete selection, in the user's order.
+final class MovieShare {
+    final Main owner;
+    final ArrayList<Uri> items;
+    final File directory;
+    final ArrayList<File> temporary=new ArrayList<>();
+    AlertDialog dialog;
+    Transformer transformer;
+    int index;
+    boolean closed;
+    MovieShare(Main a,ArrayList<Uri> input){
+        owner=a;items=new ArrayList<>(input);
+        directory=new File(a.getCacheDir(),"wechat-movies");
+    }
+    void start(){
+        dialog=owner.dialog("准备微信分享").setMessage("正在读取视频…")
+            .setNegativeButton("取消",(d,i)->cancel()).setOnCancelListener(d->cancel()).show();
+        File[] previous=directory.listFiles();
+        if(previous!=null)for(File f:previous)
+            if(f.lastModified()<System.currentTimeMillis()-86400000L)f.delete();
+        next();
+    }
+    void next(){
+        if(closed)return;
+        try{
+            while(index<items.size() && !owner.selected.get(items.get(index)).optBoolean("video"))index++;
+            if(index==items.size()){
+                if(!owner.resumed||owner.isFinishing()){cancel();return;}
+                closed=true;owner.movieShare=null;dialog.dismiss();
+                owner.launchShare(items,true);return;
+            }
+            dialog.setMessage("正在生成兼容视频 · 第 "+(index+1)+" / "+items.size()+" 项");
+            if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
+            File output=new File(directory,UUID.randomUUID()+".mp4");
+            temporary.add(output);
+            transformer=new Transformer.Builder(owner)
+                .setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(new Transformer.Listener(){
+                    @Override public void onError(Composition c,ExportResult r,ExportException e){fail();}
+                    @Override public void onCompleted(Composition c,ExportResult r){
+                        if(closed)return;
+                        transformer=null;
+                        try{
+                            validate(output);
+                            items.set(index++,FileProvider.getUriForFile(owner,owner.getPackageName()+".movies",output));
+                            next();
+                        }catch(Exception e){fail();}
+                    }
+                }).build();
+            Uri uri=items.get(index);
+            EditedMediaItem.Builder item=new EditedMediaItem.Builder(MediaItem.fromUri(uri));
+            MediaExtractor source=new MediaExtractor();
+            try{
+                source.setDataSource(owner,uri,null);
+                for(int i=0;i<source.getTrackCount();i++){
+                    MediaFormat f=source.getTrackFormat(i);
+                    if(!f.getString(MediaFormat.KEY_MIME).startsWith("video/"))continue;
+                    int w=f.getInteger(MediaFormat.KEY_WIDTH),h=f.getInteger(MediaFormat.KEY_HEIGHT);
+                    if(f.getInteger(MediaFormat.KEY_ROTATION,0)%180!=0){int t=w;w=h;h=t;}
+                    int target=height(w,h);
+                    if(target<h)item.setEffects(new Effects(Collections.emptyList(),
+                        Collections.singletonList(Presentation.createForHeight(target))));
+                    break;
+                }
+            }finally{source.release();}
+            transformer.start(item.build(),output.getAbsolutePath());
+        }catch(Exception e){fail();}
+    }
+    static int height(int w,int h){
+        double scale=Math.min(1d,Math.min(1280d/Math.max(w,h),720d/Math.min(w,h)));
+        return Math.max(2,2*(int)(h*scale/2));
+    }
+    static void validate(File file)throws IOException{
+        MediaExtractor check=new MediaExtractor();
+        try{
+            check.setDataSource(file.getAbsolutePath());
+            boolean movie=false;
+            for(int i=0;i<check.getTrackCount();i++){
+                MediaFormat f=check.getTrackFormat(i);
+                String mime=f.getString(MediaFormat.KEY_MIME);
+                if(MimeTypes.VIDEO_H264.equals(mime)){
+                    check.selectTrack(i);
+                    movie=check.getSampleSize()>0;
+                }
+                if(mime.startsWith("audio/")&&!MimeTypes.AUDIO_AAC.equals(mime))throw new IOException();
+            }
+            if(!movie)throw new IOException();
+        }finally{check.release();}
+    }
+    void fail(){
+        if(closed)return;
+        cancel();
+        if(!owner.isFinishing()&&!owner.isDestroyed())
+            owner.dialog("视频转换失败").setMessage("未发送任何项目，原件已保留。可改用「分享原文件」。")
+                .setPositiveButton("知道了",null).show();
+    }
+    void cancel(){
+        if(closed)return;
+        closed=true;owner.awaiting=false;owner.movieShare=null;
+        if(transformer!=null)transformer.cancel();
+        if(dialog!=null)dialog.dismiss();
+        for(File f:temporary)f.delete();
+    }
+}
