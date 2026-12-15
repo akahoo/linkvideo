@@ -1,4 +1,4 @@
-# 构建和验证 DouCun 2.3.0
+# 构建和验证 DouCun 2.3.1
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加及分享读取权限说明、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v23-unsigned.ipa`
-- `DouCun-iOS-source-v23.zip`
+- `DouCun-v24-unsigned.ipa`
+- `DouCun-iOS-source-v24.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -74,7 +74,7 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 23` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式版保存仅请求添加权限，分享原件时才请求读写权限。
+脚本只使用名为 `DouCun QA build 24` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式版保存仅请求添加权限，分享原件时才请求读写权限。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
@@ -107,7 +107,7 @@ MediaRedirectPolicy 仅在已验证媒体响应的跳转中接受观察到的 ve
 ## 构建服务不可用时的后备方式
 
 ```sh
-python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v2.3.0-build23
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v2.3.1-build24
 ```
 
 直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 20 个 Swift 源文件，并以 -application-extension 编译分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。

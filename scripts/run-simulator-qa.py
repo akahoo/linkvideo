@@ -17,7 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / '.validation'
 BUNDLE = 'com.personal.LinkVideo'
-QA_NAME = 'DouCun QA build 23'
+QA_NAME = 'DouCun QA build 24'
 
 
 def sim(*arguments):
@@ -47,7 +47,7 @@ def build():
     app = derived / 'Build/Products/Debug-iphonesimulator/DouCun.app'
     actual = plistlib.loads((app / 'Info.plist').read_bytes())
     assert actual.get('NSPhotoLibraryUsageDescription')
-    assert actual['CFBundleVersion'] == '23'
+    assert actual['CFBundleVersion'] == '24'
     return app
 
 

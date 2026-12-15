@@ -235,7 +235,10 @@ struct ContentView: View {
                 ForEach(Array(stride(from: 0, to: store.recent.entries.count, by: 3)), id: \.self) { offset in
                     RecentRow(entries: Array(store.recent.entries.dropFirst(offset).prefix(3)), selected: nil) { item in
                         openSharing(item.assetID == nil ? nil : item.id)
-                    }.padding(.vertical, 4).listRowSeparator(.hidden)
+                    }
+                    .listRowInsets(EdgeInsets(top: offset == 0 ? 8 : 2.5, leading: 8,
+                                              bottom: offset + 3 >= store.recent.entries.count ? 8 : 2.5, trailing: 8))
+                    .listRowSeparator(.hidden)
                 }
             }
         } header: {
@@ -407,7 +410,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.3.0 · Build 23").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.3.1 · Build 24").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

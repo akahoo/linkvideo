@@ -8,11 +8,11 @@ struct RecentRow: View {
     let tap: (RecentSaves.Entry) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
             ForEach(entries) { entry in
                 let number = selected?.firstIndex(of: entry.id).map { $0 + 1 }
                 Button { tap(entry) } label: {
-                    RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.1)).aspectRatio(1, contentMode: .fit)
+                    RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
                         .overlay {
                             if let data = entry.cover, let image = UIImage(data: data) {
                                 Image(uiImage: image).resizable().scaledToFill()
@@ -72,7 +72,7 @@ struct RecentSharing: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 5) {
                     if entries.contains(where: { $0.assetID == nil }) {
                         Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
                             .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
@@ -83,7 +83,7 @@ struct RecentSharing: View {
                             else { selected.append(item.id) }
                         }
                     }
-                }.padding(.horizontal, 14)
+                }.padding(.horizontal, 8)
             }.disabled(task != nil)
             .navigationTitle(selected.isEmpty ? "选择分享" : "已选 \(selected.count) 项")
             .navigationBarTitleDisplayMode(.inline)

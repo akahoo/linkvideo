@@ -693,7 +693,7 @@ final class VideoStore: ObservableObject {
         let file = try await downloadValidated(candidate)
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
-            let thumbnail = await Task.detached(priority: .utility) { ImageSupport.thumbnail(file.url) }.value
+            let thumbnail = await Task.detached(priority: .utility) { ImageSupport.thumbnail(file.url, maximumPixels: 360) }.value
             if let thumbnail { thumbnails[key] = UIImage(cgImage: thumbnail) }
         }
         videoSeconds = nil
@@ -704,7 +704,7 @@ final class VideoStore: ObservableObject {
                 let seconds = try? await asset.load(.duration).seconds
                 let generator = AVAssetImageGenerator(asset: asset)
                 generator.appliesPreferredTrackTransform = true
-                generator.maximumSize = CGSize(width: 288, height: 288)
+                generator.maximumSize = CGSize(width: 360, height: 360)
                 let frame = try? await generator.image(at: .zero).image
                 return (frame, seconds.flatMap { $0.isFinite && $0 >= 0 && $0 < 1e8 ? Int($0.rounded()) : nil })
             }.value

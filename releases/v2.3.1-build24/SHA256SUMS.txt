@@ -1,0 +1,2 @@
+25500cbf4f4082d0a2f5a94f6e415220e8b058815e4b0aeda873e0fff0df07a7  DouCun-v24-unsigned.ipa
+166b8f156d66f04f64f3e4fd8e1e6a7b5e78b8467761c8d050e4c08703d2ae58  DouCun-iOS-source-v24.zip

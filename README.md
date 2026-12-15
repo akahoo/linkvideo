@@ -2,6 +2,10 @@
 
 一款适用于 iPhone / iPad 的抖音媒体保存工具。复制分享链接，回到 DouCun，即可尝试将作品保存到系统相册。
 
+## 预览
+
+最近保存和选择分享均为三列布局。预览框采用 5∶6 比例，图片和视频封面等比填充，边缘可能裁切。预览布局不改变相册或分享文件。
+
 ## 分享原件
 
 新版保存的图集在“最近保存”中逐张显示。点击缩略图或“选择分享”，按顺序勾选图片和视频，点“分享原件”后在系统菜单中选择微信。首次分享请允许访问对应的相册项目。实况照片只分享静态图。
@@ -38,11 +42,11 @@ DouCun 从相册导出原件，不用预览图代替。微信可能压缩媒体�
 
 ## 下载与安装
 
-当前版本：**2.3.0（build 23）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**2.3.1（build 24）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v2.3.0-build23/DouCun-v23-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v2.3.0-build23/DouCun-iOS-source-v23.zip?raw=true)
+[下载 IPA 安装包](releases/v2.3.1-build24/DouCun-v24-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v2.3.1-build24/DouCun-iOS-source-v24.zip?raw=true)
 
-安装包、源码及校验值位于 [releases/v2.3.0-build23](releases/v2.3.0-build23)。
+安装包、源码及校验值位于 [releases/v2.3.1-build24](releases/v2.3.1-build24)。
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 
