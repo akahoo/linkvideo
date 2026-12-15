@@ -2,13 +2,13 @@ import XCTest
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
-    func testSingleMovieUsesNativeURLWithoutChangingOtherShareRoutes() {
-        XCTAssertFalse(ShareSelection.useProviders(media: true, images: [false]))
-        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true]))
-        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true, true]))
-        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [true, false]))
-        XCTAssertTrue(ShareSelection.useProviders(media: true, images: [false, false]))
-        XCTAssertFalse(ShareSelection.useProviders(media: false, images: [true, false]))
+    func testWeChatConvertsOnlyMoviesAndPreservesSelectionOrder() {
+        XCTAssertEqual(ShareSelection.representation(media: true, video: true), .compatibleMovie)
+        let selection = [true, false, true]
+        XCTAssertEqual(selection.map { ShareSelection.representation(media: true, video: $0) },
+                       [.compatibleMovie, .image, .compatibleMovie])
+        XCTAssertEqual(selection.map { ShareSelection.representation(media: false, video: $0) },
+                       [.original, .original, .original])
     }
 
     func testHomeSummarizesSixWorksWithoutChangingSelectionItems() {

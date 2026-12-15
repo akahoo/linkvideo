@@ -219,7 +219,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.2.2 · Build 39")
+                            Text("DouCun 3.2.3 · Build 40")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }

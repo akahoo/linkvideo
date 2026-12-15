@@ -102,9 +102,13 @@ struct RecentSaves: Codable {
 
 /// Resolve the whole selection before handing anything to another app.
 enum ShareSelection {
-    // UIKit can infer a movie's native file representation from its local URL.
-    static func useProviders(media: Bool, images: [Bool]) -> Bool {
-        media && images != [false]
+    enum Representation {
+        case original, image, compatibleMovie
+    }
+
+    static func representation(media: Bool, video: Bool) -> Representation {
+        guard media else { return .original }
+        return video ? .compatibleMovie : .image
     }
 
     static func toggle(_ entry: RecentSaves.Entry, in selection: inout [String]) {
