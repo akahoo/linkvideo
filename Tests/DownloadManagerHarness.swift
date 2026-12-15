@@ -115,6 +115,7 @@ private struct DownloadManagerHarness {
                     TransferFiles.remove(unexpected)
                     throw HarnessFailure(message: "Expected rejection: \(reason)")
                 } catch {
+                    try require((error as? MediaRedirectError)?.reason.rawValue == reason, "Missing structured redirect reason")
                     let message = error.localizedDescription
                     try require(message.contains(reason) && message.contains(host) && !message.contains("private-value"), "Missing or unsafe rejection diagnostic: \(message)")
                 }

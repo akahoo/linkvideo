@@ -42,7 +42,8 @@ struct RecentRow: View {
                 if let tap {
                     Button { tap(entry) } label: { tile }
                         .buttonStyle(.plain)
-                        .disabled(entry.assetID == nil)
+                        .disabled(selected != nil && entry.assetID == nil)
+                        .accessibilityHint(selected == nil ? "进入分享并选中这个作品" : "切换选择")
                         .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
                         .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
                 } else {
@@ -67,34 +68,46 @@ struct RecentSharing: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
-    @State private var showWeChat = false
+    @State private var chooseFileMode = false
+    @State private var fileIndex: Int?
+    @State private var showShareOptions = false
     @State private var notice: String?
     @State private var activeFolder: URL?
     @State private var progress: String?
     @State private var failure: String?
     @State private var task: Task<Void, Never>?
 
-    init(entries: [RecentSaves.Entry], initialID: String?) {
-        self.entries = entries
-        _selected = State(initialValue: initialID.map { [$0] } ?? [])
+    private let focusIndex: Int?
+
+    init(session: RecentSaves.SharingSession) {
+        entries = session.entries
+        focusIndex = session.focusIndex
+        _selected = State(initialValue: session.selection)
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 5) {
-                    if entries.contains(where: { $0.assetID == nil }) {
-                        Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
-                            .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
-                    }
-                    ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected) { item in
-                            if let index = selected.firstIndex(of: item.id) { selected.remove(at: index) }
-                            else { selected.append(item.id) }
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        if entries.contains(where: { $0.assetID == nil }) {
+                            Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                         }
+                        ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
+                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected) { item in
+                                if let index = selected.firstIndex(of: item.id) { selected.remove(at: index) }
+                                else { selected.append(item.id) }
+                            }.id(offset)
+                        }
+                    }.padding(.horizontal, 8)
+                }.disabled(task != nil)
+                .onAppear {
+                    if let focusIndex, focusIndex >= 3 {
+                        reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
                     }
-                }.padding(.horizontal, 8)
-            }.disabled(task != nil)
+                }
+            }
             .navigationTitle(selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -109,25 +122,41 @@ struct RecentSharing: View {
                 VStack(spacing: 10) {
                     if let progress {
                         HStack { ProgressView(); Text(progress); Spacer(); Button("停止") { task?.cancel() } }
+                    } else if let index = fileIndex, selected.indices.contains(index) {
+                        Text(notice ?? "原文件逐个分享 · 第 \(index + 1) / \(selected.count) 项")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        HStack {
+                            Button("结束") { fileIndex = nil; notice = nil }
+                            Spacer()
+                            Button("重试本项") { prepare(.singleFile, index: index) }
+                            if index + 1 < selected.count {
+                                Button("分享下一项") { prepare(.singleFile, index: index + 1) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                        }
                     } else {
                         Text(notice ?? "按勾选顺序分享，实况仅发送静态图。")
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        HStack(spacing: 10) {
-                            Button { prepare(.originals) } label: {
-                                Text("分享原件").frame(maxWidth: .infinity, minHeight: 34)
-                            }
-                            Button { showWeChat = true } label: {
-                                Text("分享到微信").frame(maxWidth: .infinity, minHeight: 34)
-                            }
-                            .tint(Color(red: 0.02, green: 0.51, blue: 0.25))
-                            .confirmationDialog("", isPresented: $showWeChat, titleVisibility: .hidden) {
-                                Button("分享原文件到微信") { prepare(.originals) }
-                                Button("分享到微信") { prepare(.media) }
-                                Button("取消", role: .cancel) {}
-                            }
+                        Button { showShareOptions = true } label: {
+                            Text("分享").font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 34)
                         }
-                        .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                         .buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                        .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
+                            Button("分享原文件") {
+                                if selected.count > 1 { chooseFileMode = true }
+                                else { prepare(.files) }
+                            }
+                            Button("分享到微信") { prepare(.media) }
+                            Button("取消", role: .cancel) {}
+                        }
+                        .alert("分享原文件", isPresented: $chooseFileMode) {
+                            Button("逐个分享（微信兼容）") { prepare(.singleFile) }
+                            Button("一次分享全部") { prepare(.files) }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("部分应用一次只接收一个文件。逐个分享可按顺序确认每一项。")
+                        }
                     }
                 }.padding().background(.regularMaterial)
             }
@@ -135,7 +164,7 @@ struct RecentSharing: View {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
             } message: { Text(failure ?? "") }
-            .onChange(of: selected) { _ in notice = nil }
+            .onChange(of: selected) { _ in fileIndex = nil; notice = nil }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil
@@ -148,21 +177,24 @@ struct RecentSharing: View {
         }.onDisappear { task?.cancel() }
     }
 
-    private enum Route { case originals, media }
+    private enum Route { case files, media, singleFile }
 
-    private func prepare(_ route: Route) {
+    private func prepare(_ route: Route, index: Int = 0) {
         guard task == nil, !selected.isEmpty else { return }
         guard let ids = ShareSelection.assetIDs(selected, in: entries) else {
             failure = "部分项目已变化或缺少原件，请重新选择。"; return
         }
+        guard ids.indices.contains(index) else { return }
+        let items = route == .singleFile ? [ids[index]] : ids
         progress = "准备原件…"
         notice = nil
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
             do {
-                let files = try await OriginalBatch.export(ids, media: route == .media) {
-                    progress = "正在读取 \($0) / \(ids.count)"
+                let files = try await OriginalBatch.export(items, media: route == .media, offset: index) {
+                    progress = "正在读取 \($0 + index) / \(ids.count)"
                 }
+                if route == .singleFile && ids.count > 1 { fileIndex = index }
                 activeFolder = files.id
                 batch = files
             } catch {
@@ -222,7 +254,7 @@ private struct OriginalBatch: Identifiable {
         }
     }
 
-    @MainActor static func export(_ ids: [String], media: Bool, progress: (Int) -> Void) async throws -> OriginalBatch {
+    @MainActor static func export(_ ids: [String], media: Bool, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
         let ordered = try await assets(ids)
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -238,7 +270,7 @@ private struct OriginalBatch: Identifiable {
                     throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
                 }
                 let suffix = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? "dat"
-                let url = folder.appendingPathComponent(String(format: "DouCun-%03d", index + 1)).appendingPathExtension(suffix)
+                let url = folder.appendingPathComponent(String(format: "DouCun-%03d", offset + index + 1)).appendingPathExtension(suffix)
                 let options = PHAssetResourceRequestOptions()
                 options.isNetworkAccessAllowed = true
                 try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
@@ -261,9 +293,14 @@ private struct OriginalActivity: UIViewControllerRepresentable {
     let finished: (Error?) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let providers = Self.providers(for: batch)
-        let config = UIActivityItemsConfiguration(itemProviders: providers)
-        let controller = UIActivityViewController(activityItemsConfiguration: config)
+        let controller: UIActivityViewController
+        if !batch.media {
+            // Let UIKit vend a native file URL. Some extensions reject file-only custom providers.
+            controller = UIActivityViewController(activityItems: batch.files.map(\.url), applicationActivities: nil)
+        } else {
+            let config = UIActivityItemsConfiguration(itemProviders: Self.providers(for: batch))
+            controller = UIActivityViewController(activityItemsConfiguration: config)
+        }
         controller.completionWithItemsHandler = { _, _, _, error in
             DispatchQueue.main.async { finished(error) }
         }
@@ -278,7 +315,7 @@ private extension OriginalActivity {
         let providers = batch.files.map { file in
             let provider = NSItemProvider()
             provider.suggestedName = file.url.lastPathComponent
-            if batch.media && file.isImage {
+            if file.isImage {
                 // Offer original image bytes, without decoding or re-encoding a batch of UIImages.
                 provider.registerDataRepresentation(forTypeIdentifier: file.type, visibility: .all) { callback in
                     DispatchQueue.global(qos: .userInitiated).async {

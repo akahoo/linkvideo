@@ -27,11 +27,29 @@ struct RecentSaves: Codable {
                 let keys = covers[index].keys.union(entry.keys)
                 if covers[index].cover == nil && entry.cover != nil { covers[index] = entry }
                 covers[index].keys = keys
-            } else if covers.count < 3 {
+            } else if covers.count < 6 {
                 covers.append(entry)
             }
         }
         return covers
+    }
+
+    /// A snapshot keeps preselection and the grid in sync while a save finishes.
+    struct SharingSession: Identifiable {
+        let id = UUID()
+        let entries: [Entry]
+        let selection: [String]
+        let focusIndex: Int?
+    }
+
+    func sharingSession(for cover: Entry? = nil) -> SharingSession {
+        let group = cover.map { $0.workID ?? $0.id }
+        let indices = entries.indices.filter { (entries[$0].workID ?? entries[$0].id) == group }
+        let selection = indices.compactMap { index -> String? in
+            guard let asset = entries[index].assetID, !asset.isEmpty else { return nil }
+            return entries[index].id
+        }
+        return SharingSession(entries: entries, selection: selection, focusIndex: indices.first)
     }
 
     mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool,

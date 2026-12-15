@@ -789,11 +789,17 @@ final class VideoStore: ObservableObject {
         guard !urls.isEmpty else {
             throw MediaOperationError(message: "目前只取得带水印的视频接口，暂未取得可用的普通播放版本。请打开作品页后重新检测。")
         }
-        for url in urls.prefix(8) {
+        var pending = Array(urls.prefix(8))
+        var blocked: MediaRedirectError?
+        var refreshed = false
+        var referer = pageURL
+        var transferCookies = cookies
+        while !pending.isEmpty {
+            let url = pending.removeFirst()
             try Task.checkCancellation()
             var temporary: URL?
             do {
-                let file = try await downloader.download(url, kind: candidate.kind, referer: pageURL, cookies: cookies)
+                let file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
                 temporary = file
                 if candidate.kind == .image {
                     try await Task.detached(priority: .utility) { try ImageSupport.validate(file) }.value
@@ -810,8 +816,36 @@ final class VideoStore: ObservableObject {
                 if let temporary { TransferFiles.remove(temporary) }
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
+                if let refusal = error as? MediaRedirectError, refusal.reason == .untrustedDestination {
+                    blocked = refusal
+                }
             }
+            guard pending.isEmpty, let rejection = blocked, !refreshed,
+                  candidate.kind == .video, candidate.albumIndex == nil,
+                  albumCandidates.count == 1, albumCandidates.first?.id == candidate.id,
+                  let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
+                  applicationIsActive, !scheduledBackgroundWork, let browser = recoveryBrowser else { continue }
+            refreshed = true
+            usedAutomaticWeb = true
+            diagnostics.append(rejection.detail)
+            batchProgress = "下载跳转被拒绝，正在重新获取视频地址…"
+            try Task.checkCancellation()
+            do {
+                let snapshot = try await browser.resolveAutomatically(Self.canonicalWorkURL(from: page) ?? page, revision: cookieRevision)
+                try Task.checkCancellation()
+                pending = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
+                    candidates: snapshot.candidates, attempted: Array(urls.prefix(8)))
+                if !pending.isEmpty {
+                    referer = snapshot.page
+                    transferCookies = snapshot.cookies
+                    batchProgress = "正在尝试同一作品的备用地址…"
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+            catch { diagnostics.append("备用地址获取失败：" + error.localizedDescription) }
         }
+        try Task.checkCancellation()
+        if refreshed { needsManualWeb = true }
         throw lastError
     }
 

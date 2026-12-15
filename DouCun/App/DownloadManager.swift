@@ -42,6 +42,12 @@ enum TransferFiles {
     static var fileCount: Int { (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).count) ?? 0 }
 }
 
+struct MediaRedirectError: LocalizedError {
+    let reason: MediaRedirectPolicy.RejectionReason
+    let detail: String
+    var errorDescription: String? { detail }
+}
+
 /// Scoped transfer with ephemeral cookies, redirect checks and file signatures.
 /// VideoStore holds a finite UIKit assertion to continue it after a foreground save is backgrounded.
 @MainActor
@@ -163,7 +169,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 let sourceHost = response.url?.host ?? "未知来源"
                 let destinationHost = request.url?.host ?? "未知目标"
                 let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)）。请重新解析后重试。"
-                self.finish(.failure(MediaOperationError(message: detail)), from: session)
+                self.finish(.failure(MediaRedirectError(reason: reason, detail: detail)), from: session)
                 return
             }
             var safe = request

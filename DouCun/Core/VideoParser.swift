@@ -380,6 +380,15 @@ public enum VideoParser {
 /// The public share player may expose only the official `playwm` variant; its
 /// same-ID `play` endpoint is tried after any playback URLs supplied by the page.
 public enum VideoDownloadPolicy {
+    /// A fresh web lookup must resolve to exactly the requested standalone work.
+    static func refreshedURLs(workID: String, page: URL, candidates: [VideoCandidate], attempted: [URL]) -> [URL] {
+        guard AlbumSavePolicy.workID(from: page) == workID else { return [] }
+        let items = AlbumSavePolicy.preferredCandidates(candidates)
+        guard items.count == 1, let only = items.first, only.kind == .video, only.albumIndex == nil else { return [] }
+        let seen = Set(attempted.map(\.absoluteString))
+        return Array(downloadURLs(only.urls).filter { !seen.contains($0.absoluteString) }.prefix(8))
+    }
+
     public static func isWatermarkedEndpoint(_ url: URL) -> Bool {
         ["/aweme/v1/playwm", "/aweme/v1/playwm/"].contains(url.path.lowercased())
     }

@@ -2,21 +2,46 @@ import XCTest
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
-    func testHomeSummarizesThreeWorksWithoutChangingSelectionItems() {
+    func testHomeSummarizesSixWorksWithoutChangingSelectionItems() {
         var index = RecentSaves()
-        for work in ["old", "a", "b"] {
+        for work in ["old", "c", "d", "e", "a", "b"] {
             index.add(work: work, key: "1", cover: nil, video: true, duration: 5, live: false)
         }
         for n in 1...50 {
             index.add(work: "gallery", key: String(n), cover: n == 1 ? nil : Data([UInt8(n)]),
                       video: false, duration: nil, live: false, assetID: String(n), position: n)
         }
-        XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a"])
+        XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a", "e", "d", "c"])
         XCTAssertEqual(index.homeCovers.first?.cover, Data([2]))
         XCTAssertEqual(index.homeCovers.first?.keys.count, 50)
-        XCTAssertEqual(index.entries.count, 53)
+        XCTAssertEqual(index.entries.count, 56)
         XCTAssertEqual(index.entries.compactMap(\.assetID), (1...50).map(String.init))
         XCTAssertTrue(index.entries.allSatisfy { $0.keys.count == 1 })
+    }
+
+    func testCoverSelectsWholeWorkInOrderAndHeaderStartsEmpty() {
+        var index = RecentSaves()
+        for i in [3, 1, 2] {
+            index.add(work: "a", key: String(i), cover: i == 2 ? Data([1]) : nil, video: i == 3, duration: nil,
+                      live: false, assetID: "asset-\(i)", position: i)
+        }
+        for n in 1...5 {
+            index.add(work: String(n), key: "1", cover: nil, video: true, duration: nil, live: false, assetID: "v\(n)")
+        }
+        let session = index.sharingSession(for: index.homeCovers.last)
+        XCTAssertEqual(session.selection, ["a|1","a|2","a|3"])
+        XCTAssertEqual(session.focusIndex, 5)
+        XCTAssertEqual(index.sharingSession(for: index.homeCovers.first).selection, ["5|1"])
+        XCTAssertTrue(index.sharingSession().selection.isEmpty)
+        XCTAssertNil(index.sharingSession().focusIndex)
+        XCTAssertEqual(session.entries.count, 8)
+    }
+
+    func testNoPreselectionOfMissingOriginals() {
+        var index = RecentSaves()
+        index.add(work: "work", key: "1", cover: nil, video: false, duration: nil, live: false)
+        index.add(work: "work", key: "2", cover: nil, video: false, duration: nil, live: false, assetID: "asset")
+        XCTAssertEqual(index.sharingSession(for: index.homeCovers.first).selection, ["work|2"])
     }
 
     func testMergeAndLimit() {
@@ -97,5 +122,20 @@ extension RecentSavesTests {
             XCTAssertNil(ShareSelection.assetIDs(keys, in: index.entries))
         }
         XCTAssertEqual(ShareSelection.assetIDs(["w|1"], in: index.entries), ["asset"])
+    }
+}
+
+final class RefreshedVideoTests: XCTestCase {
+    func testRefreshKeepsOnlyUntriedTrustedAddressesOfSameVideo() throws {
+        let old = URL(string: "https://v3.douyinvod.com/a.mp4?sig=1")!
+        let new = URL(string: "https://v5.douyinvod.com/b.mp4?sig=2")!
+        let bad = URL(string: "https://unknown.example/ignored.mp4")!
+        let page = URL(string: "https://www.douyin.com/video/123456789")!
+        let clip = VideoCandidate(url: old, source: "test", alternativeURLs: [new, bad, new])
+        XCTAssertEqual(VideoDownloadPolicy.refreshedURLs(workID: "123456789", page: page, candidates: [clip], attempted: [old]), [new])
+        XCTAssertEqual(VideoDownloadPolicy.refreshedURLs(workID: "987654321", page: page, candidates: [clip], attempted: [old]), [])
+        XCTAssertTrue(VideoDownloadPolicy.refreshedURLs(workID: "123456789", page: page, candidates: [clip], attempted: [old,new]).isEmpty)
+        let indexed = VideoCandidate(url: new, source: "test", albumIndex: 2)
+        XCTAssertTrue(VideoDownloadPolicy.refreshedURLs(workID: "123456789", page: page, candidates: [indexed], attempted: [old]).isEmpty)
     }
 }

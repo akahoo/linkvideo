@@ -22,7 +22,8 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var browserAfterSettings = false
-    @State private var showHistory = false
+    @State private var sharingSession: RecentSaves.SharingSession?
+    @ScaledMetric(relativeTo: .body) private var shareIconSize: CGFloat = 17
     // Reversible presentation flags. Keep both workflows and their data intact.
     @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
     @AppStorage("showHomeWorkDetails") private var showWorkDetails = false
@@ -35,7 +36,7 @@ struct ContentView: View {
     private var success: Bool {
         store.inputWarning == nil && !inputChanged && !store.busy && !store.isError && store.stage == .completed && store.savedThisOperation > 0
     }
-    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && !showHistory && !showBrowser && !store.userPaused && store.resavePrompt == nil }
+    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && sharingSession == nil && !showBrowser && !store.userPaused && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
@@ -74,8 +75,8 @@ struct ContentView: View {
                     if !showBrowser { resumePendingClipboard() }
                 } else { resumePendingClipboard() }
             }) { settings }
-            .sheet(isPresented: $showHistory, onDismiss: resumePendingClipboard) {
-                RecentSharing(entries: store.recent.entries, initialID: nil)
+            .sheet(item: $sharingSession, onDismiss: resumePendingClipboard) { session in
+                RecentSharing(session: session)
                     .tint(accent).preferredColorScheme(preferredScheme)
             }
             .onChange(of: store.input) { _ in inputChanged = !store.busy; store.inputWarning = nil }
@@ -206,9 +207,9 @@ struct ContentView: View {
         }.tint(accent).preferredColorScheme(preferredScheme)
     }
 
-    private func openSharing() {
+    private func openSharing(_ cover: RecentSaves.Entry? = nil) {
         clipboard.suspendAutomaticCheck()
-        showHistory = true
+        sharingSession = store.recent.sharingSession(for: cover)
     }
 
     private var recentSection: some View {
@@ -217,29 +218,33 @@ struct ContentView: View {
                 Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                RecentRow(entries: store.recent.homeCovers, selected: nil)
+                RecentRow(entries: store.recent.homeCovers, selected: nil) { openSharing($0) }
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     .listRowSeparator(.hidden)
             }
         } header: {
             HStack {
-                Text("最近保存").font(.headline).foregroundStyle(Color.primary)
-                Spacer()
+                Text("最近保存").foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
                 if !store.recent.entries.isEmpty {
-                    Button(action: openSharing) {
-                        HStack(spacing: 3) {
+                    Button { openSharing() } label: {
+                        HStack(alignment: .center, spacing: 4) {
                             Image(systemName: "square.and.arrow.up")
+                                .resizable().scaledToFit()
+                                .frame(width: shareIconSize, height: shareIconSize)
                             Text("分享")
                         }
-                        .font(.body.weight(.medium))
                         .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(accent)
                     .accessibilityLabel("分享")
-                    .accessibilityHint("展开全部已保存的图片和视频进行分享")
+                    .accessibilityHint("打开全部保存项目，自由选择")
                 }
-            }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.body.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .textCase(nil)
         }
     }
 
@@ -401,7 +406,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.4.1 · Build 28").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.5.0 · Build 29").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
