@@ -265,10 +265,21 @@ struct ContentView: View {
     private var statusSection: some View {
         Section {
             if store.isError && !store.busy {
-                Label { Text(errorSummary) } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label { Text(errorSummary) } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
+                        .font(.subheadline.weight(.medium))
+                    if !store.photoOutcome.isEmpty { Text(store.photoOutcome).font(.footnote).foregroundStyle(.secondary) }
+                }
             } else if success {
-                SaveConfirmation(count: store.savedThisOperation)
+                VStack(alignment: .leading, spacing: 6) {
+                    SaveConfirmation(count: store.savedThisOperation)
+                    if !store.photoOutcome.isEmpty {
+                        Text(store.photoOutcome).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if preferLive && store.staticCount > 0 && store.livePhotoSavedCount == 0 && store.animatedCount == 0 {
+                        Text("本次未取得可配对的动态片段，已保存静态照片。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             } else if !store.busy {
                 Text(store.status).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -321,6 +332,9 @@ struct ContentView: View {
         if store.needsPhotosPermission { return "请允许 DouCun 向相册添加照片" }
         if !store.failedItems.isEmpty { return "已保存 \(store.savedThisOperation) 项，\(store.failedItems.count) 项下载或保存失败" }
         if store.staticFallbackCount > 0 { return "静态图片已保留，部分实况照片可重试" }
+        if store.mediaAvailabilityWarning?.contains("实况动态未取得") == true {
+            return "部分图片未取得实况片段，可重试。"
+        }
         if store.motionInspectionIncomplete || store.mediaAvailabilityWarning != nil { return "部分媒体未获取完整，请重试" }
         if store.needsManualWeb { return "暂时无法解析，可打开网页手动处理" }
         if store.status.contains("HTTP") || store.status.contains("://") || store.status.count > 90 { return showTechnicalDetails ? "暂时无法保存，请查看技术详情" : "暂时无法保存，请稍后重试" }
@@ -420,7 +434,7 @@ struct ContentView: View {
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
             VStack(spacing: 5) {
-                Text("DouCun 3.0.0 · Build 31")
+                Text("DouCun 3.0.1 · Build 32")
                 Text(verbatim: "版权所有@lokmir")
             }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
         }

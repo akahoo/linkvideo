@@ -60,11 +60,53 @@ enum ImageSupport {
         ] as CFDictionary)
     }
 
+    static func animated(_ url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(source) > 1
+    }
+
+    // JPEG cannot retain motion. Bound frame count and total decoded pixels before conversion.
+    static func animatedGIF(_ source: CGImageSource) throws -> URL {
+        let count = CGImageSourceGetCount(source)
+        guard count <= 300 else { throw MediaOperationError(message: "动图帧数过多，未转为静态照片。") }
+        let limit = min(1280, Int(sqrt(48_000_000.0 / Double(count))))
+        let output = try TransferFiles.newURL(extension: "gif")
+        var committed = false
+        defer { if !committed { TransferFiles.remove(output) } }
+        guard let writer = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, count, nil)
+            else { throw DouCunError.invalidImage }
+        let metadata = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let webp = metadata?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+        let loops = (webp?[kCGImagePropertyWebPLoopCount] as? NSNumber)?.intValue ?? 0
+        CGImageDestinationSetProperties(writer, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: loops]] as CFDictionary)
+        for index in 0..<count {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+                let frame = props?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+                let delay = (frame?[kCGImagePropertyWebPUnclampedDelayTime] ?? frame?[kCGImagePropertyWebPDelayTime]) as? NSNumber
+                guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: limit,
+                    kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCache: false
+                ] as CFDictionary) else { throw DouCunError.invalidImage }
+                let timing = [kCGImagePropertyGIFDelayTime: max(0.02, delay?.doubleValue ?? 0.1)]
+                CGImageDestinationAddImage(writer, image, [kCGImagePropertyGIFDictionary: timing] as CFDictionary)
+            }
+        }
+        guard CGImageDestinationFinalize(writer), let check = CGImageSourceCreateWithURL(output as CFURL, nil),
+              CGImageSourceGetCount(check) == count, CGImageSourceGetStatus(check) == .statusComplete else { throw DouCunError.invalidImage }
+        committed = true
+        return output
+    }
+
     /// Photos-compatible temporary resource; the caller removes both files after the transaction.
     static func photosResource(_ file: TemporaryMedia) throws -> URL {
         guard file.kind == .image else { return file.url }
         try validate(file.url)
         guard ["webp", "avif"].contains(file.url.pathExtension.lowercased()) else { return file.url }
+        if let source = CGImageSourceCreateWithURL(file.url as CFURL, nil), CGImageSourceGetCount(source) > 1 {
+            return try animatedGIF(source)
+        }
         guard let image = thumbnail(file.url, maximumPixels: 4096) else { throw DouCunError.invalidImage }
         let destination = try TransferFiles.newURL(extension: "jpg")
         guard let writer = CGImageDestinationCreateWithURL(destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
@@ -158,6 +200,15 @@ final class VideoStore: ObservableObject {
         persistHistory()
     }
 
+    private(set) var animatedCount = 0
+    private(set) var staticCount = 0
+    var photoOutcome: String {
+        var parts: [String] = []
+        if livePhotoSavedCount > 0 { parts.append("实况 \(livePhotoSavedCount) 张") }
+        if animatedCount > 0 { parts.append("动图 \(animatedCount) 张") }
+        if staticCount > 0 { parts.append("静态 \(staticCount) 张") }
+        return parts.joined(separator: " · ")
+    }
     private var skippedThisOperation = 0
     private var failedThisOperation = 0
     private var forcedRetryKeys = Set<String>()
@@ -193,7 +244,7 @@ final class VideoStore: ObservableObject {
             messages: [status] + Array(diagnostics.suffix(15)))
     }
 
-    private enum PhotoSaveOutcome { case standard, live, staticFallback, existingStatic }
+    private enum PhotoSaveOutcome { case standard, animated, live, staticFallback, existingStatic }
 
     func isFullySaved(_ candidate: VideoCandidate) -> Bool {
         let key = itemKey(candidate)
@@ -367,6 +418,7 @@ final class VideoStore: ObservableObject {
                 stage = .parsing
                 notify("正在解析作品，成功后自动保存到相册…")
                 try await resolveMedia(url, using: browser)
+                try await completeMotionIfNeeded()
                 try Task.checkCancellation()
                 isResolving = false
                 guard let workID = currentWorkID else {
@@ -399,6 +451,63 @@ final class VideoStore: ObservableObject {
                 notify(error.localizedDescription, error: true)
             }
         }
+    }
+
+    private func completeMotionIfNeeded() async throws {
+        guard preferLive, applicationIsActive, !scheduledBackgroundWork,
+              let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
+              let note = URL(string: "https://www.douyin.com/note/\(id)"),
+              candidates.contains(where: { $0.kind == .image && !$0.hasPairedVideo }) else { return }
+        let before = candidates.filter(\.hasPairedVideo).count
+        batchProgress = "正在检查原作品的实况片段…"
+        defer { batchProgress = nil }
+        // The public desktop page may stream motion data omitted from the mobile preview.
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 8
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (stream, response) = try await session.bytes(for: URLRequest(url: note), delegate: PageRedirectGuard())
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, let final = response.url,
+                  AlbumSavePolicy.workID(from: final) == id, response.expectedContentLength <= 6_000_000 else { return }
+            let reader = Task.detached(priority: .utility) { () throws -> Data in
+                var body = Data()
+                for try await byte in stream {
+                    guard body.count < 6_000_000 else { throw DouCunError.unsupportedPage }
+                    body.append(byte)
+                }
+                return body
+            }
+            let data = try await withTaskCancellationHandler {
+                try await reader.value
+            } onCancel: { reader.cancel() }
+            try Task.checkCancellation()
+            let extra = await Task.detached(priority: .utility) {
+                VideoParser.parse(html: String(decoding: data, as: UTF8.self), pageURL: final, ownedAlbumsOnly: true).candidates
+            }.value
+            try Task.checkCancellation()
+            candidates = VideoParser.supplement(candidates, workID: id, page: final, extra: extra)
+            let added = candidates.filter(\.hasPairedVideo).count - before
+            diagnostics.append("同作品补查取得 \(added) 个新实况片段。")
+            if added > 0 { clearRecoveredMotionWarnings() }
+        } catch {
+            try Task.checkCancellation()
+            diagnostics.append("作品页补查未完成，保留已取得的资源。")
+        }
+    }
+
+    private func clearRecoveredMotionWarnings() {
+        let recovered = Set(candidates.filter(\.hasPairedVideo).compactMap(\.imageIndex))
+        if let warning = mediaAvailabilityWarning {
+            let remaining = warning.split(separator: " ").filter { part in
+                !recovered.contains { part == "第\($0)项实况动态未取得，本次仅有静态图。" }
+            }
+            mediaAvailabilityWarning = remaining.isEmpty ? nil : remaining.joined(separator: " ")
+        }
+        if candidates.filter({ $0.kind == .image }).allSatisfy(\.hasPairedVideo) { motionInspectionIncomplete = false }
+        needsManualWeb = motionInspectionIncomplete || mediaAvailabilityWarning != nil
     }
 
     private func resolveMedia(_ url: URL, using browser: BrowserModel) async throws {
@@ -453,7 +562,12 @@ final class VideoStore: ObservableObject {
             let result = try await browser.resolveAutomatically(browserPage, revision: cookieRevision)
             try Task.checkCancellation()
             cookies = result.cookies
-            try applyMedia(result.candidates, page: result.page, title: result.title, diagnostic: result.diagnostic)
+            var resolved = result.candidates
+            if let (initial, firstPage) = initialPhotos, let id = AlbumSavePolicy.workID(from: firstPage) {
+                resolved = VideoParser.supplement(resolved, workID: id, page: result.page, extra: initial.candidates)
+            }
+            try applyMedia(resolved, page: result.page, title: result.title, diagnostic: result.diagnostic)
+            if resolved.contains(where: \.hasPairedVideo) { clearRecoveredMotionWarnings() }
             if let diagnostic = result.diagnostic { diagnostics.append(diagnostic) }
         } catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
@@ -569,7 +683,7 @@ final class VideoStore: ObservableObject {
         beginBackgroundExecution()
         itemFailureStage = nil
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
-        livePhotoSavedCount = 0; staticFallbackCount = 0
+        livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
         notify("正在准备保存到 iPhone 相册…")
     }
@@ -647,9 +761,13 @@ final class VideoStore: ObservableObject {
                 case .live:
                     recordSuccessfulSave(key, livePhoto: true); savedThisOperation += 1; livePhotoSavedCount += 1
                     liveFallbackKeys.remove(key)
+                case .animated:
+                    recordSuccessfulSave(key); savedThisOperation += 1; animatedCount += 1
                 case .standard:
+                    if candidate.kind == .image { staticCount += 1 }
                     recordSuccessfulSave(key); savedThisOperation += 1
                 case .staticFallback:
+                    staticCount += 1
                     recordSuccessfulSave(key); savedThisOperation += 1; staticFallbackCount += 1
                     liveFallbackKeys.insert(key)
                 case .existingStatic:
@@ -743,6 +861,9 @@ final class VideoStore: ObservableObject {
             let request = PHAssetCreationRequest.forAsset()
             request.addResource(with: file.kind == .image ? .photo : .video, fileURL: resource, options: nil)
             identifier = request.placeholderForCreatedAsset?.localIdentifier
+        }
+        if file.kind == .image, ["png", "gif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
+            return (.animated, identifier)
         }
         return (preferLive && candidate.hasPairedVideo ? .staticFallback : .standard, identifier)
     }

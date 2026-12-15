@@ -10,7 +10,7 @@
   const videoDomains = ['douyin.com', 'iesdouyin.com', 'douyinvod.com', 'bytecdn.com', 'ibytedtos.com', 'ixigua.com', 'snssdk.com', 'amemv.com', 'pstatp.com', 'toutiaovod.com', 'volccdn.com', 'bytedance.com', 'zcidclink.com', '365yg.com'];
   const stillFields = ['displayimage', 'originimage', 'image', 'imageurl', 'watermarkimage', 'downloadimage', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl'];
   const motionRoots = ['video', 'livephoto', 'motionphoto', 'pairedvideo', 'livephotovideo', 'livephotovideos', 'motionvideo', 'dynamicvideo', 'clipvideo', 'videourl', 'videourllist', 'motionurl'];
-  const motionFields = ['playaddr', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl', ...motionRoots];
+  const motionFields = ['playaddr', 'bitrate', 'bitratelist', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl', ...motionRoots];
   const ownState = Object.prototype.hasOwnProperty.call(window, '__douCunMediaResponseData');
   if (ownState) return; // One installation per page; page navigation creates a new document.
   let initialPage;
@@ -141,16 +141,24 @@
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const ownID = field(value, 'awemeid') ?? field(value, 'itemid');
     if (ownID == null || String(ownID) !== id) return null;
-    let images = field(value, 'images');
-    if (!Array.isArray(images) || !images.length) {
-      const post = field(value, 'imagepostinfo') ?? field(value, 'imagepost');
-      images = field(post, 'images') ?? field(post, 'imagelist');
-    }
+    const post = field(value, 'imagepostinfo') ?? field(value, 'imagepost');
+    const albums = [field(value, 'images'), field(value, 'imagelist'), field(post, 'images'), field(post, 'imagelist')]
+      .filter(items => Array.isArray(items) && items.length);
+    const images = albums[0];
     const result = {aweme_id: id};
     const title = field(value, 'desc') ?? field(value, 'title');
     if (typeof title === 'string') result.desc = title.slice(0, 200);
     if (Array.isArray(images) && images.length) {
       result.images = images.slice(0, MAX_IMAGES).map(photoRecord);
+      for (const alternate of albums.slice(1)) {
+        if (alternate.length !== images.length) continue;
+        result.images.forEach((slot, index) => {
+          if (slot.video || (slot.clip_type != null && slot.clip_type !== 3)) return;
+          const other = photoRecord(alternate[index]);
+          if (other.video && (other.clip_type == null || other.clip_type === 3) &&
+              slot.url_list?.some(url => other.url_list?.includes(url))) slot.video = other.video;
+        });
+      }
       if (!result.images.some(image => image.url_list?.length || image.clip_type === 1 || image.clip_type === 4)) return null;
     } else {
       const urls = addresses(field(value, 'video'), false, motionFields, 8);

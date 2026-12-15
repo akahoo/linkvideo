@@ -21,6 +21,45 @@ final class LivePhotoParserTests: XCTestCase {
         return VideoParser.parse(html: try html(["item_list": [work]]), pageURL: pageURL)
     }
 
+    func testStreamedNoteRecognizesOnlyMatchingPhotosAndAssemblesChunks() throws {
+        let detail: [String: Any] = ["awemeId": target, "images": [
+            ["urlList": [["src": photo]], "video": ["playAddr": [["src": motion]]]],
+            ["urlList": [photo2]]
+        ]]
+        let wrong: [String: Any] = ["awemeId": "9999999999999999999", "images": [["urlList": [photo2], "video": ["playAddr": [mirror]]]]]
+        let data = try JSONSerialization.data(withJSONObject: ["nested": [wrong, detail]])
+        let row = "c:" + String(decoding: data, as: UTF8.self) + "\n"
+        let scripts = try [String(row.prefix(33)), String(row.dropFirst(33))].map { chunk in
+            let packet = try JSONSerialization.data(withJSONObject: [1, chunk])
+            return "<script>self.__pace_f.push(\(String(decoding: packet, as: UTF8.self)))</script>"
+        }.joined()
+        let result = VideoParser.parse(html: scripts, pageURL: pageURL)
+        XCTAssertEqual(result.candidates.map(\.url.absoluteString), [photo, photo2])
+        XCTAssertEqual(result.candidates.map { $0.pairedVideoURLs.map(\.absoluteString) }, [[motion], []])
+        XCTAssertTrue(VideoParser.parse(html: scripts, pageURL: nil).candidates.isEmpty)
+    }
+
+    func testNestedImageListAndBitRateOnlyClip() throws {
+        let item: [String: Any] = ["aweme_id": target, "image_post_info": ["image_list": [
+            ["url_list": [photo], "video": ["bit_rate": [["play_addr": ["url_list": [motion]]]]]]
+        ]]]
+        let result = VideoParser.parse(html: try html(item), pageURL: pageURL)
+        XCTAssertEqual(result.candidates.first?.pairedVideoURLs.map(\.absoluteString), [motion])
+    }
+
+    func testMotionSupplementRequiresSameWorkSlotAndPhoto() throws {
+        let stills = try parsed(images: [["url_list": [photo]], ["url_list": [photo2]]]).candidates
+        let richer = try parsed(images: [["url_list": [photo], "video": ["play_addr": [motion]]],
+                                        ["url_list": [photo], "video": ["play_addr": [mirror]]]]).candidates
+        let merged = VideoParser.supplement(stills, workID: target, page: pageURL, extra: richer)
+        XCTAssertEqual(merged.map(\.hasPairedVideo), [true, false])
+        XCTAssertEqual(merged.map(\.id), stills.map(\.id))
+        XCTAssertEqual(VideoParser.supplement(stills, workID: "9999999999999999999", page: pageURL, extra: richer), stills)
+        XCTAssertEqual(VideoParser.supplement(stills, workID: target, page: pageURL, extra: [richer[1]]), stills)
+        let unowned = try html(["item_list": [["images": [["url_list": [photo], "video": ["play_addr": [motion]]]]]]])
+        XCTAssertTrue(VideoParser.parse(html: unowned, pageURL: pageURL, ownedAlbumsOnly: true).candidates.isEmpty)
+    }
+
     func testNestedPlaybackAndDownloadMirrorsPreserveOrderAndWatermarks() throws {
         let result = try parsed(images: [["url_list": [photo], "video": [
             "play_addr": ["url_list": [motion, mirror, motion]],

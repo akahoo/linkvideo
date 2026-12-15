@@ -51,7 +51,7 @@ public enum VideoParser {
     private static let workKeys: Set<String> = ["awemedetail", "aweme", "item", "itemlist", "awemelist", "iteminfo", "itemstruct", "note"]
     // These roots are interpreted only inside one image slot, never at work scope.
     private static let pairedVideoKeys = ["video", "livephoto", "motionphoto", "pairedvideo", "livephotovideo", "livephotovideos", "motionvideo", "dynamicvideo", "clipvideo", "videourl", "videourllist", "motionurl"]
-    private static let pairedAddressKeys = ["playaddr", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl", "urllist", "downloadurllist", "url", "src", "mainurl"]
+    private static let pairedAddressKeys = ["playaddr", "bitrate", "bitratelist", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl", "urllist", "downloadurllist", "url", "src", "mainurl"]
     private static let videoDomains = ["douyin.com", "iesdouyin.com", "douyinvod.com", "bytecdn.com", "ibytedtos.com", "ixigua.com", "snssdk.com", "amemv.com", "pstatp.com", "toutiaovod.com", "volccdn.com", "bytedance.com", "zcidclink.com", "365yg.com"]
     private static let imageDomains = ["douyinpic.com", "byteimg.com", "ibytedtos.com", "bytecdn.com", "pstatp.com", "douyin.com", "iesdouyin.com", "snssdk.com", "amemv.com", "bytedance.com"]
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "svg", "ico"]
@@ -89,7 +89,7 @@ public enum VideoParser {
         return url
     }
 
-    public static func parse(html: String, pageURL: URL? = nil) -> ParsedPage {
+    public static func parse(html: String, pageURL: URL? = nil, ownedAlbumsOnly: Bool = false) -> ParsedPage {
         let expectedID = targetID(pageURL)
         var selectedWorkID: String?
         var sawWorkID = false, matchedTarget = false
@@ -227,17 +227,26 @@ public enum VideoParser {
             let imagePost = field("imagepostinfo", in: dict) as? [String: Any]
             let isWork = workID != nil || workScope || video != nil || imagePost != nil
             let before = found.count
-            if isWork {
-                var album = field("images", in: dict) as? [Any] ?? []
-                if album.isEmpty, let imagePost { album = field("images", in: imagePost) as? [Any] ?? [] }
-                if !album.isEmpty { collectImages(album, workID: workID) }
-                else if let video { collectVideo(video) }
-                else if workID != nil { collectVideo(dict) }
+            if isWork && (!ownedAlbumsOnly || (workID != nil && workID == expectedID)) {
+                let roots = [dict, imagePost].compactMap { $0 }
+                let albums = roots.flatMap { root in
+                    ["images", "imagelist"].compactMap { field($0, in: root) as? [Any] }
+                }.filter { !$0.isEmpty }
+                if let album = albums.first {
+                    collectImages(album, workID: workID)
+                    if workID == expectedID, workID != nil {
+                        for alternate in albums.dropFirst() where alternate.count == album.count {
+                            collectImages(alternate, workID: workID)
+                        }
+                    }
+                }
+                else if !ownedAlbumsOnly, let video { collectVideo(video) }
+                else if !ownedAlbumsOnly && workID != nil { collectVideo(dict) }
             }
             if found.count > before, let desc = (field("desc", in: dict) ?? field("title", in: dict)) as? String, !desc.isEmpty { title = String(desc.prefix(120)) }
             for key in dict.keys.sorted() where !skip(key) {
                 let name = normalized(key)
-                guard !["video", "images", "imagepostinfo"].contains(name), let item = dict[key] else { continue }
+                guard !["video", "images", "imagelist", "imagepostinfo"].contains(name), let item = dict[key] else { continue }
                 walk(item, workScope: workKeys.contains(name), depth: depth + 1)
             }
         }
@@ -256,8 +265,11 @@ public enum VideoParser {
                 if let data = raw.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) { walk(object) }
             }
         }
+        if let expectedID, html.contains("__pace_f.push") {
+            for work in streamedWorks(html, id: expectedID) { walk(work) }
+        }
         // img/og:image are commonly covers or avatars; they never establish an album.
-        if found.isEmpty && missingVideoPositions.isEmpty && !(expectedID != nil && sawWorkID && !matchedTarget) {
+        if !ownedAlbumsOnly && found.isEmpty && missingVideoPositions.isEmpty && !(expectedID != nil && sawWorkID && !matchedTarget) {
             let markup = removingNonContent(html)
             var mediaTags = captures(#"(<video\b[^>]*>)"#, in: markup)
             for videoBlock in captures(#"<video\b[^>]*>([\s\S]*?)</video\s*>"#, in: markup) {
@@ -277,6 +289,62 @@ public enum VideoParser {
         let partial = messages.isEmpty ? nil : messages.joined(separator: " ")
         let diagnostic = partial ?? (found.isEmpty ? visibleDiagnostic(html) : nil)
         return ParsedPage(title: title, candidates: found, unavailable: found.isEmpty && diagnostic != nil, diagnostic: diagnostic)
+    }
+
+    /// Enrich only matching slots. A second page cannot replace or reorder the album.
+    static func supplement(_ original: [VideoCandidate], workID: String, page: URL,
+                           extra: [VideoCandidate]) -> [VideoCandidate] {
+        guard AlbumSavePolicy.workID(from: page) == workID else { return original }
+        func keys(_ item: VideoCandidate) -> Set<String> {
+            Set(item.urls.compactMap { url -> String? in
+                let stem = String(url.path.split(separator: "~", maxSplits: 1).first ?? "")
+                return stem.count >= 12 ? stem : url.absoluteString
+            })
+        }
+        return original.map { item in
+            guard item.kind == .image, let slot = item.imageIndex, slot > 0 else { return item }
+            let matches = extra.filter { $0.imageIndex == slot && $0.hasPairedVideo && !keys($0).isDisjoint(with: keys(item)) }
+            guard matches.count == 1, let other = matches.first else { return item }
+            return VideoCandidate(url: item.url, source: item.source, kind: .image, imageIndex: slot,
+                                  alternativeURLs: item.alternativeURLs, pairedVideoURLs: item.pairedVideoURLs + other.pairedVideoURLs,
+                                  albumIndex: item.albumIndex)
+        }
+    }
+
+    // Decode JSON packets only. Do not evaluate page scripts or accept unowned images.
+    private static func streamedWorks(_ html: String, id: String) -> [[String: Any]] {
+        var stream = ""
+        for script in captures(#"<script\b[^>]*>([\s\S]*?)</script\s*>"#, in: html) where script.contains("__pace_f.push") {
+            for call in script.components(separatedBy: "self.__pace_f.push(").dropFirst() {
+                guard let json = balancedJSON(in: call),
+                      let packet = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [Any],
+                      packet.count == 2, packet[0] as? Int == 1, let chunk = packet[1] as? String else { continue }
+                stream += chunk
+                if stream.utf8.count > 6_000_000 { return [] }
+            }
+        }
+        var matches = [[String: Any]](), budget = 20000
+        func search(_ value: Any, depth: Int) {
+            guard budget > 0, depth < 40, matches.count < 4 else { return }
+            budget -= 1
+            if let array = value as? [Any] {
+                for item in array.prefix(500) { search(item, depth: depth + 1) }
+            } else if let object = value as? [String: Any] {
+                if let owner = field("awemeid", in: object) {
+                    if String(describing: owner) == id, let photos = field("images", in: object) as? [Any], !photos.isEmpty {
+                        matches.append(["aweme_id": id, "images": photos])
+                    }
+                    return
+                }
+                for (key, item) in object where !skip(key) { search(item, depth: depth + 1) }
+            }
+        }
+        for row in stream.split(separator: "\n") where row.contains(id) {
+            guard let colon = row.firstIndex(of: ":"), row[..<colon].allSatisfy(\.isHexDigit),
+                  let value = try? JSONSerialization.jsonObject(with: Data(row[row.index(after: colon)...].utf8)) else { continue }
+            search(value, depth: 0)
+        }
+        return matches
     }
 
     private static func targetID(_ url: URL?) -> String? {

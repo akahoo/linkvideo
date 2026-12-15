@@ -78,7 +78,7 @@
     return result;
   }
   const pairedRoots = ['video', 'livephoto', 'motionphoto', 'pairedvideo', 'livephotovideo', 'livephotovideos', 'motionvideo', 'dynamicvideo', 'clipvideo', 'videourl', 'videourllist', 'motionurl'];
-  const pairedAddresses = ['playaddr', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl'];
+  const pairedAddresses = ['playaddr', 'bitrate', 'bitratelist', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl', 'urllist', 'downloadurllist', 'url', 'src', 'mainurl'];
   function pairedURLs(image) {
     const urls = [], visited = new WeakSet();
     let remaining = 256;
@@ -201,6 +201,31 @@
     // Try plain JSON first so literal '%' tokens in signed URLs survive.
     try { walk(JSON.parse(raw)); }
     catch (_) { try { walk(JSON.parse(decodeURIComponent(raw))); } catch (_) { /* Changed data format. */ } }
+  }
+
+  // Streamed note data is not necessarily present in the mobile router snapshot.
+  if (expectedID && Array.isArray(window.__pace_f)) {
+    let stream = '', budget = 20000;
+    const visit = (value, depth = 0) => {
+      if (!value || typeof value !== 'object' || depth > 36 || --budget < 0) return;
+      const owner = workID(value);
+      if (owner) {
+        if (owner === expectedID && Array.isArray(value.images)) readAlbum(value.images, 110, owner);
+        return;
+      }
+      for (const key of Object.keys(value).slice(0, 500)) {
+        if (!ignored.has(normalize(key)) && !recommendationKey(key)) visit(value[key], depth + 1);
+      }
+    };
+    for (const packet of window.__pace_f.slice(0, 1024)) {
+      if (!Array.isArray(packet) || packet[0] !== 1 || typeof packet[1] !== 'string') continue;
+      if (stream.length + packet[1].length > 6000000) break;
+      stream += packet[1];
+    }
+    for (const row of stream.split('\n')) {
+      if (!row.includes(expectedID) || !/^[0-9a-f]+:/i.test(row)) continue;
+      try { visit(JSON.parse(row.slice(row.indexOf(':') + 1))); } catch (_) { /* incomplete row */ }
+    }
   }
 
   // Prefer structured playback over the share player DOM.

@@ -77,6 +77,13 @@ async function test(name, body) { await body(); passed++; console.log('PASS', na
     assert.deepEqual(env.records(), []);
     assert.equal(Object.keys(env.window).includes('__douCunMediaResponseData'), false, 'capture property is not enumerable');
   });
+  await test('nested image list restores the same photo motion bitrate', () => {
+    const env = setup();
+    xhrResponse(env, work({images:[{url_list:[image]}],image_post_info:{image_list:[
+      {url_list:[image],video:{bit_rate:[{play_addr:{url_list:[motion]}}]}}
+    ]}}));
+    assert.deepEqual(env.records()[0].images[0].video, {play_addr:{url_list:[motion]}});
+  });
   await test('XHR observes only actual current-work slides response and minimizes fields', () => {
     const env = setup();
     const target = work({author: {secret: 'account'}, comments: ['private'], cookies: 'secret-cookie', recommendations: [work({aweme_id: other})]});

@@ -34,12 +34,12 @@ function element(spec) {
   };
   return node;
 }
-function run({videos = [], data, initial, ssr, captured, captureStatus, render, href = page, galleryImages = [], ordinaryImages = [], bodyText = '', scriptText = '', title = 'Test work'} = {}) {
+function run({pace, videos = [], data, initial, ssr, captured, captureStatus, render, href = page, galleryImages = [], ordinaryImages = [], bodyText = '', scriptText = '', title = 'Test work'} = {}) {
   const url = new URL(href);
   return vm.runInNewContext(probe, {
     URL, Set, WeakSet, Map,
     location: {pathname: url.pathname, href},
-    window: {_ROUTER_DATA: data, __INITIAL_STATE__: initial, _SSR_DATA: ssr, __douCunMediaResponseData: captured, __douCunMediaCaptureStatus: captureStatus},
+    window: {__pace_f: pace, _ROUTER_DATA: data, __INITIAL_STATE__: initial, _SSR_DATA: ssr, __douCunMediaResponseData: captured, __douCunMediaCaptureStatus: captureStatus},
     document: {
       title,
       body: {innerText: bodyText, textContent: bodyText + scriptText},
@@ -266,6 +266,17 @@ test('caps combined result size', () => {
   const result = run({href: notePage, videos: Array.from({length: 40}, (_, i) => ({src: `https://v3.douyinvod.com/${i}.mp4`})), data: {images: Array.from({length: 50}, () => ({url_list: [photo]}))}});
   assert.equal(result.candidates.length, 60);
   assert.equal(photos(result).length, 50, 'Video alternatives must not displace album slots');
+});
+test('streamed note rows restore motion without accepting another work', () => {
+  const row = '2:' + JSON.stringify([{awemeId: other, images: [{urlList:[photo2], video:{playAddr:[media]}}]},
+    {awemeId: target, images:[{urlList:[{src:photo}],video:{playAddr:[{src:media}]}}]}]) + '\n';
+  const result = run({href:notePage, pace:[[1,row.slice(0,29)], [1,row.slice(29)]]});
+  assert.deepEqual(plain(photos(result).map(p => [p.url,p.pairedVideoURLs])), [[photo,[media]]]);
+});
+test('per-slot bitrate play address does not pair an explicit still', () => {
+  const video = {bit_rate:[{play_addr:{url_list:[media]}}]};
+  const result = run({data:{aweme_id:target, images:[{url_list:[photo],video},{url_list:[photo2],video,clip_type:2}]}});
+  assert.deepEqual(plain(photos(result).map(p => p.pairedVideoURLs || [])), [[media],[]]);
 });
 test('per-image nested video play_addr and download_addr become paired mirrors', () => {
   const paired = 'https://v5-se.zjyd.zcidclink.com/hash/clip.mov?watermark=1&token=a%2Fb';
