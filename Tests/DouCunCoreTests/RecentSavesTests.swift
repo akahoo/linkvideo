@@ -201,3 +201,33 @@ extension RecentSavesTests {
         XCTAssertTrue(selection.isEmpty)
     }
 }
+
+extension RecentSavesTests {
+    func testMixedHomePreviewUsesVideoFromSameWorkWithoutReorderingSelection() throws {
+        var recent = RecentSaves()
+        for i in 1...4 {
+            recent.add(work: "mix", key: "k\(i)", cover: Data([UInt8(i)]), video: i >= 3,
+                       duration: nil, live: i == 2, assetID: i == 3 ? nil : "a\(i)", position: i)
+        }
+        recent.add(work: "other", key: "b", cover: nil, video: true, duration: 8, live: false, assetID: "b")
+        let cover = try XCTUnwrap(recent.homeCovers.last)
+        XCTAssertEqual(cover.assetID, "a4")
+        XCTAssertEqual(cover.cover, Data([4]))
+        XCTAssertEqual(cover.keys.count, 4)
+        XCTAssertEqual(recent.sharingSession(for: cover).selection, ["mix|k1","mix|k2","mix|k4"])
+    }
+}
+
+extension RecentSavesTests {
+    func testVideoPreviewRecognizesLegacyDurationAndVideoKey() {
+        var entry = RecentSaves.Entry(id: "test", assetID: "asset", date: Date())
+        XCTAssertFalse(entry.isVideo)
+        entry.duration = 5
+        XCTAssertTrue(entry.isVideo)
+        entry.duration = nil
+        entry.keys = ["v2:123456789:video:2"]
+        XCTAssertTrue(entry.isVideo)
+        entry.keys.insert("v1:123456789:image:1")
+        XCTAssertFalse(entry.isVideo)
+    }
+}

@@ -2,6 +2,10 @@
 
 一款适用于 iPhone / iPad 的抖音媒体保存工具。复制分享链接，回到 DouCun，即可尝试将作品保存到系统相册。
 
+## 3.1.3 视频预览
+
+长按视频时，播放器就绪后自动播放。若播放时间没有前进，会尝试临时读取相册视频原件再播放，关闭时清理临时文件。长按实况照片可预览配对视频。首页混合图集优先显示有相册标识的视频封面，进入分享后保留原作品顺序。
+
 ## 3.1.2 轻点选择和视频预览
 
 首页去掉“功能”标题，链接输入框与卡片之间保留 14 点间距。轻点首页封面进入分享并勾选该作品中带有相册标识的图片和视频。分享页轻点缩略图或右上角圆圈可切换选择，重新选中会排在最后。长按视频打开系统播放器，点“完成”返回，保留勾选顺序。仅有旧版封面时无法播放原片。
@@ -76,11 +80,11 @@
 
 ## 下载与安装
 
-当前版本：**3.1.2（build 35）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**3.1.3（build 36）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v3.1.2-build35/DouCun-v35-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v3.1.2-build35/DouCun-iOS-source-v35.zip?raw=true)
+[下载 IPA 安装包](releases/v3.1.3-build36/DouCun-v36-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v3.1.3-build36/DouCun-iOS-source-v36.zip?raw=true)
 
-安装包、源码及校验值位于 [releases/v3.1.2-build35](releases/v3.1.2-build35)。
+安装包、源码及校验值位于 [releases/v3.1.3-build36](releases/v3.1.3-build36)。
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 

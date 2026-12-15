@@ -15,6 +15,15 @@ struct RecentSaves: Codable {
         var keys: Set<String> = []
         var live = false
         var video = false
+
+        // Legacy entries may retain duration or a video key without the flag.
+        var isVideo: Bool {
+            video || duration != nil || (keys.count == 1 && keys.first?.contains(":video:") == true)
+        }
+        var previewPriority: Int {
+            guard hasOriginalID else { return 0 }
+            return isVideo ? 3 : live ? 2 : 1
+        }
     }
 
     private(set) var entries: [Entry] = []
@@ -26,7 +35,11 @@ struct RecentSaves: Codable {
             let work = entry.workID ?? entry.id
             if let index = covers.firstIndex(where: { ($0.workID ?? $0.id) == work }) {
                 let keys = covers[index].keys.union(entry.keys)
-                if covers[index].cover == nil && entry.cover != nil { covers[index] = entry }
+                let current = covers[index]
+                if entry.previewPriority > current.previewPriority ||
+                    (entry.previewPriority == current.previewPriority && current.cover == nil && entry.cover != nil) {
+                    covers[index] = entry
+                }
                 covers[index].keys = keys
             } else if covers.count < 6 {
                 covers.append(entry)

@@ -48,6 +48,10 @@ struct RecentVideoPreview: View {
     let entry: RecentSaves.Entry
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
+    @Environment(\.scenePhase) private var phase
+    @State private var resourceURL: URL?
+    @State private var useOriginal = false
+    @State private var started = false
     @State private var request: PHImageRequestID?
     @State private var generation = UUID()
     @State private var error: String?
@@ -59,6 +63,12 @@ struct RecentVideoPreview: View {
                 Color.black.ignoresSafeArea()
                 if let player {
                     VideoPlayer(player: player)
+                        .id(generation)
+                        .task(id: phase) {
+                            if phase == .active && !started {
+                                await start(player, token: generation)
+                            }
+                        }
                 } else if let error {
                     VStack(spacing: 18) {
                         Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
@@ -81,10 +91,54 @@ struct RecentVideoPreview: View {
         .task(id: generation) { await load(generation) }
         .onDisappear {
             generation = UUID()
-            if let request { PHImageManager.default().cancelImageRequest(request) }
-            request = nil
-            player?.pause()
-            player = nil
+            releasePlayer()
+        }
+    }
+
+    private func releasePlayer() {
+        if let request { PHImageManager.default().cancelImageRequest(request) }
+        request = nil
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        started = false
+        if let resourceURL { TransferFiles.remove(resourceURL) }
+        resourceURL = nil
+    }
+
+    // Start only once the player view is mounted and the item can render.
+    // After the clock advances the system controls own pause, seek and replay.
+    @MainActor private func start(_ video: AVPlayer, token: UUID) async {
+        guard let item = video.currentItem else { return }
+        var readyTicks = 0
+        let initialTime = video.currentTime().seconds
+        for _ in 0..<100 {
+            guard !Task.isCancelled, token == generation, player === video else { return }
+            if item.status == .failed || video.status == .failed { break }
+            if readyTicks > 0 && video.currentTime().seconds > (initialTime.isFinite ? initialTime : 0) {
+                started = true
+                return
+            }
+            if item.status == .readyToPlay {
+                if readyTicks == 0 || (readyTicks == 10 && video.timeControlStatus == .paused) {
+                    video.playImmediately(atRate: 1)
+                }
+                readyTicks += 1
+                if readyTicks >= 40 { break }
+            }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+        }
+        guard !Task.isCancelled, token == generation, player === video else { return }
+        retryOriginal()
+    }
+
+    private func retryOriginal() {
+        releasePlayer()
+        if useOriginal {
+            error = "视频未能开始播放，请重新加载或在系统相册中检查原件。"
+        } else {
+            useOriginal = true
+            generation = UUID()
         }
     }
 
@@ -103,9 +157,32 @@ struct RecentVideoPreview: View {
             return
         }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-              asset.mediaType == .video else {
+              asset.mediaType == .video || asset.mediaSubtypes.contains(.photoLive) else {
             needsAccess = status == .limited
             error = "找不到视频，请确认原件仍在相册中，且已授权读取。"
+            return
+        }
+        if useOriginal || asset.mediaType == .image {
+            useOriginal = true
+            let type: PHAssetResourceType = asset.mediaType == .image ? .pairedVideo : .video
+            guard let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == type }) else {
+                error = "未找到对应的视频原件。"
+                return
+            }
+            do {
+                let ext = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? "mov"
+                let url = try TransferFiles.newURL(extension: ext)
+                defer { if resourceURL != url { TransferFiles.remove(url) } }
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = true
+                try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+                guard token == generation, !Task.isCancelled else { return }
+                resourceURL = url
+                player = AVPlayer(url: url)
+            } catch {
+                guard token == generation, !Task.isCancelled else { return }
+                self.error = "读取视频原件失败。\(error.localizedDescription)"
+            }
             return
         }
         let options = PHVideoRequestOptions()
@@ -114,13 +191,8 @@ struct RecentVideoPreview: View {
             DispatchQueue.main.async {
                 guard token == generation else { return }
                 request = nil
-                guard let item else {
-                    error = "无法读取视频。如果原件在 iCloud，请检查网络后重试。"
-                    return
-                }
-                let video = AVPlayer(playerItem: item)
-                player = video
-                video.play()
+                guard let item else { retryOriginal(); return }
+                player = AVPlayer(playerItem: item)
             }
         }
     }
@@ -181,13 +253,13 @@ struct RecentRow: View {
                 if let data = entry.cover, let image = UIImage(data: data) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: entry.video ? "film" : "photo").foregroundStyle(.secondary)
+                    Image(systemName: entry.isVideo ? "film" : "photo").foregroundStyle(.secondary)
                 }
             }
             .clipShape(shape)
             .overlay(shape.fill(.black.opacity(number == nil ? 0 : 0.16)))
             .overlay(alignment: .bottomTrailing) {
-                if entry.keys.count > 1 || entry.live || entry.video || !entry.hasOriginalID {
+                if entry.keys.count > 1 || entry.live || entry.isVideo || !entry.hasOriginalID {
                     Text(badge(entry)).font(.caption2.bold()).monospacedDigit()
                         .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 3)
                         .background(.black.opacity(0.62), in: Capsule()).padding(5)
@@ -213,7 +285,7 @@ struct RecentRow: View {
                     if selectable { activate(entry) }
                 } hold: { down in
                     if down {
-                        if entry.video && entry.hasOriginalID { play(entry) }
+                        if entry.isVideo || entry.live { play(entry) }
                         else { previewID = entry.id }
                     } else if previewID == entry.id {
                         previewID = nil
@@ -236,11 +308,11 @@ struct RecentRow: View {
     }
 
     private func badge(_ item: RecentSaves.Entry) -> String {
-        if item.keys.count > 1 { return "\(item.keys.count) 项" }
+        if item.keys.count > 1 { return (item.isVideo ? "▶ " : "") + "\(item.keys.count) 项" }
         if !item.hasOriginalID { return item.workID == nil ? "旧版封面" : "仅预览" }
         if item.live { return "实况" }
         if let seconds = item.duration { return String(format: "▶ %d:%02d", seconds / 60, seconds % 60) }
-        return item.video ? "视频" : "图片"
+        return item.isVideo ? "视频" : "图片"
     }
 }
 
