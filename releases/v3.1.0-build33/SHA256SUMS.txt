@@ -1,0 +1,2 @@
+b17e1e8dbd507f0140d2a90e1501d27a4c6fe532ae9049613ffe1cebfd89d598  DouCun-v33-unsigned.ipa
+20bb8c99f1cd0cd1bdbc9b75862f02ec1a804491a3fe756242e4114b41d3bc43  DouCun-iOS-source-v33.zip

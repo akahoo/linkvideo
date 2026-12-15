@@ -45,12 +45,12 @@ struct AppearanceMenus: View {
 
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    SettingLabel("主题色", "paintpalette.fill", .purple).fixedSize()
+                    SettingLabel("主题色", "paintpalette").fixedSize()
                     Spacer()
                     swatches
                 }
                 VStack(alignment: .leading) {
-                    SettingLabel("主题色", "paintpalette.fill", .purple)
+                    SettingLabel("主题色", "paintpalette")
                     swatches
                 }
             }
@@ -86,7 +86,7 @@ struct AppearanceMenus: View {
 
     private func row(_ title: String, value: String) -> some View {
         HStack(spacing: 8) {
-            SettingLabel(title, "circle.lefthalf.filled", .indigo)
+            SettingLabel(title, "circle.lefthalf.filled")
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 Text(value)
@@ -127,19 +127,15 @@ struct DownloadAction: View {
 struct SettingLabel: View {
     let title: String
     let symbol: String
-    let color: Color
-
-    init(_ title: String, _ symbol: String, _ color: Color) {
+    init(_ title: String, _ symbol: String) {
         self.title = title
         self.symbol = symbol
-        self.color = color
     }
 
     var body: some View {
         HStack(spacing: 11) {
-            Image(systemName: symbol).font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white).frame(width: 29, height: 29)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Image(systemName: symbol).font(.system(size: 20, weight: .regular))
+                .foregroundStyle(Color.primary.opacity(0.7)).frame(width: 26, height: 29)
                 .accessibilityHidden(true)
             Text(title).foregroundStyle(Color.primary)
         }
@@ -162,16 +158,15 @@ struct FloatingSurface<S: Shape>: ViewModifier {
 
 struct PrimaryCapsule: ButtonStyle {
     let color: Color
-    var working = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline).padding(.horizontal, 18).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle((enabled || working) ? Color.white : Color.secondary)
+            .foregroundStyle(enabled ? Color.white : Color.secondary)
             .background {
-                Capsule().fill((enabled || working) ? color : Color(uiColor: .tertiarySystemFill))
+                Capsule().fill(enabled ? color : Color(uiColor: .tertiarySystemFill))
                     .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.07), .clear, .black.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
             }
             .contentShape(Capsule())
@@ -195,5 +190,123 @@ struct SaveConfirmation: View {
             Text("已保存到相册 · \(count) 项").font(.subheadline.weight(.medium))
         }
         .onAppear { appeared = true }
+    }
+}
+
+struct ThemeWash: View {
+    @AppStorage("palette") private var palette = Palette.sea
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        let dark = scheme == .dark
+        let ink = palette.button
+        ZStack {
+            if dark { Color.black } else { Color.white }
+            LinearGradient(stops: [
+                .init(color: ink.opacity(dark ? 0.18 : 0.105), location: 0),
+                .init(color: ink.opacity(dark ? 0.12 : 0.085), location: 0.50),
+                .init(color: ink.opacity(dark ? 0.04 : 0.052), location: 1)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .ignoresSafeArea()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: palette)
+    }
+}
+
+struct DouCunMasthead<Accessory: View>: View {
+    @ViewBuilder var accessory: () -> Accessory
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ZStack {
+                    if let mark = UIImage(named: "AppIcon60x60") {
+                        Image(uiImage: mark).resizable().scaledToFit()
+                    } else {
+                        Color.black
+                        Text("DC").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 28, height: 28).clipShape(Circle())
+                .overlay(Circle().stroke(.white, lineWidth: 3))
+                .frame(width: 32, height: 32).accessibilityHidden(true)
+                Text("DouCun").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                accessory()
+            }.padding(.leading, 20).padding(.trailing, 14).padding(.vertical, 4)
+            Divider().opacity(0.55)
+        }
+    }
+}
+
+struct FeatureCard: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 134
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: iconSize, weight: .regular))
+                .foregroundStyle(.primary.opacity(0.70)).frame(height: iconSize + 2)
+                .accessibilityHidden(true)
+            Spacer(minLength: 18)
+            HStack(spacing: 5) {
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.85))
+                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+                .lineSpacing(3).lineLimit(2...)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 7)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(16).frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+        .opacity(enabled ? 1 : 0.58)
+        .background(scheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : .white,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct FeatureGrid<Items: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var single: Bool = false
+    @ViewBuilder var items: () -> Items
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
+                                 count: single || typeSize >= .xxLarge ? 1 : 2), spacing: 14) {
+            items()
+        }.buttonStyle(.plain)
+    }
+}
+
+enum SettingsTopic: String, Identifiable, CaseIterable {
+    case saving = "保存设置", live = "实况照片", appearance = "外观与反馈"
+    case history = "最近保存", diagnostics = "故障记录", privacy = "使用与隐私"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .saving: return "square.and.arrow.down"
+        case .live: return "livephoto"
+        case .appearance: return "paintpalette"
+        case .history: return "photo.on.rectangle"
+        case .diagnostics: return "doc.text.magnifyingglass"
+        case .privacy: return "hand.raised"
+        }
+    }
+    var summary: String {
+        switch self {
+        case .saving: return "自动保存、重复提醒"
+        case .live: return "优先保存实况照片"
+        case .appearance: return "显示模式、主题色与触感"
+        case .history: return "显示记录、清理封面缓存"
+        case .diagnostics: return "记录失败、导出汇总"
+        case .privacy: return "相册权限与网页会话"
+        }
     }
 }

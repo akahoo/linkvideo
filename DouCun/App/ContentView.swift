@@ -7,7 +7,7 @@ struct ContentView: View {
     @StateObject private var clipboard = ClipboardController()
     @AppStorage("autoSaveCopiedLinks") private var automaticSaving = true
     @State private var showBrowser = false
-    @State private var privacyExpanded = false
+    @State private var privacyExpanded = true
     @State private var copiedDiagnostics = false
     @State private var debugStarted = false
     @Environment(\.scenePhase) private var scenePhase
@@ -23,7 +23,6 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var browserAfterSettings = false
     @State private var sharingSession: RecentSaves.SharingSession?
-    @ScaledMetric(relativeTo: .body) private var shareIconSize: CGFloat = 17
     // Reversible presentation flags. Keep both workflows and their data intact.
     @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
     @AppStorage("showHomeWorkDetails") private var showWorkDetails = false
@@ -40,39 +39,36 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                inputSection
-                if store.busy || store.waitingToResume || !store.backgroundSchedulingNotice.isEmpty || (store.inputWarning == nil && !inputChanged && (store.isError || store.stage != .ready || (showTechnicalDetails && !store.diagnostics.isEmpty))) {
-                    statusSection
-                }
-                if !store.historyWarning.isEmpty {
-                    Text(store.historyWarning).font(.footnote).foregroundStyle(.secondary)
-                }
-                if historyEnabled { recentSection }
-                if showWorkDetails && !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
-                Text(verbatim: "版权所有@lokmir")
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden)
-            .background(scheme == .dark ? Color.black : Color(uiColor: .systemGroupedBackground))
-            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
-            .navigationTitle("DouCun")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+            VStack(spacing: 0) {
+                DouCunMasthead {
                     Button { clipboard.suspendAutomaticCheck(); showSettings = true } label: {
-                        Image(systemName: "gearshape").font(.body.weight(.medium))
-                            .frame(width: 36, height: 36)
-                            .modifier(FloatingSurface(shape: Circle()))
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                            .accessibilityLabel("设置")
-                    }
+                        Image(systemName: "gearshape").font(.title3)
+                            .foregroundStyle(Color.primary.opacity(0.72)).frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }.accessibilityLabel("设置")
                 }
+                List {
+                    inputSection
+                    if store.busy || store.waitingToResume || !store.backgroundSchedulingNotice.isEmpty || (store.inputWarning == nil && !inputChanged && (store.isError || store.stage != .ready || (showTechnicalDetails && !store.diagnostics.isEmpty))) {
+                        statusSection
+                    }
+                    if !store.historyWarning.isEmpty {
+                        Text(store.historyWarning).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if historyEnabled { recentSection }
+                    if showWorkDetails && !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
+                    Text(verbatim: "版权所有@lokmir")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .scrollContentBackground(.hidden)
             }
+            .background(ThemeWash())
+            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings, onDismiss: {
                 if browserAfterSettings {
                     browserAfterSettings = false
@@ -125,7 +121,8 @@ struct ContentView: View {
 
     private var inputSection: some View {
         Section {
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("功能").font(.headline).padding(.leading, 8).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     Image(systemName: "link").foregroundStyle(editing ? accent : Color.secondary)
                     TextField("粘贴链接或分享文案", text: $store.input, axis: .vertical)
@@ -144,39 +141,54 @@ struct ContentView: View {
                 }.disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
                     .frame(minHeight: 52)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                    .background(scheme == .dark ? Color(uiColor: .secondarySystemGroupedBackground) : .white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(editing ? accent : .clear, lineWidth: 1.5).allowsHitTesting(false)
                     }
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: editing)
                 if let warning = store.inputWarning {
                     Label(warning, systemImage: "exclamationmark.circle").font(.footnote)
                 }
-                Button {
-                    editing = false
-                    clipboard.manualSave(store: store, browser: browser)
-                } label: {
+                FeatureGrid(single: !historyEnabled) {
+                    Button {
+                        editing = false
+                        clipboard.manualSave(store: store, browser: browser)
+                    } label: {
+                        FeatureCard(symbol: "square.and.arrow.down", title: "保存到相册",
+                                    detail: "保存视频、图集和实况照片")
+                    }
+                    .disabled(store.busy || clipboard.checking || store.waitingToResume)
+                    .accessibilityIdentifier("save-to-photos")
+                    if historyEnabled {
+                        Button { editing = false; openSharing() } label: {
+                            FeatureCard(symbol: "paperplane", title: "分享",
+                                        detail: store.recent.entries.isEmpty ? "保存作品后即可分享" : "选择原文件或发送到微信")
+                        }
+                        .disabled(store.recent.entries.isEmpty)
+                        .accessibilityHint("打开全部保存项目，自由选择")
+                    }
+                }
+                if store.busy || clipboard.checking {
                     Group {
                         if store.busy && store.stage == .downloading {
                             DownloadAction(downloader: store.downloader)
-                        } else if store.busy || clipboard.checking {
+                        } else {
                             HStack {
                                 ProgressView().tint(.white)
                                 Text(clipboard.checking ? "检查剪贴板" : store.stage.rawValue)
                             }
-                        } else {
-                            Label("保存到相册", systemImage: "photo.badge.plus")
                         }
                     }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 44).background(palette.button, in: Capsule())
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.stage)
-                }.buttonStyle(PrimaryCapsule(color: palette.button, working: store.busy || clipboard.checking)).disabled(store.busy || clipboard.checking || store.waitingToResume)
-                    .accessibilityIdentifier("save-to-photos")
-                if store.busy {
-                    SaveStageProgress(stage: store.stage)
                 }
+                if store.busy { SaveStageProgress(stage: store.stage) }
             }
-            .listRowInsets(EdgeInsets(top: 22, leading: 16, bottom: 18, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         } footer: {
             if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty {
                 Text(clipboard.hint).font(.caption)
@@ -186,20 +198,61 @@ struct ContentView: View {
 
     private var settings: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动保存", "arrow.down.to.line", .blue) }
-                    Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell.fill", .orange) }
-                    Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto", .teal) }
-                } header: { Text("保存") } footer: {
-                    Text("关闭重复提醒后，已保存的项目将直接跳过。实况照片需要作品提供动态片段。")
-                }.disabled(store.busy)
-                Section("外观与反馈") {
-                    AppearanceMenus(appearance: $appearance, palette: $palette)
-                    Toggle(isOn: $haptics) { SettingLabel("保存与选择触感反馈", "waveform", .pink) }
+            VStack(spacing: 0) {
+                DouCunMasthead {
+                    Button("完成") { showSettings = false }.frame(minHeight: 44).padding(.trailing, 6)
                 }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("设置").font(.headline).padding(.leading, 8).accessibilityAddTraits(.isHeader)
+                        FeatureGrid {
+                            ForEach(SettingsTopic.allCases) { topic in
+                                NavigationLink(value: topic) {
+                                    FeatureCard(symbol: topic.symbol, title: topic.rawValue,
+                                                detail: topic == .appearance ? palette.rawValue + " · 显示与触感" : topic.summary)
+                                }
+                            }
+                        }
+                        VStack(spacing: 5) {
+                            Text("DouCun 3.1.0 · Build 33")
+                            Text(verbatim: "版权所有@lokmir")
+                        }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .padding(20).frame(maxWidth: 680)
+                }
+            }
+            .background(ThemeWash())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SettingsTopic.self) { topic in
+                settingsDetail(topic)
+            }
+        }.tint(accent).preferredColorScheme(preferredScheme)
+    }
+
+    private func settingsDetail(_ topic: SettingsTopic) -> some View {
+        Form {
+            switch topic {
+            case .saving:
                 Section {
-                    Toggle(isOn: $historyEnabled) { SettingLabel("显示最近保存", "photo.on.rectangle", .green) }
+                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动保存", "arrow.down.to.line") }
+                    Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
+                } footer: {
+                    Text("关闭重复提醒后，已保存的项目将直接跳过。")
+                }.disabled(store.busy)
+            case .live:
+                Section {
+                    Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
+                } footer: {
+                    Text("作品提供配套动态片段时，优先保存为实况照片。只有静态资源时，保存结果会显示静态数量。")
+                }.disabled(store.busy)
+            case .appearance:
+                Section {
+                    AppearanceMenus(appearance: $appearance, palette: $palette)
+                    Toggle(isOn: $haptics) { SettingLabel("保存与选择触感反馈", "waveform") }
+                }
+            case .history:
+                Section {
+                    Toggle(isOn: $historyEnabled) { SettingLabel("显示最近保存", "photo.on.rectangle") }
                         .onChange(of: historyEnabled) { enabled in if !enabled { store.clearHistory() } }
                     Button(role: .destructive) { confirmClear = true } label: { Label("清空最近记录与封面", systemImage: "trash") }
                         .disabled(store.recent.entries.isEmpty && store.historyWarning.isEmpty)
@@ -210,11 +263,17 @@ struct ContentView: View {
                 } header: { Text("本机缓存") } footer: {
                     Text("仅在本机缓存最近 20 个作品的缩略图与保存信息。关闭后清空缓存，不影响相册和防重复记录。")
                 }.disabled(store.busy)
+            case .diagnostics:
                 DiagnosticsSection(journal: store.journal)
+            case .privacy:
                 privacySection
-            }.navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("完成") { showSettings = false } }
-        }.tint(accent).preferredColorScheme(preferredScheme)
+            }
+        }
+        .scrollContentBackground(.hidden).background(ThemeWash())
+        .navigationTitle(topic.rawValue).navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar { Button("完成") { showSettings = false } }
+        .tint(accent)
     }
 
     private func openSharing(_ cover: RecentSaves.Entry? = nil) {
@@ -234,31 +293,8 @@ struct ContentView: View {
                     .listRowSeparator(.hidden)
             }
         } header: {
-            HStack {
-                Text("最近保存").foregroundStyle(Color.primary)
-                Spacer(minLength: 8)
-                if !store.recent.entries.isEmpty {
-                    Button { openSharing() } label: {
-                        HStack(alignment: .center, spacing: 4) {
-                            Image(systemName: "square.and.arrow.up")
-                                .resizable().scaledToFit()
-                                .frame(width: shareIconSize, height: shareIconSize)
-                            Text("分享")
-                        }
-                        .padding(.horizontal, 13).frame(minHeight: 36)
-                        .modifier(FloatingSurface(shape: Capsule()))
-                        .frame(minHeight: 44, alignment: .center)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(accent)
-                    .accessibilityLabel("分享")
-                    .accessibilityHint("打开全部保存项目，自由选择")
-                }
-            }
-            .font(.body.weight(.semibold))
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .textCase(nil)
+            Text("最近保存").font(.headline).foregroundStyle(Color.primary)
+                .textCase(nil).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -430,13 +466,8 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("实况需网页提供真实动态片段，兼容转换最多保留 3 秒动态；独立视频保持完整长度。分享扩展与主应用使用共享链接时，需要签名包含同一 App Group；未配置时可通过分享页的复制按钮返回保存。")
                     .font(.caption).foregroundStyle(.secondary)
-            } label: { SettingLabel("使用与隐私", "hand.raised.fill", .blue) }
+            } label: { SettingLabel("使用与隐私", "hand.raised") }
             .accessibilityIdentifier("usage-and-privacy")
-        } footer: {
-            VStack(spacing: 5) {
-                Text("DouCun 3.0.1 · Build 32")
-                Text(verbatim: "版权所有@lokmir")
-            }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
         }
     }
 
