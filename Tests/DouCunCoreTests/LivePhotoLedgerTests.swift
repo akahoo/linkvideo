@@ -81,3 +81,38 @@ final class LivePhotoLedgerTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(AlbumSaveLedger.self, from: data))
     }
 }
+
+extension LivePhotoLedgerTests {
+    func testMotionFallbackIsDurableButNotLive() throws {
+        var ledger = AlbumSaveLedger()
+        ledger.recordMotion(photo)
+        ledger.recordMotion(photo)
+        ledger.recordMotion(video)
+        let restored = try JSONDecoder().decode(AlbumSaveLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(restored.motionItemKeys, [photo])
+        XCTAssertTrue(restored.contains(photo))
+        XCTAssertFalse(restored.containsLivePhoto(photo))
+    }
+
+    private func jpeg(_ attributes: String) -> Data {
+        let xmp = Data(("http://ns.adobe.com/xap/1.0/\0<rdf:Description " + attributes + "/>").utf8)
+        return Data([255,216,255,225,0,UInt8(xmp.count+2)]) + xmp + Data([255,217,0,0,0,16]) + Data("ftypisom0000".utf8)
+    }
+
+    func testJPEGWithEmbeddedMP4() {
+        for attrs in [#"GCamera:MicroVideo="1" GCamera:MicroVideoOffset="16""#,
+                      #"Camera:MotionPhoto="1"><Container:Item Item:Length="16" Item:Semantic="MotionPhoto" Item:Mime="video/mp4""#] {
+            let file = jpeg(attrs)
+            XCTAssertEqual(MediaValidation.motionClip(in: file), Data(file.suffix(16)))
+        }
+    }
+
+    func testStillOrMalformedJPEGDoesNotCreateVideo() {
+        for attrs in ["", #"Camera:MicroVideo="0" Camera:MicroVideoOffset="16""#,
+                      #"Camera:MicroVideo="1" Camera:MicroVideoOffset="9999999999999999999""#] {
+            XCTAssertNil(MediaValidation.motionClip(in: jpeg(attrs)))
+        }
+        let file = jpeg(#"GCamera:MicroVideo="1" GCamera:MicroVideoOffset="16""#)
+        for length in 0..<file.count { XCTAssertNil(MediaValidation.motionClip(in: file.prefix(length))) }
+    }
+}

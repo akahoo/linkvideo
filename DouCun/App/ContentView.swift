@@ -214,7 +214,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.1.0 · Build 33")
+                            Text("DouCun 3.1.1 · Build 34")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -243,7 +243,7 @@ struct ContentView: View {
                 Section {
                     Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
                 } footer: {
-                    Text("作品提供配套动态片段时，优先保存为实况照片。只有静态资源时，保存结果会显示静态数量。")
+                    Text("优先保存为实况照片。配对失败时尝试将动态片段存为视频。只有静态图时会显示静态数量。")
                 }.disabled(store.busy)
             case .appearance:
                 Section {
@@ -267,6 +267,26 @@ struct ContentView: View {
                 DiagnosticsSection(journal: store.journal)
             case .privacy:
                 privacySection
+                Section {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        HStack {
+                            SettingLabel("设置软件权限", "gearshape")
+                            Spacer()
+                            Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold))
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("open-app-permissions")
+                    .accessibilityHint("打开系统设置中的 DouCun 页面")
+                } footer: {
+                    Text("请将照片改成:完全访问,从其他App粘贴改为:允许")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .scrollContentBackground(.hidden).background(ThemeWash())
@@ -312,7 +332,7 @@ struct ContentView: View {
                     if !store.photoOutcome.isEmpty {
                         Text(store.photoOutcome).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if preferLive && store.staticCount > 0 && store.livePhotoSavedCount == 0 && store.animatedCount == 0 {
+                    if preferLive && store.staticCount > 0 && store.livePhotoSavedCount == 0 && store.animatedCount == 0 && store.motionVideoCount == 0 {
                         Text("本次未取得可配对的动态片段，已保存静态照片。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -432,7 +452,7 @@ struct ContentView: View {
                 } else if store.liveSavedKeys.contains(key) {
                     Label("实况配对已写入相册", systemImage: "livephoto").font(.caption).foregroundStyle(accent)
                 } else if store.savedKeys.contains(key) {
-                    Label(candidate.kind == .image ? "已保存静态图片" : "已保存到相册", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
+                    Label("已保存到相册", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
                 } else {
                     Text("等待保存 / 可手动重试").font(.caption).foregroundStyle(.secondary)
                 }

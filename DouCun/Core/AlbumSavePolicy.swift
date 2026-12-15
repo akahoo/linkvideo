@@ -101,6 +101,14 @@ public struct AlbumSaveLedger: Codable, Sendable {
     public private(set) var savedItemKeys: [String]
     /// Only keys whose photo+pairedVideo transaction succeeded, never inferred from a static save.
     public private(set) var livePhotoItemKeys: [String]
+    public private(set) var motionItemKeys: [String] = []
+    public mutating func recordMotion(_ key: String) {
+        guard AlbumSavePolicy.isPersistableItemKey(key), key.contains(":image:") else { return }
+        record(key)
+        motionItemKeys.removeAll { $0 == key }
+        motionItemKeys.append(key)
+    }
+
     private var membership: Set<String>
     public var count: Int { savedItemKeys.count }
 
@@ -133,6 +141,7 @@ public struct AlbumSaveLedger: Codable, Sendable {
             let removed = savedItemKeys.removeFirst()
             membership.remove(removed)
             livePhotoItemKeys.removeAll { $0 == removed }
+            motionItemKeys.removeAll { $0 == removed }
         }
     }
 
@@ -147,7 +156,7 @@ public struct AlbumSaveLedger: Codable, Sendable {
         return Array(recent.reversed())
     }
 
-    private enum CodingKeys: String, CodingKey { case savedItemKeys, livePhotoItemKeys }
+    private enum CodingKeys: String, CodingKey { case savedItemKeys, livePhotoItemKeys, motionItemKeys }
 
     /// Bound the retained model even for oversized arrays and ignore malformed
     /// entries without recursively decoding their contents. The caller should
@@ -167,23 +176,27 @@ public struct AlbumSaveLedger: Codable, Sendable {
             buffer.append(key)
             if buffer.count >= Self.maximumRecords * 2 { buffer = Self.sanitizedRecentKeys(buffer) }
         }
-        var live: [String] = []
-        if container.contains(.livePhotoItemKeys), !(try container.decodeNil(forKey: .livePhotoItemKeys)) {
-            var liveArray = try container.nestedUnkeyedContainer(forKey: .livePhotoItemKeys)
-            while !liveArray.isAtEnd {
-                let element = try liveArray.superDecoder()
+        func readKeys(_ field: CodingKeys) throws -> [String] {
+            guard container.contains(field), !(try container.decodeNil(forKey: field)) else { return [] }
+            var keys: [String] = []
+            var array = try container.nestedUnkeyedContainer(forKey: field)
+            while !array.isAtEnd {
+                let element = try array.superDecoder()
                 guard let key = try? element.singleValueContainer().decode(String.self),
-                      AlbumSavePolicy.isPersistableItemKey(key) else { continue }
-                live.append(key)
-                if live.count >= Self.maximumRecords * 2 { live = Self.sanitizedRecentKeys(live) }
+                      AlbumSavePolicy.isPersistableItemKey(key), key.contains(":image:") else { continue }
+                keys.append(key)
+                if keys.count >= Self.maximumRecords * 2 { keys = Self.sanitizedRecentKeys(keys) }
             }
+            return Self.sanitizedRecentKeys(keys)
         }
-        self.init(savedItemKeys: buffer, livePhotoItemKeys: live)
+        self.init(savedItemKeys: buffer, livePhotoItemKeys: try readKeys(.livePhotoItemKeys))
+        motionItemKeys = try readKeys(.motionItemKeys).filter { membership.contains($0) }
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(savedItemKeys, forKey: .savedItemKeys)
+        if !motionItemKeys.isEmpty { try container.encode(motionItemKeys, forKey: .motionItemKeys) }
         // Omit when empty to retain the original on-disk shape for static-only users.
         if !livePhotoItemKeys.isEmpty { try container.encode(livePhotoItemKeys, forKey: .livePhotoItemKeys) }
     }

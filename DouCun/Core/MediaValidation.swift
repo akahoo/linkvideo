@@ -31,6 +31,49 @@ public enum MediaValidation {
         return nil
     }
 
+    // JPEG Motion Photo with a final, contiguous MP4. The caller must validate
+    // both the image and the extracted video track before adding it to Photos.
+    static func motionClip(in data: Data) -> Data? {
+        guard data.count <= maximumImageBytes, data.starts(with: [0xff, 0xd8, 0xff]) else { return nil }
+        let xmp = Data("http://ns.adobe.com/xap/1.0/\0".utf8)
+        var pos = data.startIndex + 2
+        while pos <= data.endIndex - 4 && pos - data.startIndex < 1024 * 1024 {
+            guard data[pos] == 0xff else { return nil }
+            let marker = data[pos + 1]
+            if marker == 0xda || marker == 0xd9 { break }
+            let length = Int(data[pos + 2]) * 256 + Int(data[pos + 3])
+            let end = pos + 2 + length
+            guard length >= 2, end <= data.endIndex else { return nil }
+            defer { pos = end }
+            guard marker == 0xe1, data[(pos+4)..<end].starts(with: xmp),
+                  let xml = String(data: data[(pos+4+xmp.count)..<end], encoding: .utf8) else { continue }
+            func attribute(_ name: String, in text: String) -> String? {
+                let pattern = #"\s"# + name + #"\s*=\s*["']([^"']+)["']"#
+                guard let match = try? NSRegularExpression(pattern: pattern)
+                    .firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                      let range = Range(match.range(at: 1), in: text) else { return nil }
+                return String(text[range])
+            }
+            let bytes: String?
+            if attribute("(?:GCamera|Camera):MotionPhoto", in: xml) == "1" {
+                let tags = xml.split(separator: "<")
+                guard tags.count <= 512 else { return nil }
+                let items = tags.map { String($0.prefix { $0 != ">" }) }
+                guard let item = items.last(where: { attribute("(?:GContainerItem|Item):Semantic", in: $0) == "MotionPhoto" }),
+                      attribute("(?:GContainerItem|Item):Mime", in: item) == "video/mp4" else { return nil }
+                bytes = attribute("(?:GContainerItem|Item):Length", in: item)
+            } else if attribute("(?:GCamera|Camera):MicroVideo", in: xml) == "1" {
+                bytes = attribute("(?:GCamera|Camera):MicroVideoOffset", in: xml)
+            } else { continue }
+            guard let size = Int(bytes ?? ""), size >= 16, size <= data.endIndex - end - 2 else { return nil }
+            let start = data.endIndex - size
+            guard data[start-2] == 0xff, data[start-1] == 0xd9,
+                  hasVideoContainerHeader(data.suffix(size)) else { return nil }
+            return Data(data.suffix(size))
+        }
+        return nil
+    }
+
     public static func hasVideoContainerHeader(_ data: Data) -> Bool {
         let bytes = [UInt8](data.prefix(64))
         guard bytes.count >= 16, String(bytes: bytes[4..<8], encoding: .ascii) == "ftyp" else { return false }

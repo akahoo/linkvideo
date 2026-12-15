@@ -193,18 +193,20 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func remember(_ candidate: VideoCandidate, key: String, live: Bool, assetID: String?) {
+    private func remember(_ candidate: VideoCandidate, key: String, live: Bool, assetID: String?, motionVideo: Bool = false) {
         guard historyEnabled, let work = currentWorkID else { return }
         recent.add(work: work, key: key, cover: thumbnails[key]?.jpegData(compressionQuality: 0.72),
-                   video: candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil, live: live, assetID: assetID, position: candidate.albumIndex ?? candidate.imageIndex)
+                   video: motionVideo || candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil, live: live, assetID: assetID, position: candidate.albumIndex ?? candidate.imageIndex)
         persistHistory()
     }
 
+    private(set) var motionVideoCount = 0
     private(set) var animatedCount = 0
     private(set) var staticCount = 0
     var photoOutcome: String {
         var parts: [String] = []
         if livePhotoSavedCount > 0 { parts.append("实况 \(livePhotoSavedCount) 张") }
+        if motionVideoCount > 0 { parts.append("动态片段转存视频 \(motionVideoCount) 个") }
         if animatedCount > 0 { parts.append("动图 \(animatedCount) 张") }
         if staticCount > 0 { parts.append("静态 \(staticCount) 张") }
         return parts.joined(separator: " · ")
@@ -244,11 +246,11 @@ final class VideoStore: ObservableObject {
             messages: [status] + Array(diagnostics.suffix(15)))
     }
 
-    private enum PhotoSaveOutcome { case standard, animated, live, staticFallback, existingStatic }
+    private enum PhotoSaveOutcome { case standard, animated, motionVideo, live, staticFallback, existingStatic }
 
     func isFullySaved(_ candidate: VideoCandidate) -> Bool {
         let key = itemKey(candidate)
-        return ledger.contains(key) && (!preferLive || !candidate.hasPairedVideo || ledger.containsLivePhoto(key))
+        return ledger.contains(key) && (!preferLive || !candidate.hasPairedVideo || ledger.containsLivePhoto(key) || ledger.motionItemKeys.contains(key))
     }
 
     init() {
@@ -343,9 +345,11 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func recordSuccessfulSave(_ key: String, livePhoto: Bool = false) {
+    private func recordSuccessfulSave(_ key: String, livePhoto: Bool = false, motion: Bool = false) {
         // Must happen immediately after Photos succeeds, even if cancellation arrived during its transaction.
-        if livePhoto { ledger.recordLivePhoto(key) } else { ledger.record(key) }
+        if livePhoto { ledger.recordLivePhoto(key) }
+        else if motion { ledger.recordMotion(key) }
+        else { ledger.record(key) }
         savedKeys = Set(ledger.savedItemKeys); liveSavedKeys = Set(ledger.livePhotoItemKeys)
         do {
             try JSONEncoder().encode(ledger).write(to: ledgerURL(), options: .atomic)
@@ -683,7 +687,7 @@ final class VideoStore: ObservableObject {
         beginBackgroundExecution()
         itemFailureStage = nil
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
-        livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; staticCount = 0
+        livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
         notify("正在准备保存到 iPhone 相册…")
     }
@@ -761,8 +765,11 @@ final class VideoStore: ObservableObject {
                 case .live:
                     recordSuccessfulSave(key, livePhoto: true); savedThisOperation += 1; livePhotoSavedCount += 1
                     liveFallbackKeys.remove(key)
-                case .animated:
-                    recordSuccessfulSave(key); savedThisOperation += 1; animatedCount += 1
+                case .animated, .motionVideo:
+                    recordSuccessfulSave(key, motion: true)
+                    savedThisOperation += 1
+                    if outcome == .animated { animatedCount += 1 } else { motionVideoCount += 1 }
+                    liveFallbackKeys.remove(key)
                 case .standard:
                     if candidate.kind == .image { staticCount += 1 }
                     recordSuccessfulSave(key); savedThisOperation += 1
@@ -773,7 +780,7 @@ final class VideoStore: ObservableObject {
                 case .existingStatic:
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
-                if outcome != .existingStatic { remember(candidate, key: key, live: outcome == .live, assetID: assetID) }
+                if outcome != .existingStatic { remember(candidate, key: key, live: outcome == .live, assetID: assetID, motionVideo: outcome == .motionVideo) }
                 markProcessed(key)
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
@@ -829,46 +836,93 @@ final class VideoStore: ObservableObject {
             videoSeconds = preview.1
             if let frame = preview.0 { thumbnails[key] = UIImage(cgImage: frame) }
         }
-        if preferLive, file.kind == .image, let paired = candidate.pairedVideoURLs.first {
+        var attemptedMotion = false
+        if preferLive, file.kind == .image {
             do {
-                let video = try await downloadValidated(VideoCandidate(
-                    url: paired, source: "Live Photo 配对视频", kind: .video,
-                    alternativeURLs: Array(candidate.pairedVideoURLs.dropFirst())
-                ))
-                defer { TransferFiles.remove(video.url) }
-                let identifier = try await saveLivePhotoPair(photo: file, video: video)
-                diagnostics.append("Live Photo 配对写入完成：匹配标识照片 + 含时间元数据的 MOV。")
-                return (.live, identifier)
+                if let video = try await motionResource(for: file, candidate: candidate) {
+                    attemptedMotion = true
+                    defer { TransferFiles.remove(video.url) }
+                    try Task.checkCancellation()
+                    do {
+                        let id = try await saveLivePhotoPair(photo: file, video: video)
+                        diagnostics.append("Live Photo 配对写入完成。")
+                        return (.live, id)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+                    catch {
+                        diagnostics.append("实况配对失败，尝试保留原动态视频：\(error.localizedDescription)")
+                        let id = try await writeResource(video.url, kind: .video)
+                        return (.motionVideo, id)
+                    }
+                }
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
-                diagnostics.append("Live Photo 配对未完成：\(error.localizedDescription)")
+                attemptedMotion = true
+                diagnostics.append("动态片段未保存：\(error.localizedDescription)")
                 try Task.checkCancellation()
-                if preserveExistingStatic {
-                    diagnostics.append("此项此前已有静态保存记录，本次不重复保存静态图；实况仍可重试。")
-                    return (.existingStatic, nil)
-                }
+                if preserveExistingStatic { return (.existingStatic, nil) }
             }
         }
         try Task.checkCancellation()
         stage = .preparing
         let resource = try await Task.detached(priority: .utility) { try ImageSupport.photosResource(file) }.value
         defer { if resource != file.url { TransferFiles.remove(resource) } }
+        let identifier = try await writeResource(resource, kind: file.kind)
+        if file.kind == .image, ["png", "gif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
+            return (.animated, identifier)
+        }
+        return (attemptedMotion ? .staticFallback : .standard, identifier)
+    }
+
+    @discardableResult
+    private func writeResource(_ resource: URL, kind: MediaKind) async throws -> String? {
         try Task.checkCancellation()
         stage = .writing
         var identifier: String?
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
-            request.addResource(with: file.kind == .image ? .photo : .video, fileURL: resource, options: nil)
+            request.addResource(with: kind == .image ? .photo : .video, fileURL: resource, options: nil)
             identifier = request.placeholderForCreatedAsset?.localIdentifier
         }
-        if file.kind == .image, ["png", "gif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
-            return (.animated, identifier)
-        }
-        return (preferLive && candidate.hasPairedVideo ? .staticFallback : .standard, identifier)
+        return identifier
     }
 
-    @discardableResult
+    private func motionResource(for photo: TemporaryMedia, candidate: VideoCandidate) async throws -> TemporaryMedia? {
+        var downloadError: Error?
+        if let paired = candidate.pairedVideoURLs.first {
+            do {
+                return try await downloadValidated(VideoCandidate(
+                    url: paired, source: "Live Photo 配对视频", kind: .video,
+                    alternativeURLs: Array(candidate.pairedVideoURLs.dropFirst())
+                ))
+            } catch is CancellationError { throw CancellationError() }
+            catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+            catch { downloadError = error }
+        }
+        try Task.checkCancellation()
+        let clip = try await Task.detached(priority: .utility) { () -> TemporaryMedia? in
+            guard photo.url.pathExtension.lowercased() == "jpg" || photo.url.pathExtension.lowercased() == "jpeg",
+                  let data = MediaValidation.motionClip(in: try Data(contentsOf: photo.url, options: .mappedIfSafe)) else { return nil }
+            let url = try TransferFiles.newURL(extension: "mp4")
+            try data.write(to: url, options: .atomic)
+            return TemporaryMedia(url: url, kind: .video, bytes: Int64(data.count))
+        }.value
+        guard let clip else {
+            if let downloadError { throw downloadError }
+            return nil
+        }
+        do {
+            try Task.checkCancellation()
+            try await validateVideo(clip.url)
+            diagnostics.append("已验证 JPEG 内嵌动态视频。")
+            return clip
+        } catch {
+            TransferFiles.remove(clip.url)
+            throw error
+        }
+    }
+
     private func saveLivePhotoPair(photo: TemporaryMedia, video: TemporaryMedia) async throws -> String? {
         stage = .preparing
         let resources = try await LivePhotoBuilder.prepare(photoURL: photo.url, videoURL: video.url)
