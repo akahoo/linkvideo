@@ -8,7 +8,8 @@ import org.json.*;
 
 final class Store {
     final SharedPreferences p;
-    Store(Context context){p=context.getSharedPreferences("settings",0);}
+    final Context context;
+    Store(Context context){this.context=context.getApplicationContext();p=context.getSharedPreferences("settings",0);}
     boolean on(String key){return p.getBoolean(key,true);}
     JSONArray array(String key){
         try{return new JSONArray(p.getString(key,"[]"));}catch(Exception e){return new JSONArray();}
@@ -20,8 +21,16 @@ final class Store {
         p.edit().putString(key,next.toString()).apply();
     }
     void fail(String reason){
-        if(on("logs"))add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  "+reason,100);
+        if(!on("logs"))return; add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  "+reason,100);
+        Report.export(this);
     }
+    void checkpoint(JSONArray tasks,String key,String url,String state){
+        SharedPreferences.Editor edit=p.edit();
+        if(tasks.length()==0)edit.remove("todo").remove("work").remove("source").remove("state");
+        else edit.putString("todo",tasks.toString()).putString("work",key).putString("source",url).putString("state",state);
+        edit.commit();
+    }
+    void clearTask(){checkpoint(new JSONArray(),"","","");}
     void record(String work,String id,Uri uri,boolean video,long duration)throws Exception{
         add("saved",work+"."+id,5000);
         if(!on("history"))return;
@@ -37,6 +46,13 @@ final class Store {
             for(int j=0;j<previous.length();j++)if(!id.equals(previous.getJSONObject(j).optString("id")))items.put(previous.getJSONObject(j));
         }
         items.put(new JSONObject().put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration));
+        ArrayList<JSONObject> ordered=new ArrayList<>();
+        for(int i=0;i<items.length();i++)ordered.add(items.getJSONObject(i));
+        ordered.sort(Comparator.comparingInt(o->{
+            String n=o.optString("id","1p");
+            return Integer.parseInt(n.substring(0,n.length()-1))*2+(n.endsWith("m")?1:0);
+        }));
+        next.getJSONObject(0).put("items",new JSONArray(ordered));
         p.edit().putString("recent",next.toString()).apply();
     }
 }

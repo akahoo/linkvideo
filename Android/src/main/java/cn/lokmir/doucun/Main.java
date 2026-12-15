@@ -31,6 +31,13 @@ public class Main extends Activity {
     int ink,sub,card,accent;
     WebView web;
     int epoch;
+    Thread reader;
+    JSONObject snapshot;
+    String expected="",source="",route="";
+    boolean alternate;
+    int httpStatus;
+    boolean failed;
+
     final String[] topics={"保存设置","实况照片","外观与反馈","最近保存","故障记录","使用与隐私"};
     final String[] details={"自动保存、重复提醒","保存动态片段","显示模式、主题色与触感","显示记录、清理封面缓存","记录失败、导出汇总","软件权限与网页会话"};
     final String[] tones={"深海青","靛蓝","莓紫"}, modes={"跟随系统","浅色","深色"};
@@ -38,11 +45,53 @@ public class Main extends Activity {
     final LinkedHashMap<Uri,JSONObject> selected=new LinkedHashMap<>();
     final ArrayList<Uri> queue=new ArrayList<>();
     int step;
-    boolean awaiting;
+    boolean awaiting,queueWx;
+    long clipStamp;
+    boolean deferred,autoInput,refreshing;
+    String waiting="";
+    boolean pending(){return db.p.contains("todo");}
+    void continueTask(String only){
+        if(Transfer.busy||loading)return;
+        String pageUrl=db.p.getString("source","");
+        if(!Parser.allowed(pageUrl,false)){toast("作品地址已失效，请放弃后重新粘贴");return;}
+        wasBusy=true;
+        Transfer.begin(this,db.array("todo"),db.p.getString("work",""),PublicPage.MOBILE,pageUrl,only);
+    }
+    void controls(){
+        if(!Transfer.busy||Transfer.stop)return;
+        dialog("保存任务").setItems(new String[]{"暂停保存","取消当前保存"},(d,i)->Transfer.halt(i==1)).show();
+    }
+    void recovery(){
+        JSONArray tasks=db.array("todo");
+        String[] labels=new String[tasks.length()+3];
+        labels[0]="继续保存全部";labels[1]="刷新地址后重试";labels[2]="放弃未完成任务";
+        for(int n=0;n<tasks.length();n++)labels[n+3]="重试"+Tasks.label(tasks.optJSONObject(n).optString("id"));
+        dialog("剩余 "+tasks.length()+" 项").setItems(labels,(d,i)->{
+            if(i==2){db.clearTask();Transfer.status="";failed=false;show("主页");drain();return;}
+            if(i==1){refreshing=true;input.setText(db.p.getString("source",""));save();return;}
+            continueTask(i==0?null:tasks.optJSONObject(i-3).optString("id"));
+        }).setNegativeButton("稍后",null).show();
+    }
+    void drain(){
+        if(!resumed||!page.equals("主页")||loading||Transfer.busy||pending()||!hasWindowFocus())return;
+        if(!waiting.isEmpty()){
+            String text=waiting;waiting="";input.setText(text);if(db.on("auto"))save();return;
+        }
+        if(!deferred||!db.on("auto"))return;
+        deferred=false;
+        if(input.length()!=0&&!input.getText().toString().equals(lastClip)&&!autoInput)return;
+        String link=Parser.link(clipboard());
+        long t=0;
+        try{ClipDescription info=getSystemService(ClipboardManager.class).getPrimaryClipDescription();
+            if(info!=null)t=info.getTimestamp();}catch(Exception ignored){}
+        if(Tasks.newCopy(lastClip,clipStamp,link,t)){
+            clipStamp=t;lastClip=link;input.setText(link);autoInput=true;save();
+        }
+    }
     final Runnable update=()->{
         if(!page.equals("主页")||isDestroyed())return;
-        if(Transfer.busy){wasBusy=true;progress.setText(Transfer.status+"   停止");}
-        else{if(wasBusy){buzz();wasBusy=false;if(Transfer.status.contains("失败")||Transfer.status.contains("已停止")){if(input.length()==0)input.setText(retry);}}show("主页");}
+        if(Transfer.busy){wasBusy=true;progress.setText(Transfer.status+"   管理");}
+        else{if(wasBusy){buzz();wasBusy=false;if(Transfer.status.contains("失败")||Transfer.status.contains("已停止")){if(input.length()==0)input.setText(retry);}}show("主页");host.post(this::drain);}
     };
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w,h);}
@@ -86,7 +135,8 @@ public class Main extends Activity {
     void incoming(Intent i){
         if(Intent.ACTION_SEND.equals(i.getAction())){
             String s=i.getStringExtra(Intent.EXTRA_TEXT);i.setAction(null);
-            if(s!=null&&!Transfer.busy&&!loading){
+            if(s!=null&&(Transfer.busy||loading||pending())){waiting=s;toast("当前任务结束后处理");return;}
+            if(s!=null){
                 show("主页");input.setText(s);lastClip=Parser.link(s);
                 if(db.on("auto"))input.post(this::save);
             }
@@ -95,25 +145,25 @@ public class Main extends Activity {
     protected void onResume(){super.onResume();resumed=true;checkClip=true;}
     protected void onPause(){resumed=false;super.onPause();}
     protected void onStop(){
-        if(Transfer.busy&&!db.on("background")&&!isChangingConfigurations())Transfer.stop=true;
+        if(Transfer.busy&&!Transfer.stop&&!db.on("background")&&!isChangingConfigurations())Transfer.halt(false);
         super.onStop();
     }
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(!focus||!checkClip||!resumed)return;
-        checkClip=false;
-        if(db.on("auto")&&page.equals("主页")&&!loading&&!Transfer.busy&&input.length()==0){
-            String link=Parser.link(clipboard());
-            if(link!=null&&!link.equals(lastClip)){
-                lastClip=link;input.setText(link);save();
+        if(!focus||!resumed)return;
+        if(checkClip){
+            checkClip=false;deferred=db.on("auto");
+            if(!Transfer.busy&&pending()&&"running".equals(db.p.getString("state",""))&&page.equals("主页")){
+                continueTask(null);return;
             }
         }
+        drain();
     }
     String clipboard(){
         try{
             ClipData c=getSystemService(ClipboardManager.class).getPrimaryClip();
             if(c!=null&&c.getItemCount()>0&&c.getItemAt(0).getText()!=null)return c.getItemAt(0).getText().toString();
-        }catch(Exception ignored){}
+        }catch(Exception ignored){toast("无法读取剪贴板，请手动粘贴或检查权限");}
         return "";
     }
     protected void onDestroy(){
@@ -164,7 +214,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.0.0  ·  Build 1\n版权所有@lokmir");break;
+                centered("DouCun Android 1.1.0  ·  Build 2\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -193,7 +243,7 @@ public class Main extends Activity {
     }
     View tile(int i){return tile(i,topics[i],i==2?tones[db.p.getInt("tone",0)]+" · 显示与触感":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
-        LinearLayout box=column();box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
+        LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
         TextView t=label(title+" ›",16,ink,true);t.setPadding(0,dp(17),0,dp(6));box.addView(t);
         TextView description=label(text,13,sub,false);description.setMinLines(2);box.addView(description);
@@ -201,8 +251,8 @@ public class Main extends Activity {
     }
     void pair(View a,View b){
         LinearLayout r=row();r.setBaselineAligned(false);
-        r.addView(a,new LinearLayout.LayoutParams(0,-1,1));
-        if(b!=null){r.addView(new Space(this),dp(12),1);r.addView(b,new LinearLayout.LayoutParams(0,-1,1));}
+        r.addView(a,new LinearLayout.LayoutParams(0,-2,1));
+        if(b!=null){r.addView(new Space(this),dp(12),1);r.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
         add(r,12);
     }
     void home(){
@@ -214,7 +264,7 @@ public class Main extends Activity {
             if(loading)return; if(input.length()>0)input.setText("");else input.setText(clipboard());
         });
         input.addTextChangedListener(new android.text.TextWatcher(){
-            public void afterTextChanged(android.text.Editable e){paste.setText(e.length()==0?"粘贴":"清空");}
+            public void afterTextChanged(android.text.Editable e){autoInput=false;paste.setText(e.length()==0?"粘贴":"清空");}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
         });
@@ -222,11 +272,13 @@ public class Main extends Activity {
         JSONArray recent=db.array("recent");
         pair(tile(0,"保存到相册","保存视频、图集和动态片段",this::save),
             db.on("history")?tile(7,"分享",recent.length()>0?"选择原文件或发送到微信":"保存作品后即可分享",()->share(null)):null);
-        progress=action(Transfer.status,()->{if(Transfer.busy)Transfer.stop=true;else if(loading){closeWeb();progress.setText("已取消");}});
+        progress=action(Transfer.status,()->{if(failed&&!loading&&!Transfer.busy){save();return;}if(Transfer.busy)controls();else if(loading){closeWeb();refreshing=false;progress.setText("已取消");}});
         add(progress,4);
         if(!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
-        if(Transfer.busy){progress.setText(Transfer.status+"   停止");wasBusy=true;}
+        if(Transfer.busy){progress.setText(Transfer.status+"   管理");wasBusy=true;}
+        if(!Transfer.busy&&pending())option("继续保存或单项重试",db.array("todo").length()+" 项",this::recovery);
         if(!warning.isEmpty())note(warning);
+        if(deferred)host.post(this::drain);
         if(db.on("history")){
             LinearLayout r=row();r.addView(label(" 最近保存",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
             r.addView(action("分享",()->share(null)));add(r,14);
@@ -268,7 +320,7 @@ public class Main extends Activity {
     AlertDialog.Builder dialog(String s){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(s);}
     void clear(String name,String key){
         option(name,"",()->dialog(name).setMessage("清除本机记录，不影响相册和防重复记录。").setNegativeButton("取消",null)
-            .setPositiveButton("清除",(d,i)->{db.p.edit().remove(key).apply();show(page);}).show());
+            .setPositiveButton("清除",(d,i)->{db.p.edit().remove(key).apply();if(key.equals("errors"))Report.export(db);show(page);}).show());
     }
     void settings(String name){
         switch(name){
@@ -278,7 +330,8 @@ public class Main extends Activity {
                 option("系统通知设置","",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
                 note("网页解析期间请保持前台。后台下载需要显示服务通知，省电策略可能中断任务。");break;
             case "实况照片":
-                toggle("同时保存动态片段","motion");note("作品提供动态片段时，将照片和视频分别保存。没有动态资源时只能保存静态图。");break;
+                toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
+                note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
             case "外观与反馈":
                 pick("显示模式","mode",modes);pick("主题色","tone",tones);toggle("保存与选择触感反馈","haptic");break;
             case "最近保存":
@@ -289,24 +342,45 @@ public class Main extends Activity {
                     try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"DouCun.txt"),9);}
                     catch(Exception e){toast("没有可用的文件管理器");}
                 });
+                option("分享故障汇总","",()->{
+                    try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,Report.text(db)),"分享故障汇总"));}
+                    catch(Exception e){toast("无法打开分享菜单");}
+                });
+                boolean connected=db.p.contains("tree");
+                option(connected?"更换自动导出文件夹":"选择自动导出文件夹","",()->{
+                    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(3|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),10);}
+                    catch(Exception e){toast("系统不支持选择文件夹");}
+                });
+                if(connected){
+                    option("立即更新汇总","",()->{Report.export(db);toast("正在更新汇总");});
+                    option("停止自动导出","",()->{disconnect();show(page);});
+                    note(db.p.getString("exportState","已连接")+" · 文件夹中的已有文件将保留。");
+                }
                 clear("清空故障记录","errors");for(int i=0;i<logs.length();i++)note(logs.optString(i));break;
             default:
                 option("设置软件权限","",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
                 note("请允许通知和所需的剪贴板访问。保存本应用创建的照片和视频无需读取整个相册。");
                 option("清除网页会话","",()->{CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();toast("已清除网页会话");});
-                note("仅在前台检查抖音分享链接。网页在本机解析，媒体直接从作品来源下载。最近记录保留相册地址，防重复记录最多保留 5000 项。仅保存有权使用的公开内容。");
+                note("仅在前台检查抖音分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近记录保留相册地址，防重复记录最多保留 5000 项。仅保存有权使用的公开内容。");
         }
     }
     void save(){
         if(loading||Transfer.busy||input==null)return;
+        if(pending()&&!refreshing){recovery();return;}
+        if(input.length()==0){
+            String pasted=Parser.link(clipboard());
+            if(pasted!=null)input.setText(pasted);
+        }
         String link=Parser.link(input.getText().toString());
         if(link==null){toast("请粘贴一条抖音作品链接");return;}
         lastClip=link;warning="";Transfer.status="";loading=true;
+        failed=false;alternate=false;snapshot=null;expected=Parser.work(link);route="分享页";httpStatus=0;
+        progress.setTextSize(16);
         input.setEnabled(false);progress.setMinHeight(dp(46));progress.setText("正在解析作品   取消");
         int token=++epoch;
         try{
             web=new WebView(this);WebSettings settings=web.getSettings();
-            settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+            settings.setUserAgentString(PublicPage.MOBILE);settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
             settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
             settings.setMediaPlaybackRequiresUserGesture(true);
             host.addView(web,0,new FrameLayout.LayoutParams(-1,-1));web.setAlpha(0);
@@ -318,12 +392,44 @@ public class Main extends Activity {
                 public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){return !Parser.allowed(r.getUrl().toString(),false);}
                 public void onPageStarted(WebView v,String url,Bitmap icon){
                     if(!Parser.allowed(url,false)){v.stopLoading();return;}
+                    String found=Parser.work(url);
+                    if(!found.isEmpty()&&!expected.isEmpty()&&!expected.equals(found)){v.stopLoading();return;}
+                    if(!found.isEmpty())expected=found;
                     if(!early)try{v.evaluateJavascript(script("MediaCapture.js"),null);}catch(Exception ignored){}
                 }
             });
-            web.loadUrl(link);
-            host.postDelayed(()->poll(token,link,probe,0),1500);
-            host.postDelayed(()->{if(token==epoch)failure("解析超时，请检查网络后重试");},30000);
+            String extract=script("Snapshot.js");
+            reader=new Thread(()->{
+                PublicPage page=new PublicPage(link);
+                try{page.fetch();}catch(Exception ignored){}
+                runOnUiThread(()->{
+                    if(token!=epoch)return;
+                    httpStatus=page.status;
+                    String id=Parser.work(page.url);
+                    if(!expected.isEmpty()&&!id.isEmpty()&&!id.equals(expected)){failure("作品编号发生变化");return;}
+                    if(!id.isEmpty())expected=id;
+                    source=id.isEmpty()?link:page.url;
+                    if(page.html.isEmpty()){browse(source,probe);return;}
+                    String js="("+extract+")("+JSONObject.quote(page.html)+","+JSONObject.quote(source)+
+                        ",(window,document,location)=>"+probe+")";
+                    web.evaluateJavascript(js,value->{
+                        if(token!=epoch)return;
+                        try{
+                            JSONObject r=new JSONObject(value);
+                            JSONArray items=Parser.plan(r,db.on("motion"));
+                            if(items.length()>0&&source.equals(r.optString("page"))){
+                                if(!r.optBoolean("hasStructuredImages")||!db.on("motion")){
+                                    accept(r,items);return;
+                                }
+                                snapshot=r;
+                            }
+                        }catch(JSONException ignored){}
+                        browse(source,probe);
+                    });
+                });
+            },"DouCunPage");
+            reader.start();
+            host.postDelayed(()->{if(token==epoch){reader.interrupt();browse(link,probe);}},10500);
         }catch(Exception e){failure("无法加载解析组件，请更新 Android 系统 WebView");}
     }
     String script(String name)throws IOException{
@@ -331,6 +437,40 @@ public class Main extends Activity {
             byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
             return out.toString("UTF-8");
         }
+    }
+    void browse(String url,String probe){
+        int token=++epoch;
+        web.loadUrl(url);
+        host.postDelayed(()->poll(token,url,probe,0),1200);
+        host.postDelayed(()->{if(token==epoch)finishPage(url,probe,"网页加载超时");},16000);
+    }
+    void accept(JSONObject r,JSONArray tasks){
+        String url=r.optString("page"),key=Parser.work(url);
+        warning=r.optString("diagnostic","");
+        closeWeb();
+        if(refreshing){
+            refreshing=false;
+            JSONArray old=db.array("todo");
+            String work=db.p.getString("work","");
+            if(!key.isEmpty()&&!work.equals(key)){failure("作品编号发生变化");return;}
+            JSONArray renewed=new JSONArray();
+            for(int i=0;i<old.length();i++){
+                JSONObject item=old.optJSONObject(i);
+                JSONObject fresh=Tasks.select(tasks,item.optString("id")).optJSONObject(0);
+                renewed.put(fresh==null?item:fresh);
+            }
+            start(renewed,work,PublicPage.MOBILE,url);return;
+        }
+        prepare(tasks,key.isEmpty()?Integer.toHexString(lastClip.hashCode()):key,PublicPage.MOBILE,url);
+    }
+    void finishPage(String url,String probe,String message){
+        String next=PublicPage.canonical(url);
+        if(!alternate&&next!=null&&Parser.work(next).equals(expected)){
+            alternate=true;route="作品页";progress.setText("正在尝试作品页   取消");
+            browse(next,probe);return;
+        }
+        if(snapshot!=null)try{accept(snapshot,Parser.plan(snapshot,db.on("motion")));return;}catch(JSONException ignored){}
+        failure(message);
     }
     void poll(int token,String link,String script,int round){
         if(token!=epoch)return;
@@ -340,23 +480,32 @@ public class Main extends Activity {
             try{
                 JSONObject r=new JSONObject(s);
                 String url=r.getString("page"),key=Parser.work(url);
-                if(!Parser.allowed(url,false)||!url.equals(web.getUrl())||(!Parser.work(link).isEmpty()&&!Parser.work(link).equals(key)))throw new JSONException("page");
+                if(!Parser.allowed(url,false)||!url.equals(web.getUrl())||(!expected.isEmpty()&&!expected.equals(key)))throw new JSONException("page");
                 JSONArray tasks=Parser.plan(r,db.on("motion"));
                 String hint=r.optString("diagnostic","");
                 if(!hint.isEmpty()&&hint.length()<400)message=hint;
                 if(tasks.length()>0 && round>=2 && (round>=9||(!r.optBoolean("workResponsePending")&&hint.isEmpty()))){
-                    String ua=web.getSettings().getUserAgentString();
-                    closeWeb();warning=hint;prepare(tasks,key.isEmpty()?Integer.toHexString(link.hashCode()):key,ua,url);return;
+                    if(snapshot!=null && !r.optBoolean("hasStructuredImages"))accept(snapshot,Parser.plan(snapshot,db.on("motion")));
+                    else accept(r,tasks);
+                    return;
+                }
+                if(tasks.length()==0&&!r.optBoolean("workResponsePending")&&round>=3&&hint.contains("页面当前显示")){
+                    finishPage(url,script,"抖音网页未提供可保存的媒体");return;
                 }
             }catch(Exception ignored){}
-            if(round>=17)failure(message);else host.postDelayed(()->poll(token,link,script,round+1),950);
+            if(round>=11)finishPage(link,script,message);else host.postDelayed(()->poll(token,link,script,round+1),950);
         });
     }
     void closeWeb(){
-        epoch++;loading=false;if(input!=null)input.setEnabled(true);
+        epoch++;loading=false;snapshot=null;if(reader!=null){reader.interrupt();reader=null;}if(input!=null)input.setEnabled(true);
         if(web!=null){host.removeView(web);web.stopLoading();web.destroy();web=null;}
     }
-    void failure(String reason){closeWeb();db.fail("网页解析失败");progress.setText(reason);}
+    void failure(String reason){
+        closeWeb();refreshing=false;failed=true;
+        db.fail(route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason);
+        progress.setTextSize(14);
+        progress.setText((reason.length()>36?"暂未取得媒体地址":reason)+" · 点击重试");
+    }
     void prepare(JSONArray tasks,String key,String ua,String url){
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("saved"),fresh=new JSONArray();
         for(int i=0;i<old.length();i++)known.add(old.optString(i));
@@ -414,10 +563,10 @@ public class Main extends Activity {
         footer.addView(hint,-1,dp(30));
         send=action("分享",()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());
-            if(i==0||list.size()==1)dispatch(list,i==1);
-            else dialog("分享到微信").setMessage("微信可能只接收第一项，混合文件建议逐个分享。")
-                .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);step=0;next();})
-                .setNeutralButton("一次分享全部",(a,b)->dispatch(list,true)).setNegativeButton("取消",null).show();
+            if(list.size()==1)dispatch(list,i==1);
+            else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
+                .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
+                .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
         }).show());
         send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);footer.addView(send,-1,dp(50));
         root.addView(footer,-1,-2);mark();
@@ -493,7 +642,7 @@ public class Main extends Activity {
         FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(64),dp(44),Gravity.END|Gravity.TOP);
         f.setMargins(0,dp(50),dp(14),0);content.addView(close,f);
     }
-    void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),true);}
+    void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),queueWx);}
     void dispatch(ArrayList<Uri> list,boolean wx){
         if(list.isEmpty())return;
         try{
@@ -516,8 +665,21 @@ public class Main extends Activity {
             startActivityForResult(wx?i:Intent.createChooser(i,"分享原文件"),7);
         }catch(Exception e){awaiting=false;toast("无法分享，请检查相册原件或改用单项分享");}
     }
+    void disconnect(){
+        String tree=db.p.getString("tree","");
+        db.p.edit().remove("tree").remove("reportFile").remove("exportState").apply();
+        if(!tree.isEmpty())try{getContentResolver().releasePersistableUriPermission(Uri.parse(tree),3);}catch(Exception ignored){}
+    }
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==10&&result==RESULT_OK&&data!=null&&data.getData()!=null){
+            try{
+                Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,data.getFlags()&3);
+                if(!uri.toString().equals(db.p.getString("tree","")))disconnect();
+                db.p.edit().putString("tree",uri.toString()).remove("reportFile").apply();
+                Report.export(db);show(page);
+            }catch(Exception e){toast("未能保存文件夹授权");}
+        }
         if(request==9&&result==RESULT_OK&&data!=null){
             try(OutputStream out=getContentResolver().openOutputStream(data.getData())){
                 JSONArray a=db.array("errors");
@@ -527,7 +689,7 @@ public class Main extends Activity {
         }
         if(request==7&&awaiting&&!queue.isEmpty()){
             awaiting=false;boolean last=step==queue.size()-1;
-            dialog("第 "+(step+1)+" / "+queue.size()+" 项").setMessage("请确认微信是否已发送该项。")
+            dialog("第 "+(step+1)+" / "+queue.size()+" 项").setMessage("请确认是否已发送该项。")
                 .setNegativeButton("结束",null).setNeutralButton("重试本项",(d,i)->next())
                 .setPositiveButton(last?"完成":"分享下一项",(d,i)->{if(!last){step++;next();}}).show();
         }

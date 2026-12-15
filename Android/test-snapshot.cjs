@@ -1,0 +1,12 @@
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const snapshot=fs.readFileSync(__dirname+'/src/main/assets/Snapshot.js','utf8');
+const probe=fs.readFileSync(__dirname+'/../DouCun/Resources/VideoProbe.js','utf8');
+const run=Function('html','page','return ('+snapshot+')(html,page,(window,document,location)=>'+probe+')');
+const page='https://www.iesdouyin.com/share/video/7251234567890123456/';
+const data='{"aweme_id":7251234567890123456,"video":{"play_addr":{"url_list":["https://a.douyinvod.com/video/demo.mp4"]}}}';
+const html='<script>window._ROUTER_DATA = '+data+';</script><p>抱歉出错了</p>';
+assert.equal(run(html,page).candidates.length,1);
+assert.equal(run(html,page.replace('725','726')).candidates.length,0);
+assert.equal(run('<script>throw Error()</script>抱歉出错了',page).candidates.length,0);
+assert.equal(run('<script id="RENDER_DATA">'+encodeURIComponent(data.replace('7251234567890123456','"7251234567890123456"'))+'</script>',page).candidates.length,1);
+console.log('4 snapshot checks passed');
