@@ -113,6 +113,9 @@ public class Transfer extends Service {
     void save(JSONObject task)throws Exception{
         boolean video=task.getBoolean("video");
         JSONArray urls=task.getJSONArray("urls");
+        // Recheck pending downloads persisted by earlier versions as well.
+        if(video)urls=Parser.videoURLs(urls);
+        if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
         Exception error=new Problem("没有可用地址");
         File tmp=File.createTempFile("media",".part",getCacheDir());
         String id=task.getString("id");
@@ -222,6 +225,8 @@ public class Transfer extends Service {
     void download(String raw,File file,boolean video)throws IOException{
         for(int hop=0;hop<7;hop++){
             if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
+            if(video && Parser.watermarked(java.net.URI.create(raw)))
+                throw new Problem("跳转到了带水印的视频地址，请刷新作品重试");
             URL url=new URL(raw);
             HttpURLConnection h=(HttpURLConnection)url.openConnection();
             active=h;h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setInstanceFollowRedirects(false);

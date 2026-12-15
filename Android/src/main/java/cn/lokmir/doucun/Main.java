@@ -214,7 +214,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.1.0  ·  Build 2\n版权所有@lokmir");break;
+                centered("DouCun Android 1.1.1  ·  Build 3\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
