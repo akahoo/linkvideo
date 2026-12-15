@@ -139,3 +139,32 @@ final class RefreshedVideoTests: XCTestCase {
         XCTAssertTrue(VideoDownloadPolicy.refreshedURLs(workID: "123456789", page: page, candidates: [indexed], attempted: [old]).isEmpty)
     }
 }
+
+final class ShareContinuationTests: XCTestCase {
+    func testPromptOnceAfterForegroundAndDismissal() {
+        var state = ShareContinuation(id: URL(fileURLWithPath: "/batch"))
+        state.finish(completed: true, failed: false, index: 0, count: 2)
+        XCTAssertNil(state.takeNext(active: true))
+        state.sheetClosed()
+        XCTAssertNil(state.takeNext(active: false))
+        XCTAssertEqual(state.takeNext(active: true), 1)
+        XCTAssertNil(state.takeNext(active: true))
+    }
+
+    func testLateCompletionAfterDismissal() {
+        var state = ShareContinuation(id: URL(fileURLWithPath: "/batch"))
+        state.sheetClosed()
+        XCTAssertNil(state.takeNext(active: true))
+        state.finish(completed: true, failed: false, index: 1, count: 4)
+        XCTAssertEqual(state.takeNext(active: true), 2)
+    }
+
+    func testNoPromptForCancelFailureBatchOrLast() {
+        for (completed, failed, index) in [(false, false, 0), (true, true, 0), (true, false, nil), (true, false, 1)] as [(Bool, Bool, Int?)] {
+            var state = ShareContinuation(id: URL(fileURLWithPath: "/batch"))
+            state.finish(completed: completed, failed: failed, index: index, count: 2)
+            state.sheetClosed()
+            XCTAssertNil(state.takeNext(active: true))
+        }
+    }
+}

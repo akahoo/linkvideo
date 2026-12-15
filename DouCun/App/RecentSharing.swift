@@ -69,6 +69,9 @@ struct RecentSharing: View {
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
     @State private var chooseFileMode = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var continuation: ShareContinuation?
+    @State private var promptNext: Int?
     @State private var fileIndex: Int?
     @State private var showShareOptions = false
     @State private var notice: String?
@@ -126,7 +129,7 @@ struct RecentSharing: View {
                         Text(notice ?? "原文件逐个分享 · 第 \(index + 1) / \(selected.count) 项")
                             .font(.footnote).foregroundStyle(.secondary)
                         HStack {
-                            Button("结束") { fileIndex = nil; notice = nil }
+                            Button("结束") { endSequence() }
                             Spacer()
                             Button("重试本项") { prepare(.singleFile, index: index) }
                             if index + 1 < selected.count {
@@ -164,17 +167,44 @@ struct RecentSharing: View {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
             } message: { Text(failure ?? "") }
-            .onChange(of: selected) { _ in fileIndex = nil; notice = nil }
+            .alert("继续分享下一项？", isPresented: Binding(
+                get: { promptNext != nil }, set: { if !$0 { promptNext = nil } }
+            ), presenting: promptNext) { next in
+                Button("分享下一项") { prepare(.singleFile, index: next) }
+                Button("稍后", role: .cancel) {}
+            } message: { next in
+                Text("下一项是第 \(next + 1) 项，共 \(selected.count) 项。还剩 \(selected.count - next) 项。")
+            }
+            .onChange(of: selected) { _ in endSequence() }
+            .onChange(of: scenePhase) { _ in offerNext() }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil
+                continuation?.sheetClosed()
+                offerNext()
             }) { files in
-                OriginalActivity(batch: files) { error in
+                OriginalActivity(batch: files) { completed, error in
+                    guard continuation?.id == files.id else { return }
+                    continuation?.finish(completed: completed, failed: error != nil, index: fileIndex, count: selected.count)
                     if let error { notice = "分享未完成：" + error.localizedDescription }
                     batch = nil
+                    offerNext()
                 }
             }
         }.onDisappear { task?.cancel() }
+    }
+
+    private func offerNext() {
+        if let next = continuation?.takeNext(active: scenePhase == .active) {
+            promptNext = next
+        }
+    }
+
+    private func endSequence() {
+        continuation = nil
+        promptNext = nil
+        fileIndex = nil
+        notice = nil
     }
 
     private enum Route { case files, media, singleFile }
@@ -186,6 +216,7 @@ struct RecentSharing: View {
         }
         guard ids.indices.contains(index) else { return }
         let items = route == .singleFile ? [ids[index]] : ids
+        continuation = nil
         progress = "准备原件…"
         notice = nil
         task = Task { @MainActor in
@@ -195,6 +226,7 @@ struct RecentSharing: View {
                     progress = "正在读取 \($0 + index) / \(ids.count)"
                 }
                 if route == .singleFile && ids.count > 1 { fileIndex = index }
+                continuation = ShareContinuation(id: files.id)
                 activeFolder = files.id
                 batch = files
             } catch {
@@ -290,7 +322,7 @@ private struct OriginalBatch: Identifiable {
 private struct OriginalActivity: UIViewControllerRepresentable {
     let batch: OriginalBatch
 
-    let finished: (Error?) -> Void
+    let finished: (Bool, Error?) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller: UIActivityViewController
@@ -301,8 +333,8 @@ private struct OriginalActivity: UIViewControllerRepresentable {
             let config = UIActivityItemsConfiguration(itemProviders: Self.providers(for: batch))
             controller = UIActivityViewController(activityItemsConfiguration: config)
         }
-        controller.completionWithItemsHandler = { _, _, _, error in
-            DispatchQueue.main.async { finished(error) }
+        controller.completionWithItemsHandler = { _, completed, _, error in
+            DispatchQueue.main.async { finished(completed, error) }
         }
         return controller
     }

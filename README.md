@@ -18,7 +18,7 @@
 
 底部点“分享”后可选以下方式。
 
-- “分享原文件”将相册原始文件交给系统分享菜单。选择多项时可一次分享全部，也可选择“逐个分享（微信兼容）”，逐项确认或重试。实况照片只分享静态图。
+- “分享原文件”将相册原始文件交给系统分享菜单。选择多项时可一次分享全部，也可选择“逐个分享（微信兼容）”，逐项确认或重试。系统报告本项分享完成后，回到应用会弹窗提示继续分享下一项。点“稍后”可保留进度。实况照片只分享静态图。
 - “分享到微信”提供图片数据和视频文件。在系统分享面板中点微信后选择联系人。不会新建相簿或自动发送。
 - 微信可能限制文件数量或压缩媒体。多图按文件接收不完整时，可尝试“分享到微信”，发送前核对项目数量。
 
@@ -54,11 +54,11 @@
 
 ## 下载与安装
 
-当前版本：**2.5.0（build 29）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**2.5.1（build 30）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v2.5.0-build29/DouCun-v29-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v2.5.0-build29/DouCun-iOS-source-v29.zip?raw=true)
+[下载 IPA 安装包](releases/v2.5.1-build30/DouCun-v30-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v2.5.1-build30/DouCun-iOS-source-v30.zip?raw=true)
 
-安装包、源码及校验值位于 [releases/v2.5.0-build29](releases/v2.5.0-build29)。
+安装包、源码及校验值位于 [releases/v2.5.1-build30](releases/v2.5.1-build30)。
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 

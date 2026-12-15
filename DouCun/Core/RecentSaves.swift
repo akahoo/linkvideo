@@ -99,3 +99,28 @@ enum ShareSelection {
         return ids
     }
 }
+
+/// The activity callback and the sheet dismissal can arrive in either order.
+struct ShareContinuation {
+    let id: URL
+    private var next: Int?
+    private var dismissed = false
+
+    init(id: URL) { self.id = id }
+
+    mutating func finish(completed: Bool, failed: Bool, index: Int?, count: Int) {
+        guard completed, !failed, let index, index >= 0, index + 1 < count else {
+            next = nil
+            return
+        }
+        next = index + 1
+    }
+
+    mutating func sheetClosed() { dismissed = true }
+
+    mutating func takeNext(active: Bool) -> Int? {
+        guard active, dismissed else { return nil }
+        defer { next = nil }
+        return next
+    }
+}

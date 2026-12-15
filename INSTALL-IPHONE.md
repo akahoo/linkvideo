@@ -1,6 +1,6 @@
-# 更新到 DouCun 2.5.0 / build 29
+# 更新到 DouCun 2.5.1 / build 30
 
-安装包：`DouCun-v29-unsigned.ipa`，未签名。本机构建目录为 `dist/v2.5.0-build29`。
+安装包：`DouCun-v30-unsigned.ipa`，未签名。本机构建目录为 `dist/v2.5.1-build30`。
 
 ## 更新内容
 
@@ -13,7 +13,7 @@
 1. 在原来使用的 Sideloadly 等签名工具中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 完成签名并覆盖安装，保留手机上现有应用。
-4. 打开右上角设置，在底部确认 **DouCun 2.5.0 · Build 29**。
+4. 打开右上角设置，在底部确认 **DouCun 2.5.1 · Build 30**。
 
 内部 Bundle ID 沿用 com.personal.LinkVideo，以保留旧版安装和保存记录。图标为原版黑底白色 DC。
 
