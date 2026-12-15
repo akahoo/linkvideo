@@ -26,3 +26,19 @@ jobs:
           name: DouCun-unsigned
           path: Android/build/outputs/apk/release/*unsigned.apk
           if-no-files-found: error
+  transfer:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DouCun-unsigned
+      - name: Prepare unsigned package for local signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum *.apk
+          base64 -w0 *.apk | jq -Rs '{content: .,encoding:"utf-8"}' | gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq '.sha'

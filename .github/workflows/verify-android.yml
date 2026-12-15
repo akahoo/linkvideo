@@ -1,0 +1,23 @@
+name: Verify Android release
+on:
+  push:
+    branches: [main]
+    paths: ['releases/android-*/**.apk']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          for dir in releases/android-*/; do
+            (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+            for apk in "$dir"*.apk; do
+              "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+              "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E '^(package:|sdkVersion|targetSdkVersion|launchable-activity)'
+            done
+          done

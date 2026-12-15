@@ -26,6 +26,7 @@ public class Main extends Activity {
     EditText input;
     TextView progress;
     String draft="",page="主页",lastClip="",warning="";
+    String retry="";
     boolean dark,resumed,checkClip,loading,wasBusy;
     int ink,sub,card,accent;
     WebView web;
@@ -41,7 +42,7 @@ public class Main extends Activity {
     final Runnable update=()->{
         if(!page.equals("主页")||isDestroyed())return;
         if(Transfer.busy){wasBusy=true;progress.setText(Transfer.status+"   停止");}
-        else{if(wasBusy){buzz();wasBusy=false;}show("主页");}
+        else{if(wasBusy){buzz();wasBusy=false;if(Transfer.status.contains("失败")||Transfer.status.contains("已停止")){if(input.length()==0)input.setText(retry);}}show("主页");}
     };
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w,h);}
@@ -370,9 +371,16 @@ public class Main extends Activity {
     void start(JSONArray plan,String key,String ua,String url){
         if(plan.length()==0){progress.setText("已跳过重复项目");return;}
         if(db.on("notify")&&!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
-        input.setText("");wasBusy=true;Transfer.begin(this,plan,key,ua,url);
+        retry=lastClip;input.setText("");wasBusy=true;Transfer.begin(this,plan,key,ua,url);
     }
-    GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);return g;}
+    GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);
+        ((ScrollView)body.getParent()).setOnScrollChangeListener((v,x,y,ox,oy)->{
+            for(int j=0;j<g.getChildCount();j++){
+                ImageView im=(ImageView)((FrameLayout)g.getChildAt(j)).getChildAt(0);
+                thumbnail(im,((Thumb)im).source);
+            }
+        });
+        return g;}
     void share(JSONArray group){
         if(loading)return;
         if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}
@@ -414,22 +422,18 @@ public class Main extends Activity {
         send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);footer.addView(send,-1,dp(50));
         root.addView(footer,-1,-2);mark();
     }
+    class Thumb extends ImageView {Uri source; Thumb(Uri u){super(Main.this);source=u;}}
     void cell(GridLayout grid,JSONObject item,JSONArray group,Map<Uri,TextView> checks){
         Uri uri=Uri.parse(item.optString("uri"));
         FrameLayout box=new FrameLayout(this);box.setBackground(shape(card,11));box.setClipToOutline(true);
         GridLayout.LayoutParams p=new GridLayout.LayoutParams();
-        p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,GridLayout.FILL,1f);
-        p.width=0;p.height=dp(Math.max(90,(getResources().getConfiguration().screenWidthDp-(group==null?26:48))*2/5));
+        p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED);
+        p.width=Math.max(1,(dp(getResources().getConfiguration().screenWidthDp-(group==null?12:36)) / 3)-2*dp(2));p.height=p.width*6/5;
         p.setMargins(dp(2),dp(2),dp(2),dp(2));grid.addView(box,p);
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
+        Thumb image=new Thumb(uri);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
         box.setContentDescription((item.optBoolean("video")?"视频":"照片")+(group==null?"":"，共 "+group.length()+" 项"));
-        thumbs.submit(()->{
-            if(isDestroyed())return;
-            try{
-                Bitmap bitmap=getContentResolver().loadThumbnail(uri,new Size(320,380),null);
-                image.post(()->image.setImageBitmap(bitmap));
-            }catch(Exception e){image.post(()->image.setImageResource(android.R.drawable.ic_menu_report_image));}
-        });
+        
+        image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob)->v.post(()->thumbnail(image,uri)));
         long secs=item.optLong("ms")/1000;
         if(group!=null&&group.length()>1||item.optBoolean("video")){
             TextView tag=label(group!=null&&group.length()>1?"  "+group.length()+" 项  ":String.format(Locale.CHINA,"  ▶ %d:%02d  ",secs/60,secs%60),12,Color.WHITE,true);
@@ -448,6 +452,22 @@ public class Main extends Activity {
             else{if(selected.remove(uri)==null)selected.put(uri,item);mark();}
         });
         box.setOnLongClickListener(v->{preview(uri,item.optBoolean("video"));return true;});
+    }
+    void thumbnail(ImageView image,Uri uri){
+        if(isDestroyed()||!image.isAttachedToWindow())return;
+        if(!image.getLocalVisibleRect(new Rect())){
+            if(image.getTag()!=null){image.setImageDrawable(null);image.setTag(null);}
+            return;
+        }
+        if(image.getTag()!=null)return;
+        Object request=new Object();image.setTag(request);
+        thumbs.submit(()->{
+            if(isDestroyed())return;
+            try{
+                Bitmap bitmap=getContentResolver().loadThumbnail(uri,new Size(320,380),null);
+                runOnUiThread(()->{if(image.getTag()==request&&image.isAttachedToWindow())image.setImageBitmap(bitmap);});
+            }catch(Exception e){runOnUiThread(()->{if(image.getTag()==request)image.setImageResource(android.R.drawable.ic_menu_report_image);});}
+        });
     }
     void preview(Uri uri,boolean video){
         Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
