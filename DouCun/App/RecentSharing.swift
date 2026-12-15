@@ -68,7 +68,6 @@ struct RecentSharing: View {
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
     @State private var showWeChat = false
-    @State private var preparedAlbum: (ids: [String], name: String, identifier: String)?
     @State private var notice: String?
     @State private var activeFolder: URL?
     @State private var progress: String?
@@ -111,7 +110,7 @@ struct RecentSharing: View {
                     if let progress {
                         HStack { ProgressView(); Text(progress); Spacer(); Button("停止") { task?.cancel() } }
                     } else {
-                        Text(notice ?? "按勾选顺序分享原件，实况只导出静态图。微信多图原图发送可用右侧按钮。")
+                        Text(notice ?? "按勾选顺序分享，实况仅发送静态图。")
                             .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                         HStack(spacing: 10) {
                             Button { prepare(.originals) } label: {
@@ -121,12 +120,10 @@ struct RecentSharing: View {
                                 Text("分享到微信").frame(maxWidth: .infinity, minHeight: 34)
                             }
                             .tint(Color(red: 0.02, green: 0.51, blue: 0.25))
-                            .confirmationDialog("分享到微信", isPresented: $showWeChat, titleVisibility: .visible) {
-                                Button("微信相册发原图") { prepare(.album) }
-                                Button("系统菜单选微信") { prepare(.media) }
+                            .confirmationDialog("", isPresented: $showWeChat, titleVisibility: .hidden) {
+                                Button("分享原文件到微信") { prepare(.originals) }
+                                Button("分享到微信") { prepare(.media) }
                                 Button("取消", role: .cancel) {}
-                            } message: {
-                                Text("相册方式会新建一个 DouCun 相簿并打开微信，不复制照片。请在聊天中点＋ → 相册，选该相簿，勾选原图发送。相簿会保留，可自行移除。系统菜单方式不建相簿。")
                             }
                         }
                         .font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -151,7 +148,7 @@ struct RecentSharing: View {
         }.onDisappear { task?.cancel() }
     }
 
-    private enum Route { case originals, media, album }
+    private enum Route { case originals, media }
 
     private func prepare(_ route: Route) {
         guard task == nil, !selected.isEmpty else { return }
@@ -163,49 +160,14 @@ struct RecentSharing: View {
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
             do {
-                if route == .album {
-                    try await openWeChat(ids)
-                } else {
-                    let files = try await OriginalBatch.export(ids, media: route == .media) {
-                        progress = "正在读取 \($0) / \(ids.count)"
-                    }
-                    activeFolder = files.id
-                    batch = files
+                let files = try await OriginalBatch.export(ids, media: route == .media) {
+                    progress = "正在读取 \($0) / \(ids.count)"
                 }
+                activeFolder = files.id
+                batch = files
             } catch {
                 if !Task.isCancelled { failure = error.localizedDescription }
             }
-        }
-    }
-
-    @MainActor private func openWeChat(_ ids: [String]) async throws {
-        guard let url = URL(string: "weixin://"), UIApplication.shared.canOpenURL(url) else {
-            throw MediaOperationError(message: "无法打开微信，请确认已安装，或选择系统菜单分享。")
-        }
-        let assets = try await OriginalBatch.assets(ids)
-        if let previous = preparedAlbum, previous.ids == ids,
-           let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [previous.identifier], options: nil).firstObject {
-            let contents = PHAsset.fetchAssets(in: album, options: nil)
-            if contents.count == ids.count && ids.indices.allSatisfy({ contents.object(at: $0).localIdentifier == ids[$0] }) {
-                notice = "微信中请选择相簿「\(previous.name)」，勾选原图。"
-                _ = await UIApplication.shared.open(url)
-                return
-            }
-        }
-        let name = "DouCun · " + String(UUID().uuidString.prefix(5))
-        progress = "正在创建相簿…"
-        try Task.checkCancellation()
-        var identifier: String?
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
-            request.addAssets(assets as NSArray)
-            identifier = request.placeholderForCreatedAssetCollection.localIdentifier
-        }
-        if let identifier { preparedAlbum = (ids, name, identifier) }
-        try Task.checkCancellation()
-        notice = "已创建「\(name)」，共 \(ids.count) 项。请在微信聊天中选择这个相簿并勾选原图。"
-        if !(await UIApplication.shared.open(url)) {
-            notice = "已创建「\(name)」。请手动打开微信，从相册中选取。"
         }
     }
 }

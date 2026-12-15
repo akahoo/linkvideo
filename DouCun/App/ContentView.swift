@@ -401,7 +401,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.4.0 · Build 27").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.4.1 · Build 28").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

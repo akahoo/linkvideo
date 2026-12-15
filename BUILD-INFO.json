@@ -1,7 +1,7 @@
 {
   "displayName": "DouCun",
-  "version": "2.4.0",
-  "build": 27,
+  "version": "2.4.1",
+  "build": 28,
   "date": "2026-12-15",
   "configuration": "Release",
   "architecture": "arm64",
@@ -50,9 +50,9 @@
   "iconSourceSHA256": "b5cf724d79679f863dffa74495935fe72d5ec1758416119ba5f2e13461635202",
   "state": "recent-original-sharing-device-unverified",
   "changes": [
-    "Refresh mode and theme labels in place",
-    "Share separate typed original items with delayed cleanup",
-    "Offer WeChat media sharing or a user-confirmed Photos album"
+    "Simplify the WeChat action sheet",
+    "Present selected files or media using the system share sheet instead of opening WeChat home",
+    "Remove album creation and WeChat URL queries"
   ],
   "currentValidation": {
     "xctestRegistered": 201,
@@ -91,11 +91,11 @@
     "imageDataProvidersVerified": 5
   },
   "previousVersionValidation": {
-    "version": "2.3.3",
-    "build": 26,
+    "version": "2.4.0",
+    "build": 27,
     "currentValidation": {
-      "xctestRegistered": 199,
-      "xctestPassed": 193,
+      "xctestRegistered": 201,
+      "xctestPassed": 195,
       "xctestSkipped": 6,
       "xctestFailed": 0,
       "videoProbeTestsPassed": 66,
@@ -123,10 +123,11 @@
       "backgroundSchedulerRuntimeQA": false,
       "appGroupSignatureValidated": false,
       "validatedOnUsersPhone": false,
-      "recentSaveTestsPassed": 5,
+      "recentSaveTestsPassed": 7,
       "failureLogTestsPassed": 3,
       "singleShareTestsPassed": 6,
-      "folderSyncRuntimeQA": false
+      "folderSyncRuntimeQA": false,
+      "imageDataProvidersVerified": 5
     }
   },
   "backgroundExecution": {
@@ -164,19 +165,19 @@
     "Single-link handoff requires actual matching App Group provisioning and signatures",
     "BGProcessingTask start and duration are chosen by iOS; no unlimited background or byte-level resume"
   ],
-  "binarySHA256": "50499219da31530dd46b408327fdedec4428e3b48ef59d5d868d34998cb2cbf6",
-  "ipaSHA256": "cce4ee2c647eaa091cff5487f947d76904dc4a4cc6c67b75a4228e0fff7a0eba",
+  "binarySHA256": "acb3ce900fd3cc36ed1bec80170322f0ac3a4a057f8766ec0ec7dc491e01a42a",
+  "ipaSHA256": "a186872dc850e1589ae0a6e968fc8e8270706cd89ddc068bb7b0cf3d671f6a54",
   "sourceFingerprint": {
     "DouCun/App/BackgroundSaveScheduler.swift": "58afa817adf32037e508f3abad99069ab1ffce29e154aba340ba9fec361d4638",
     "DouCun/App/BrowserView.swift": "6e48f9e60508046b600e5f782917abec268a0573c5a4127ebcde1e9659140712",
     "DouCun/App/ClipboardController.swift": "f02d6523fcf10e62a663ca82525a94e8ef951be60797466b942ce77f6137c980",
-    "DouCun/App/ContentView.swift": "ec995cdbcf431bf839cbf3792bfe6e163c2a68b9232e4f2927e56f7780f7e560",
+    "DouCun/App/ContentView.swift": "40493d783cc436a323343e45710f9fce9ae1ef27d2ba99367651e70cb11a8cb9",
     "DouCun/App/DiagnosticsView.swift": "c6731083bf86e0478340ce468f1e6d86eb180303c5707b32e43488fc86ab7d03",
     "DouCun/App/DouCunApp.swift": "015984155f0fdef6c20c9cb75ed2049a2ce746e48b0610d0a6a48d29831648ca",
     "DouCun/App/DownloadManager.swift": "c22d36df2c43f3acc0e46ef0c749f9e1f808961f4a482e907ed3edaee7132ede",
     "DouCun/App/HomeStyle.swift": "a8e0d1a88c83e9bb59aca31dcb39c30028805c0041261c1719741712311b8abf",
     "DouCun/App/LivePhotoBuilder.swift": "b00bcfc02dacb73c609baff311d94d0bfe1085b4a2adc6bec44b0b9450a3e1ae",
-    "DouCun/App/RecentSharing.swift": "1d4ae850f7cc6765274f65b947f8a838085b4c547904ee7d4c0b6fa5b1013e54",
+    "DouCun/App/RecentSharing.swift": "e09605680d7a02c7eb3d77ab4e93b419a8d5324b8c7f6d555952d23585a0ed72",
     "DouCun/App/VideoStore.swift": "3d09836ed1e451966d72d4d93ccf1b598b569779bd4d03b78b4cc0bec9bf1d56",
     "DouCun/Core/AlbumSavePolicy.swift": "1a73b15cf3a4e43d57456d24544ea0755d87533071bf6eaad85bd6ca33b1db51",
     "DouCun/Core/FailureLog.swift": "1dbadf42a22da23db7956462893cfb860af33caef126b413b94b80eb8a535e8b",
@@ -203,10 +204,10 @@
     "DouCun/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json": "5bf7833ec6bbacf60215bd99ba7f0b24a476113c738f41ed33d026ddd0d2ede0",
     "DouCun/Resources/Assets.xcassets/Contents.json": "f5fb0e1f3a8142892ed092efb5955c1c2cc537003a89ad7bbdb9dade7fe8985f",
     "DouCun/Resources/DouCun.entitlements": "1f22fc6cc091c29df09005b2f6aedfae673888b63fbee00516a9aa4345a1a324",
-    "DouCun/Resources/Info.plist": "bf88a5fd8007d62065bd85d8122f3d0cff83964bec31ff79b0071eafc397b81e",
+    "DouCun/Resources/Info.plist": "7e8600263c6ce361757e3899363243a9d134dc8d5a60c5d248de7ba74fe9a3e6",
     "DouCun/Resources/MediaCapture.js": "04d1e986b739d7a8451dd04a48430ba764d5cbff70fc7073aa963f681ebdb5bc",
     "DouCun/Resources/VideoProbe.js": "657175e932e906df29c85dcba3c3bd2c2a8224b91879f1ad38b2fd134a2539ba",
-    "DouCun.xcodeproj/project.pbxproj": "22a1fce2cb49b7d310a2a095a2be2d34e8760ea5d80f1b12276c4cc4e84c33ba",
+    "DouCun.xcodeproj/project.pbxproj": "492372e767895ede8007c56e5d0af8d3c3906265a00a04f568b66318ba43185a",
     "ShareExtension/Info.plist": "8058d240237e0ed932cb29ceb8afee17fcf385a8a8f40629898e019a62c21424",
     "ShareExtension/Share.entitlements": "1f22fc6cc091c29df09005b2f6aedfae673888b63fbee00516a9aa4345a1a324",
     "ShareExtension/ShareViewController.swift": "4ab5a61ced7cebf8d74a4ec571677aa6cf9cc8db96b8cc7ad32460511166318a"
@@ -234,7 +235,7 @@
     "validAppGroupSignatureRequiredForHandoff": true
   },
   "distribution": {
-    "directory": "releases/v2.4.0-build27",
+    "directory": "releases/v2.4.1-build28",
     "method": "repository-files"
   },
   "shareHandoffRequiresAppGroupSignature": true
