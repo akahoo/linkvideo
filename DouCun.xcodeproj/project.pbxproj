@@ -24,9 +24,11 @@
 				"A10000000000000000000004",
 				"A10000000000000000000005",
 				"A10000000000000000000006",
+				"A100000000000000000000F2",
 				"A10000000000000000000007",
 				"A10000000000000000000008",
 				"A1000000000000000000000D",
+				"A100000000000000000000F1",
 				"A1000000000000000000000E",
 				"A1000000000000000000000F",
 				"A10000000000000000000011",
@@ -54,6 +56,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A20000000000000000000006";
 		};
+		"A100000000000000000000F2" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A200000000000000000000F2";
+		};
 		"A20000000000000000000004" = {
 			"path" = "DouCunApp.swift";
 			"isa" = "PBXFileReference";
@@ -78,8 +84,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "18";
-				"MARKETING_VERSION" = "1.8.0";
+				"CURRENT_PROJECT_VERSION" = "20";
+				"MARKETING_VERSION" = "2.1.0";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -205,8 +211,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "18";
-				"MARKETING_VERSION" = "1.8.0";
+				"CURRENT_PROJECT_VERSION" = "20";
+				"MARKETING_VERSION" = "2.1.0";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -228,6 +234,12 @@
 		};
 		"A2000000000000000000000D" = {
 			"path" = "AlbumSavePolicy.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A200000000000000000000F1" = {
+			"path" = "RecentSaves.swift";
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"sourceTree" = "<group>";
@@ -264,6 +276,7 @@
 				"A20000000000000000000004",
 				"A20000000000000000000005",
 				"A20000000000000000000006",
+				"A200000000000000000000F2",
 				"A20000000000000000000007",
 				"A20000000000000000000008",
 				"A2000000000000000000000E",
@@ -332,6 +345,7 @@
 				"A20000000000000000000002",
 				"A20000000000000000000003",
 				"A2000000000000000000000D",
+				"A200000000000000000000F1",
 				"A20000000000000000000011",
 				"A20000000000000000000012",
 				"A20000000000000000000013",
@@ -384,6 +398,10 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A2000000000000000000000D";
 		};
+		"A100000000000000000000F1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A200000000000000000000F1";
+		};
 		"A2000000000000000000000B" = {
 			"path" = "DouCun.app";
 			"isa" = "PBXFileReference";
@@ -401,6 +419,12 @@
 		};
 		"A20000000000000000000006" = {
 			"path" = "VideoStore.swift";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"sourceTree" = "<group>";
+		};
+		"A200000000000000000000F2" = {
+			"path" = "HomeStyle.swift";
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
 			"sourceTree" = "<group>";
@@ -452,7 +476,7 @@
 		"A20000000000000000000013" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "SaveQueue.swift";
+			"path" = "FailureLog.swift";
 			"sourceTree" = "<group>";
 		};
 		"A10000000000000000000013" = {
@@ -482,7 +506,7 @@
 		"A20000000000000000000016" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
-			"path" = "QueueViews.swift";
+			"path" = "DiagnosticsView.swift";
 			"sourceTree" = "<group>";
 		};
 		"A10000000000000000000016" = {
@@ -623,8 +647,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "18";
-				"MARKETING_VERSION" = "1.8.0";
+				"CURRENT_PROJECT_VERSION" = "20";
+				"MARKETING_VERSION" = "2.1.0";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -650,8 +674,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "18";
-				"MARKETING_VERSION" = "1.8.0";
+				"CURRENT_PROJECT_VERSION" = "20";
+				"MARKETING_VERSION" = "2.1.0";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";

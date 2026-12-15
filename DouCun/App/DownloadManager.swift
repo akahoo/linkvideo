@@ -47,6 +47,7 @@ enum TransferFiles {
 @MainActor
 final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
     @Published private(set) var progress: Double?
+    @Published private(set) var expectedBytes: Int64 = 0
     @Published private(set) var transferred: Int64 = 0
     private var continuation: CheckedContinuation<URL, Error>?
     private var session: URLSession?
@@ -66,6 +67,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     func resetProgress() {
         guard continuation == nil else { return }
         progress = nil
+        expectedBytes = 0
         transferred = 0
     }
 
@@ -188,6 +190,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
         Task { @MainActor in
             guard self.session === session else { return }
+            self.expectedBytes = totalBytesExpectedToWrite
             self.transferred = totalBytesWritten
             self.progress = totalBytesExpectedToWrite > 0 ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : nil
         }

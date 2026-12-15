@@ -6,7 +6,7 @@ public struct SharedLinkBatch: Codable, Identifiable, Sendable {
     public let createdAt: Date
 
     public init(pages: [URL], now: Date = Date()) throws {
-        guard !pages.isEmpty, pages.count <= 50,
+        guard pages.count == 1,
               pages.allSatisfy({ ShareLink.isAllowedPage($0) && $0.absoluteString.utf8.count <= 16_384 }) else {
             throw DouCunError.invalidLink
         }
@@ -38,9 +38,7 @@ public enum ShareInbox {
     @discardableResult
     public static func write(_ batch: SharedLinkBatch, in container: URL) throws -> URL {
         let root = try directory(container)
-        let count = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .filter { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }.count
-        guard count < 50 else { throw DouCunError.tooManyLinks }
+        guard try pending(in: container).isEmpty else { throw DouCunError.tooManyLinks }
         let data = try JSONEncoder().encode(batch)
         _ = try SharedLinkBatch.decode(data)
         let file = root.appendingPathComponent(batch.id.uuidString).appendingPathExtension("json")

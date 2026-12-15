@@ -150,6 +150,7 @@ final class ClipboardController: ObservableObject {
                 switch result {
                 case .text(let text):
                     guard let url = self.normalizedLink(text) else {
+                        if self.rejectMultiple(text, store: store) { return }
                         self.hint = "剪贴板中的内容不是有效抖音链接，已忽略。"
                         store.noteClipboardInspection(outcome: "not-douyin", didRead: true)
                         return
@@ -203,6 +204,21 @@ final class ClipboardController: ObservableObject {
         checking = false
     }
 
+    func paste(_ text: String, into store: VideoStore) {
+        guard !store.busy else { return }
+        suspendAutomaticCheck()
+        pendingActivation = false
+        _ = changes.shouldInspect(UIPasteboard.general.changeCount)
+        guard let url = normalizedLink(text) else {
+            if rejectMultiple(text, store: store) { return }
+            store.inputWarning = "请粘贴有效的抖音作品链接。"
+            return
+        }
+        lastInsertedLink = nil
+        store.input = url.absoluteString
+        store.inputWarning = nil
+    }
+
     func manualSave(store: VideoStore, browser: BrowserModel) {
         guard !store.busy else { hint = "请先等待当前保存完成，或取消当前操作。"; return }
         guard UIApplication.shared.applicationState == .active else { hint = "请回到 App 后再点保存。"; return }
@@ -216,6 +232,7 @@ final class ClipboardController: ObservableObject {
         _ = changes.shouldInspect(count)
         let currentInput = store.input.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentURL = normalizedLink(currentInput)
+        if currentURL == nil && rejectMultiple(currentInput, store: store) { return }
         if let currentURL, currentInput != lastInsertedLink {
             submitManual(currentURL, store: store, browser: browser, outcome: "manual-edited-input", didRead: false,
                          message: "已使用你编辑的输入链接。")
@@ -234,6 +251,7 @@ final class ClipboardController: ObservableObject {
                          message: "已读取抖音链接，交由保存流程处理。")
             return
         }
+        if case .text(let text) = result, rejectMultiple(text, store: store) { return }
         // A missing/denied/unrelated clipboard must not destroy the existing usable input.
         if let currentURL {
             submitManual(currentURL, store: store, browser: browser, outcome: "manual-existing-input-fallback", didRead: canRead,
@@ -248,7 +266,7 @@ final class ClipboardController: ObservableObject {
         }
         hint = message
         store.noteClipboardInspection(outcome: "manual-no-valid-link", didRead: canRead)
-        store.notify(message, error: true)
+        store.inputWarning = message
     }
 
     private func submitManual(_ url: URL, store: VideoStore, browser: BrowserModel, outcome: String, didRead: Bool, message: String) {
@@ -269,6 +287,15 @@ final class ClipboardController: ObservableObject {
         guard let text, !text.isEmpty else { return .unavailable }
         guard hasReasonableLength(text) else { return .oversized }
         return .text(text)
+    }
+
+    private func rejectMultiple(_ text: String, store: VideoStore) -> Bool {
+        do { _ = try ShareLink.extract(from: text) }
+        catch DouCunError.tooManyLinks {
+            store.inputWarning = DouCunError.tooManyLinks.localizedDescription
+            return true
+        } catch {}
+        return false
     }
 
     private func normalizedLink(_ text: String) -> URL? {

@@ -45,12 +45,13 @@ targets = {obj["name"]: obj for obj in objects.values() if obj.get("isa") == "PB
 assert set(targets) == {"DouCun", "DouCunShare"}
 extension = plistlib.loads((root / "ShareExtension/Info.plist").read_bytes())
 assert extension["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services"
+assert extension["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"]["NSExtensionActivationSupportsWebURLWithMaxCount"] == 1
 assert extension["DouCunAppGroupIdentifier"] == info["DouCunAppGroupIdentifier"]
 assert "NSPhotoLibraryUsageDescription" not in extension
 for name in ["DouCun/Resources/DouCun.entitlements", "ShareExtension/Share.entitlements"]:
     entitlements = plistlib.loads((root / name).read_bytes())
     assert entitlements["com.apple.security.application-groups"] == [info["DouCunAppGroupIdentifier"]]
-for name, expected in [("DouCun", 17), ("DouCunShare", 3)]:
+for name, expected in [("DouCun", 19), ("DouCunShare", 3)]:
     phases = [objects[key] for key in targets[name]["buildPhases"] if objects[key]["isa"] == "PBXSourcesBuildPhase"]
     assert sum(len(phase["files"]) for phase in phases) == expected
 copy_phases = [objects[key] for key in targets["DouCun"]["buildPhases"] if objects[key]["isa"] == "PBXCopyFilesBuildPhase"]

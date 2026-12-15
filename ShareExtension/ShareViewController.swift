@@ -66,7 +66,7 @@ final class ShareViewController: UIViewController {
         let providers = items.flatMap({ $0.attachments ?? [] }).filter {
             $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
         }
-        guard providers.count <= 50 else { message.text = DouCunError.tooManyLinks.localizedDescription; return }
+        guard providers.count <= 2 else { message.text = DouCunError.tooManyLinks.localizedDescription; return }
         let loaded = await withTaskGroup(of: (Int, String?).self, returning: [(Int, String?)].self) { group in
             for (index, provider) in providers.enumerated() {
                 group.addTask { @MainActor [weak self] in (index, await self?.read(provider)) }
@@ -84,12 +84,12 @@ final class ShareViewController: UIViewController {
         texts += loaded.compactMap(\.1)
         let combined = texts.joined(separator: "\n")
         do {
-            pages = try ShareLink.extractAll(from: combined)
+            pages = [try ShareLink.extract(from: combined)]
             if container != nil {
-                message.text = "识别到 \(pages.count) 个作品。加入队列后，返回 DouCun 开始保存。"
-                action.setTitle("加入任务队列", for: .normal)
+                message.text = "返回 DouCun 后保存这个作品。"
+                action.setTitle("发送到 DouCun", for: .normal)
             } else {
-                message.text = "识别到 \(pages.count) 个作品。当前签名未开启共享队列，可复制链接后返回 DouCun 保存。"
+                message.text = "当前签名未开启应用共享，请复制链接后返回 DouCun。"
                 action.setTitle("复制链接", for: .normal)
             }
             action.isEnabled = true
@@ -119,18 +119,17 @@ final class ShareViewController: UIViewController {
         do {
             if let container {
                 _ = try ShareInbox.write(SharedLinkBatch(pages: pages), in: container)
-                message.text = "已加入队列。返回 DouCun 后开始保存。"
+                message.text = "已发送。返回 DouCun 后开始保存。"
             } else {
                 // An explicit user action; never read the clipboard in the extension.
-                UIPasteboard.general.string = pages.map(\.absoluteString).joined(separator: "\n")
-                message.text = pages.count == 1 ? "已复制。返回 DouCun 后点“保存到相册”即可。" :
-                    "已复制。返回 DouCun，点右上角“添加任务”并粘贴，可批量保存。"
+                UIPasteboard.general.string = pages.first?.absoluteString
+                message.text = "已复制。返回 DouCun 后点“保存到相册”即可。"
             }
             finished = true; action.setTitle("完成", for: .normal)
             cancelButton.isHidden = true
             action.removeTarget(self, action: #selector(submit), for: .touchUpInside)
             action.addTarget(self, action: #selector(close), for: .touchUpInside)
-        } catch { message.text = "未能加入队列：" + error.localizedDescription }
+        } catch { message.text = "请先返回 DouCun 处理上次分享，再重试。" }
     }
 
     @objc private func close() {

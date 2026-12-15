@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '1.8.0'
-BUILD = 18
+VERSION = '2.1.0'
+BUILD = 20
 APP_NAME = 'DouCun'
 
 
@@ -111,7 +111,7 @@ def verify_app(app):
     return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
             'formalPhotosPermission': 'add-only', 'testHooksExcludedFromRelease': True,
-            'personallySigned': False, 'shareExtensionBundled': True, 'shareQueueRequiresAppGroupSignature': True,
+            'personallySigned': False, 'shareExtensionBundled': True, 'shareHandoffRequiresAppGroupSignature': True,
             'backgroundProcessingScheduledBySystem': True}
 
 
@@ -204,6 +204,7 @@ def main():
     parser.add_argument('--direct-swiftc', action='store_true',
                         help='Compile the dependency-free Release target with the Xcode Swift compiler directly; requires --bundle-icons.')
     parser.add_argument('--skip-build', action='store_true', help='Package a previously verified build if its source fingerprint is unchanged.')
+    parser.add_argument('--local-only', action='store_true', help='Do not publish this build.')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist')
     args = parser.parse_args()
     if args.direct_swiftc and not args.bundle_icons:
@@ -248,6 +249,8 @@ def main():
         verified = verify_app(app)
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     output = args.output_dir.resolve()
+    import publish_release
+    automatic = publish_release.STATE.exists() and not args.local_only
     output.mkdir(parents=True, exist_ok=True)
     ipa = output / f'{APP_NAME}-v{BUILD}-unsigned.ipa'
     with zipfile.ZipFile(ipa, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -270,6 +273,8 @@ def main():
                        'iconPackaging': 'bundle-icons' if args.bundle_icons else 'catalog',
                        'buildEngine': 'direct-swiftc' if args.direct_swiftc else 'xcodebuild',
                        'iconSourceSHA256': digest(ICON), 'sourceFingerprint': fingerprint})
+    if automatic:
+        build_info['distribution'] = {'directory': f'releases/v{VERSION}-build{BUILD}', 'method': 'repository-files'}
     info_path.write_text(json.dumps(build_info, ensure_ascii=False, indent=2) + '\n')
     source_zip = output / f'{APP_NAME}-iOS-source-v{BUILD}.zip'
     with zipfile.ZipFile(source_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -286,6 +291,11 @@ def main():
     (output / 'BUILD-INFO.json').write_bytes(info_path.read_bytes())
     print(json.dumps({'files': {name: str(output / name) for name in checksums}, 'sha256': checksums,
                       'verification': verified, 'iconPackaging': build_info['iconPackaging'], 'buildEngine': build_info['buildEngine']}, ensure_ascii=False, indent=2))
+
+    if publish_release.STATE.exists():
+        publish_release.desktop_copy(ipa, source_zip)
+    if automatic:
+        publish_release.push(publish_release.prepare(output, VERSION, BUILD))
 
 
 if __name__ == '__main__':

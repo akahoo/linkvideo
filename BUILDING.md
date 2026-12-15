@@ -1,10 +1,10 @@
-# 构建和验证 DouCun 1.8.0
+# 构建和验证 DouCun 2.1.0
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
 ## 图标尺寸
 
-AppIcon 使用提供的黑底白色 DC 图片，保留完整方形画布。已生成 18 个 iPhone / iPad / 营销图标槽位，共 13 种像素尺寸（20 至 1024）。macOS 上可用以下命令重新生成：
+AppIcon 使用原版黑底白色 DC图标，保留完整方形画布。已生成 18 个 iPhone / iPad / 营销图标槽位，共 13 种像素尺寸（20 至 1024）。macOS 上可用以下命令重新生成：
 
 ```sh
 python3 scripts/generate-icon.py
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加照片权限、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v18-unsigned.ipa`
-- `DouCun-iOS-source-v18.zip`
+- `DouCun-v20-unsigned.ipa`
+- `DouCun-iOS-source-v20.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -74,7 +74,7 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 18` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
+脚本只使用名为 `DouCun QA build 20` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式源码的 Info.plist 保持只添加照片。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
@@ -107,10 +107,10 @@ MediaRedirectPolicy 仅在已验证媒体响应的跳转中接受观察到的 ve
 ## 构建服务不可用时的后备方式
 
 ```sh
-python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v1.8.0-build18
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v2.1.0-build20
 ```
 
-直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 17 个 Swift 源文件，并以 -application-extension 编译分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。
+直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 19 个 Swift 源文件，并以 -application-extension 编译分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。
 
 ## 原生下载器的受控跳转验收
 
@@ -126,6 +126,10 @@ python3 scripts/test-download-manager.py --video /absolute/path/test.mp4
 
 工程包含 DouCun 和 DouCunShare 两个 target，主 target 依赖并嵌入分享扩展。direct-swiftc 后备会同时生成 PlugIns/DouCunShare.appex，并验证两个二进制的 arm64、iOS 16、SDK 18.2 与一致版本号。源码包包含 ShareExtension 和双方 App Group entitlement 模板；不包含个人签名或描述文件。
 
-在 Xcode 的 Signing & Capabilities 为两个 target 选择自己的团队并配置同一有效 App Group。Info.plist 的 DouCunAppGroupIdentifier 必须与双方 entitlement 一致。未取得共享组权限时使用扩展的复制入口，不宣称共享队列已经可用。
+在 Xcode 的 Signing & Capabilities 为两个 target 选择自己的团队并配置同一有效 App Group。Info.plist 的 DouCunAppGroupIdentifier 必须与双方 entitlement 一致。未取得共享组权限时使用扩展的复制入口，不宣称单作品分享已经可用。
 
 后台采用 BGProcessingTaskRequest，requiresNetworkConnectivity=true，不强制外接电源；注册和 Info.plist 的许可标识均为 com.personal.LinkVideo.process。此方式保留现有下载逐跳校验。URLSession.background 会自动跟随重定向，因此本版未将现有受控下载器直接替换为不经过逐跳检查的后台会话。系统决定后台任务何时启动、何时到期；不承诺无限后台运行或字节断点续传。
+
+## 发布
+
+默认仅在本地打包。维护者工作区启用自动发布后，打包验证通过的新构建会提交到 akahoo/linkvideo 的 main，分发目录为 releases/v版本-build构建号。使用 --local-only 可仅本地构建。发布不使用强制推送。若远端变更或网络不可用，保留本机产物与待发布清单，不将失败标记为成功。
