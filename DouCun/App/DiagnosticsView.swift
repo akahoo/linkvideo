@@ -180,7 +180,7 @@ struct DiagnosticsSection: View {
 
     var body: some View {
         Section {
-            Toggle("自动记录失败", isOn: $journal.enabled)
+            Toggle(isOn: $journal.enabled) { SettingLabel("自动记录失败", "stethoscope", .gray) }
             if !journal.log.groups.isEmpty {
                 DisclosureGroup("查看汇总（\(journal.log.groups.count) 类）") {
                     Text(journal.log.report).font(.footnote).textSelection(.enabled)

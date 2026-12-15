@@ -51,20 +51,25 @@ struct ContentView: View {
                 if historyEnabled { recentSection }
                 if showWorkDetails && !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
                 Text(verbatim: "版权所有@lokmir")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollContentBackground(.hidden)
-            .background(scheme == .dark ? Color(red: 0.063, green: 0.067, blue: 0.075) : Color(red: 0.96, green: 0.965, blue: 0.975))
+            .background(scheme == .dark ? Color.black : Color(uiColor: .systemGroupedBackground))
+            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
             .navigationTitle("DouCun")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { clipboard.suspendAutomaticCheck(); showSettings = true } label: {
-                        Label("设置", systemImage: "gearshape")
+                        Image(systemName: "gearshape").font(.body.weight(.medium))
+                            .frame(width: 36, height: 36)
+                            .modifier(FloatingSurface(shape: Circle()))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                            .accessibilityLabel("设置")
                     }
                 }
             }
@@ -120,9 +125,9 @@ struct ContentView: View {
 
     private var inputSection: some View {
         Section {
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 HStack(spacing: 8) {
-                    Image(systemName: "link").foregroundStyle(.secondary)
+                    Image(systemName: "link").foregroundStyle(editing ? accent : Color.secondary)
                     TextField("粘贴链接或分享文案", text: $store.input, axis: .vertical)
                         .lineLimit(1...3).font(.callout).textInputAutocapitalization(.never)
                         .autocorrectionDisabled().accessibilityLabel("抖音分享链接")
@@ -138,7 +143,13 @@ struct ContentView: View {
                     }
                 }.disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 4)
-                    .frame(minHeight: 50).background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
+                    .frame(minHeight: 52)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                            .strokeBorder(editing ? accent : .clear, lineWidth: 1.5).allowsHitTesting(false)
+                    }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: editing)
                 if let warning = store.inputWarning {
                     Label(warning, systemImage: "exclamationmark.circle").font(.footnote)
                 }
@@ -157,16 +168,15 @@ struct ContentView: View {
                         } else {
                             Label("保存到相册", systemImage: "photo.badge.plus")
                         }
-                    }.font(.headline).frame(maxWidth: .infinity).padding(.horizontal, 16).frame(minHeight: 54)
-                        .foregroundStyle(.white).background(palette.button, in: RoundedRectangle(cornerRadius: 15))
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.stage)
-                }.buttonStyle(.plain).disabled(store.busy || clipboard.checking || store.waitingToResume)
+                    }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.stage)
+                }.buttonStyle(PrimaryCapsule(color: palette.button, working: store.busy || clipboard.checking)).disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
                 if store.busy {
                     SaveStageProgress(stage: store.stage)
                 }
             }
-            .listRowInsets(EdgeInsets(top: 24, leading: 20, bottom: 20, trailing: 20))
+            .listRowInsets(EdgeInsets(top: 22, leading: 16, bottom: 18, trailing: 16))
         } footer: {
             if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty {
                 Text(clipboard.hint).font(.caption)
@@ -178,20 +188,20 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("回到 App 时自动保存", isOn: $automaticSaving)
-                    Toggle("重复保存提醒", isOn: $askAgain)
-                    Toggle("优先保存实况照片", isOn: $preferLive)
+                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动保存", "arrow.down.to.line", .blue) }
+                    Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell.fill", .orange) }
+                    Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto", .teal) }
                 } header: { Text("保存") } footer: {
                     Text("关闭重复提醒后，已保存的项目将直接跳过。实况照片需要作品提供动态片段。")
                 }.disabled(store.busy)
                 Section("外观与反馈") {
                     AppearanceMenus(appearance: $appearance, palette: $palette)
-                    Toggle("保存成功时轻触反馈", isOn: $haptics)
+                    Toggle(isOn: $haptics) { SettingLabel("保存与选择触感反馈", "waveform", .pink) }
                 }
                 Section {
-                    Toggle("显示最近保存", isOn: $historyEnabled)
+                    Toggle(isOn: $historyEnabled) { SettingLabel("显示最近保存", "photo.on.rectangle", .green) }
                         .onChange(of: historyEnabled) { enabled in if !enabled { store.clearHistory() } }
-                    Button("清空最近记录与封面", role: .destructive) { confirmClear = true }
+                    Button(role: .destructive) { confirmClear = true } label: { Label("清空最近记录与封面", systemImage: "trash") }
                         .disabled(store.recent.entries.isEmpty && store.historyWarning.isEmpty)
                         .confirmationDialog("清空最近保存？", isPresented: $confirmClear, titleVisibility: .visible) {
                             Button("清空记录", role: .destructive) { store.clearHistory() }
@@ -219,7 +229,8 @@ struct ContentView: View {
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
                 RecentRow(entries: store.recent.homeCovers, selected: nil) { openSharing($0) }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
         } header: {
@@ -234,7 +245,9 @@ struct ContentView: View {
                                 .frame(width: shareIconSize, height: shareIconSize)
                             Text("分享")
                         }
-                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .padding(.horizontal, 13).frame(minHeight: 36)
+                        .modifier(FloatingSurface(shape: Capsule()))
+                        .frame(minHeight: 44, alignment: .center)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).foregroundStyle(accent)
@@ -243,6 +256,7 @@ struct ContentView: View {
                 }
             }
             .font(.body.weight(.semibold))
+            .padding(.bottom, 4)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .textCase(nil)
         }
@@ -251,11 +265,10 @@ struct ContentView: View {
     private var statusSection: some View {
         Section {
             if store.isError && !store.busy {
-                Label(errorSummary, systemImage: "exclamationmark.circle.fill")
+                Label { Text(errorSummary) } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) }
                     .font(.subheadline.weight(.medium)).foregroundStyle(.primary)
             } else if success {
-                Label("已保存到相册 · \(store.savedThisOperation) 项", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.green)
+                SaveConfirmation(count: store.savedThisOperation)
             } else if !store.busy {
                 Text(store.status).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -388,7 +401,7 @@ struct ContentView: View {
 
     private var privacySection: some View {
         Section {
-            DisclosureGroup("使用与隐私", isExpanded: $privacyExpanded) {
+            DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、相册标识、作品与项目编号、媒体类型、时长和保存时间。仅分享时申请读取所选原件。可在设置中关闭并清空。")
@@ -403,10 +416,13 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text("实况需网页提供真实动态片段，兼容转换最多保留 3 秒动态；独立视频保持完整长度。分享扩展与主应用使用共享链接时，需要签名包含同一 App Group；未配置时可通过分享页的复制按钮返回保存。")
                     .font(.caption).foregroundStyle(.secondary)
-            }
+            } label: { SettingLabel("使用与隐私", "hand.raised.fill", .blue) }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.5.1 · Build 30").font(.caption2).foregroundStyle(.tertiary)
+            VStack(spacing: 5) {
+                Text("DouCun 3.0.0 · Build 31")
+                Text(verbatim: "版权所有@lokmir")
+            }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
         }
     }
 

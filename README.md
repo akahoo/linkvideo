@@ -2,6 +2,10 @@
 
 一款适用于 iPhone / iPad 的抖音媒体保存工具。复制分享链接，回到 DouCun，即可尝试将作品保存到系统相册。
 
+## 3.0 界面更新
+
+保存按钮内显示下载进度，成功时显示绿色对勾。长按首页或分享页的缩略图可以放大查看本机缓存的封面，松开后收起。视频只预览封面。分享页按勾选顺序显示编号，底部悬浮工具栏保留原文件和微信分享入口。设置里可以直接点选主题色，关闭“保存与选择触感反馈”可同时关闭两种触感。
+
 ## 首页
 
 首页直接显示链接输入框和保存按钮。「回到 App 时自动保存」可在右上角设置的「保存」分组中调整。最近保存最多展示六个作品的封面。轻点封面即可预选该作品中可分享的全部项目。点右侧「分享」展开所有缓存项目，支持多选分享。
@@ -54,11 +58,11 @@
 
 ## 下载与安装
 
-当前版本：**2.5.1（build 30）**，支持 **iOS / iPadOS 16 及以上**。
+当前版本：**3.0.0（build 31）**，支持 **iOS / iPadOS 16 及以上**。
 
-[下载 IPA 安装包](releases/v2.5.1-build30/DouCun-v30-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v2.5.1-build30/DouCun-iOS-source-v30.zip?raw=true)
+[下载 IPA 安装包](releases/v3.0.0-build31/DouCun-v31-unsigned.ipa?raw=true) · [下载源码 ZIP](releases/v3.0.0-build31/DouCun-iOS-source-v31.zip?raw=true)
 
-安装包、源码及校验值位于 [releases/v2.5.1-build30](releases/v2.5.1-build30)。
+安装包、源码及校验值位于 [releases/v3.0.0-build31](releases/v3.0.0-build31)。
 
 IPA 未签名，需要使用 Sideloadly 等工具自行签名安装。已有旧版的用户请覆盖更新，具体步骤见 [安装说明](INSTALL-IPHONE.md)。
 

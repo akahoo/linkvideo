@@ -105,7 +105,7 @@ final class ClipboardController: ObservableObject {
         // Commit before any possible content-read permission prompt, preventing activation loops.
         guard changes.shouldInspect(count) else { return }
         guard board.hasStrings || board.hasURLs else {
-            hint = "剪贴板没有文本或网址，可复制抖音分享链接后返回。"
+            hint = "复制抖音链接，回到这里自动保存。"
             store.noteClipboardInspection(outcome: "unsupported-type", didRead: false)
             return
         }
@@ -133,7 +133,7 @@ final class ClipboardController: ObservableObject {
                 let detected = try await board.detectedPatterns(for: requested)
                 guard let store, let browser, self.readyToRead(token: token, count: count, store: store) else { return }
                 guard detected.contains(\.probableWebURL) else {
-                    self.hint = "剪贴板未识别到网页链接，已跳过自动读取。"
+                    self.hint = "复制抖音链接，回到这里自动保存。"
                     store.noteClipboardInspection(outcome: "no-url-pattern", didRead: false)
                     return
                 }

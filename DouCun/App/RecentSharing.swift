@@ -2,56 +2,113 @@ import SwiftUI
 import Photos
 import UniformTypeIdentifiers
 
+struct CoverPreviewKey: PreferenceKey {
+    static var defaultValue: Data? { nil }
+    static func reduce(value: inout Data?, nextValue: () -> Data?) {
+        if let data = nextValue() { value = data }
+    }
+}
+
+struct CoverPreview: View {
+    let data: Data?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let data, let image = UIImage(data: data) {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                Image(uiImage: image).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
+                    .padding(24)
+                    .transition(reduceMotion ? .identity : .scale(scale: 0.94).combined(with: .opacity))
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: data != nil)
+    }
+}
+
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
-    var tap: ((RecentSaves.Entry) -> Void)? = nil
+    let tap: (RecentSaves.Entry) -> Void
+    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("haptics") private var haptics = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var previewID: String?
+    private var spacing: CGFloat { selected == nil ? 5 : 3 }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 3), spacing: spacing) {
             ForEach(entries) { entry in
-                let number = selected?.firstIndex(of: entry.id).map { $0 + 1 }
-                let tile =
-                    RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
-                        .overlay {
-                            if let data = entry.cover, let image = UIImage(data: data) {
-                                Image(uiImage: image).resizable().scaledToFill()
-                            } else {
-                                Image(systemName: entry.video ? "film" : "photo").foregroundStyle(.secondary)
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(alignment: .bottomTrailing) {
-                            if entry.keys.count > 1 || entry.live || entry.video || entry.assetID == nil {
-                                Text(badge(entry)).font(.caption2.bold()).monospacedDigit()
-                                    .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 3)
-                                    .background(.black.opacity(0.68), in: Capsule()).padding(5)
-                            }
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if selected != nil && entry.assetID != nil {
-                                ZStack {
-                                    Circle().fill(number == nil ? AnyShapeStyle(Color.black.opacity(0.28)) : AnyShapeStyle(.tint))
-                                    Circle().strokeBorder(.white, lineWidth: 1.6)
-                                    if let number { Text(String(number)).font(.caption.bold()).foregroundStyle(.white) }
-                                }.frame(width: 26, height: 26).padding(6)
-                            }
-                        }
-                        .overlay { if number != nil { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 3) } }
-                        .contentShape(Rectangle())
-                if let tap {
-                    Button { tap(entry) } label: { tile }
-                        .buttonStyle(.plain)
-                        .disabled(selected != nil && entry.assetID == nil)
-                        .accessibilityHint(selected == nil ? "进入分享并选中这个作品" : "切换选择")
-                        .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
-                        .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
-                } else {
-                    tile.accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
-                }
+                tile(entry, number: selected?.firstIndex(of: entry.id).map { $0 + 1 })
             }
         }
+        .preference(key: CoverPreviewKey.self, value: entries.first { $0.id == previewID }?.cover)
+    }
+
+    private func tile(_ entry: RecentSaves.Entry, number: Int?) -> some View {
+        let selectable = selected == nil || entry.assetID != nil
+        let shape = RoundedRectangle(cornerRadius: selected == nil ? 13 : 8, style: .continuous)
+        return shape.fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
+            .overlay {
+                if let data = entry.cover, let image = UIImage(data: data) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: entry.video ? "film" : "photo").foregroundStyle(.secondary)
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.fill(.black.opacity(number == nil ? 0 : 0.16)))
+            .overlay(alignment: .bottomTrailing) {
+                if entry.keys.count > 1 || entry.live || entry.video || entry.assetID == nil {
+                    Text(badge(entry)).font(.caption2.bold()).monospacedDigit()
+                        .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(.black.opacity(0.62), in: Capsule()).padding(5)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if selected != nil && selectable {
+                    ZStack {
+                        Circle().fill(number == nil ? Color.black.opacity(0.2) : palette.button)
+                        Circle().strokeBorder(.white, lineWidth: 1.6)
+                        if let number {
+                            Text(String(number)).font(.caption.bold()).foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.6).padding(3)
+                        }
+                    }.frame(width: 25, height: 25).shadow(color: .black.opacity(0.18), radius: 1).padding(6)
+                }
+            }
+            .scaleEffect(number == nil || reduceMotion ? 1 : 0.965)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: number != nil)
+            .contentShape(Rectangle())
+            .simultaneousGesture(interaction(entry, selectable: selectable))
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(number == nil ? [] : .isSelected)
+            .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
+            .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
+            .accessibilityHint(!selectable ? "仅预览" : selected == nil ? "进入分享并选中这个作品" : "切换选择")
+            .accessibilityAction { if selectable { activate(entry) } }
+    }
+
+    private func activate(_ entry: RecentSaves.Entry) {
+        if selected != nil && haptics { UISelectionFeedbackGenerator().selectionChanged() }
+        tap(entry)
+    }
+
+    private func interaction(_ entry: RecentSaves.Entry, selectable: Bool) -> some Gesture {
+        // The second press holds the preview until release. Scrolling cancels the first press.
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+            .sequenced(before: LongPressGesture(minimumDuration: .infinity, maximumDistance: 80))
+            .exclusively(before: TapGesture())
+            .updating($previewID) { state, id, _ in
+                if case .first(.second(true, _)) = state { id = entry.id }
+            }
+            .onEnded { state in
+                if case .second = state, selectable { activate(entry) }
+            }
     }
 
     private func badge(_ item: RecentSaves.Entry) -> String {
@@ -65,6 +122,7 @@ struct RecentRow: View {
 
 struct RecentSharing: View {
     let entries: [RecentSaves.Entry]
+    @AppStorage("palette") private var palette = Palette.sea
     @Environment(\.dismiss) private var dismiss
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
@@ -92,7 +150,7 @@ struct RecentSharing: View {
         NavigationStack {
             ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 5) {
+                    LazyVStack(alignment: .leading, spacing: 3) {
                         if entries.contains(where: { $0.assetID == nil }) {
                             Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
@@ -103,7 +161,7 @@ struct RecentSharing: View {
                                 else { selected.append(item.id) }
                             }.id(offset)
                         }
-                    }.padding(.horizontal, 8)
+                    }.padding(.horizontal, 5).padding(.vertical, 6)
                 }.disabled(task != nil)
                 .onAppear {
                     if let focusIndex, focusIndex >= 3 {
@@ -128,23 +186,17 @@ struct RecentSharing: View {
                     } else if let index = fileIndex, selected.indices.contains(index) {
                         Text(notice ?? "原文件逐个分享 · 第 \(index + 1) / \(selected.count) 项")
                             .font(.footnote).foregroundStyle(.secondary)
-                        HStack {
-                            Button("结束") { endSequence() }
-                            Spacer()
-                            Button("重试本项") { prepare(.singleFile, index: index) }
-                            if index + 1 < selected.count {
-                                Button("分享下一项") { prepare(.singleFile, index: index + 1) }
-                                    .buttonStyle(.borderedProminent)
-                            }
+                        ViewThatFits(in: .horizontal) {
+                            sequenceActions(index, vertical: false)
+                            sequenceActions(index, vertical: true)
                         }
                     } else {
-                        Text(notice ?? "按勾选顺序分享，实况仅发送静态图。")
-                            .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(notice ?? "长按预览 · 实况照片仅分享静态图")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                         Button { showShareOptions = true } label: {
-                            Text("分享").font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 34)
+                            Label("分享", systemImage: "square.and.arrow.up")
                         }
-                        .buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                        .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
                         .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
                             Button("分享原文件") {
                                 if selected.count > 1 { chooseFileMode = true }
@@ -161,8 +213,13 @@ struct RecentSharing: View {
                             Text("部分应用一次只接收一个文件。逐个分享可按顺序确认每一项。")
                         }
                     }
-                }.padding().background(.regularMaterial)
+                }
+                .padding(12)
+                .frame(maxWidth: 560)
+                .modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: 32, style: .continuous)))
+                .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
             .alert("无法分享原件", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
@@ -192,6 +249,21 @@ struct RecentSharing: View {
                 }
             }
         }.onDisappear { task?.cancel() }
+    }
+
+    private func sequenceActions(_ index: Int, vertical: Bool) -> some View {
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button("结束") { endSequence() }
+            if !vertical { Spacer(minLength: 0) }
+            Button("重试本项") { prepare(.singleFile, index: index) }
+            if index + 1 < selected.count {
+                Button("分享下一项") { prepare(.singleFile, index: index + 1) }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .tint(palette.button)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func offerNext() {
