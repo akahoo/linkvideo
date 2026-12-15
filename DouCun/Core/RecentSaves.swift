@@ -18,6 +18,22 @@ struct RecentSaves: Codable {
 
     private(set) var entries: [Entry] = []
 
+    /// One preview per work, in recency order. The picker uses the untouched entries.
+    var homeCovers: [Entry] {
+        var covers: [Entry] = []
+        for entry in entries {
+            let work = entry.workID ?? entry.id
+            if let index = covers.firstIndex(where: { ($0.workID ?? $0.id) == work }) {
+                let keys = covers[index].keys.union(entry.keys)
+                if covers[index].cover == nil && entry.cover != nil { covers[index] = entry }
+                covers[index].keys = keys
+            } else if covers.count < 3 {
+                covers.append(entry)
+            }
+        }
+        return covers
+    }
+
     mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool,
                       assetID: String? = nil, position: Int? = nil, now: Date = Date()) {
         guard !work.isEmpty, !key.isEmpty else { return }

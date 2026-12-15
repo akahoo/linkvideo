@@ -5,13 +5,13 @@ import UniformTypeIdentifiers
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
-    let tap: (RecentSaves.Entry) -> Void
+    var tap: ((RecentSaves.Entry) -> Void)? = nil
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
             ForEach(entries) { entry in
                 let number = selected?.firstIndex(of: entry.id).map { $0 + 1 }
-                Button { tap(entry) } label: {
+                let tile =
                     RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
                         .overlay {
                             if let data = entry.cover, let image = UIImage(data: data) {
@@ -22,7 +22,7 @@ struct RecentRow: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(alignment: .bottomTrailing) {
-                            if entry.live || entry.video || entry.assetID == nil {
+                            if entry.keys.count > 1 || entry.live || entry.video || entry.assetID == nil {
                                 Text(badge(entry)).font(.caption2.bold()).monospacedDigit()
                                     .foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 3)
                                     .background(.black.opacity(0.68), in: Capsule()).padding(5)
@@ -39,15 +39,22 @@ struct RecentRow: View {
                         }
                         .overlay { if number != nil { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 3) } }
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .disabled(selected != nil && entry.assetID == nil)
-                    .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
-                    .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
+                if let tap {
+                    Button { tap(entry) } label: { tile }
+                        .buttonStyle(.plain)
+                        .disabled(entry.assetID == nil)
+                        .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
+                        .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
+                } else {
+                    tile.accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
+                }
             }
         }
     }
 
     private func badge(_ item: RecentSaves.Entry) -> String {
+        if item.keys.count > 1 { return "\(item.keys.count) 项" }
         if item.assetID == nil { return item.workID == nil ? "旧版封面" : "仅预览" }
         if item.live { return "实况" }
         if let seconds = item.duration { return String(format: "▶ %d:%02d", seconds / 60, seconds % 60) }
@@ -85,7 +92,7 @@ struct RecentSharing: View {
                     }
                 }.padding(.horizontal, 8)
             }.disabled(task != nil)
-            .navigationTitle(selected.isEmpty ? "选择分享" : "已选 \(selected.count) 项")
+            .navigationTitle(selected.isEmpty ? "选择" : "已选 \(selected.count) 项")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

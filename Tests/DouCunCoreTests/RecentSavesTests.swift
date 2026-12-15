@@ -2,6 +2,23 @@ import XCTest
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testHomeSummarizesThreeWorksWithoutChangingSelectionItems() {
+        var index = RecentSaves()
+        for work in ["old", "a", "b"] {
+            index.add(work: work, key: "1", cover: nil, video: true, duration: 5, live: false)
+        }
+        for n in 1...50 {
+            index.add(work: "gallery", key: String(n), cover: n == 1 ? nil : Data([UInt8(n)]),
+                      video: false, duration: nil, live: false, assetID: String(n), position: n)
+        }
+        XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a"])
+        XCTAssertEqual(index.homeCovers.first?.cover, Data([2]))
+        XCTAssertEqual(index.homeCovers.first?.keys.count, 50)
+        XCTAssertEqual(index.entries.count, 53)
+        XCTAssertEqual(index.entries.compactMap(\.assetID), (1...50).map(String.init))
+        XCTAssertTrue(index.entries.allSatisfy { $0.keys.count == 1 })
+    }
+
     func testMergeAndLimit() {
         var index = RecentSaves()
         for n in 0...20 {

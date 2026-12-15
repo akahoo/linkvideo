@@ -23,7 +23,9 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var browserAfterSettings = false
     @State private var showHistory = false
-    @State private var firstSelection: String?
+    // Reversible presentation flags. Keep both workflows and their data intact.
+    @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
+    @AppStorage("showHomeWorkDetails") private var showWorkDetails = false
     @State private var confirmClear = false
     @State private var inputChanged = false
     @FocusState private var editing: Bool
@@ -39,14 +41,14 @@ struct ContentView: View {
         NavigationStack {
             List {
                 inputSection
-                if store.busy || store.waitingToResume || !store.backgroundSchedulingNotice.isEmpty || (store.inputWarning == nil && !inputChanged && (store.isError || store.stage != .ready || !store.diagnostics.isEmpty)) {
+                if store.busy || store.waitingToResume || !store.backgroundSchedulingNotice.isEmpty || (store.inputWarning == nil && !inputChanged && (store.isError || store.stage != .ready || (showTechnicalDetails && !store.diagnostics.isEmpty))) {
                     statusSection
                 }
                 if !store.historyWarning.isEmpty {
                     Text(store.historyWarning).font(.footnote).foregroundStyle(.secondary)
                 }
                 if historyEnabled { recentSection }
-                if !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
+                if showWorkDetails && !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
                 Text(verbatim: "版权所有@lokmir")
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -73,7 +75,7 @@ struct ContentView: View {
                 } else { resumePendingClipboard() }
             }) { settings }
             .sheet(isPresented: $showHistory, onDismiss: resumePendingClipboard) {
-                RecentSharing(entries: store.recent.entries, initialID: firstSelection)
+                RecentSharing(entries: store.recent.entries, initialID: nil)
                     .tint(accent).preferredColorScheme(preferredScheme)
             }
             .onChange(of: store.input) { _ in inputChanged = !store.busy; store.inputWarning = nil }
@@ -213,35 +215,40 @@ struct ContentView: View {
         }.tint(accent).preferredColorScheme(preferredScheme)
     }
 
-    private func openSharing(_ id: String?) {
+    private func openSharing() {
         clipboard.suspendAutomaticCheck()
-        firstSelection = id
         showHistory = true
     }
 
     private var recentSection: some View {
         Section {
             if store.recent.entries.isEmpty {
-                Label("保存后，图片和视频会逐项显示在这里", systemImage: "photo.on.rectangle.angled")
+                Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
-                ForEach(Array(stride(from: 0, to: store.recent.entries.count, by: 3)), id: \.self) { offset in
-                    RecentRow(entries: Array(store.recent.entries.dropFirst(offset).prefix(3)), selected: nil) { item in
-                        openSharing(item.assetID == nil ? nil : item.id)
-                    }
-                    .listRowInsets(EdgeInsets(top: offset == 0 ? 8 : 2.5, leading: 8,
-                                              bottom: offset + 3 >= store.recent.entries.count ? 8 : 2.5, trailing: 8))
+                RecentRow(entries: store.recent.homeCovers, selected: nil)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     .listRowSeparator(.hidden)
-                }
             }
         } header: {
             HStack {
                 Text("最近保存").font(.headline).foregroundStyle(Color.primary)
                 Spacer()
                 if !store.recent.entries.isEmpty {
-                    Button { openSharing(nil) } label: { Label("选择分享", systemImage: "square.and.arrow.up") }.font(.subheadline)
+                    Button(action: openSharing) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("选择")
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(accent)
+                    .accessibilityLabel("选择")
+                    .accessibilityHint("展开全部已保存的图片和视频进行分享")
                 }
-            }
+            }.frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -284,7 +291,7 @@ struct ContentView: View {
             if store.needsManualWeb && !store.busy {
                 Button { openBrowser() } label: { Label("打开网页手动处理", systemImage: "safari") }.buttonStyle(.bordered)
             }
-            if !store.busy && (store.isError || !store.diagnostics.isEmpty) {
+            if showTechnicalDetails && !store.busy && (store.isError || !store.diagnostics.isEmpty) {
                 DisclosureGroup("技术详情") {
                     Text(store.status).textSelection(.enabled)
                     ForEach(Array(store.diagnostics.enumerated()), id: \.offset) { _, diagnostic in
@@ -307,7 +314,7 @@ struct ContentView: View {
         if store.staticFallbackCount > 0 { return "静态图片已保留，部分实况照片可重试" }
         if store.motionInspectionIncomplete || store.mediaAvailabilityWarning != nil { return "部分媒体未获取完整，请重试" }
         if store.needsManualWeb { return "暂时无法解析，可打开网页手动处理" }
-        if store.status.contains("HTTP") || store.status.contains("://") || store.status.count > 90 { return "暂时无法保存，请查看技术详情" }
+        if store.status.contains("HTTP") || store.status.contains("://") || store.status.count > 90 { return showTechnicalDetails ? "暂时无法保存，请查看技术详情" : "暂时无法保存，请稍后重试" }
         return store.status
     }
 
@@ -403,7 +410,7 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("usage-and-privacy")
         } footer: {
-            Text("DouCun 2.3.2 · Build 25").font(.caption2).foregroundStyle(.tertiary)
+            Text("DouCun 2.3.3 · Build 26").font(.caption2).foregroundStyle(.tertiary)
         }
     }
 
