@@ -8,7 +8,13 @@
 
 IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-## 功能介绍
+**Android 1.0.0（首个测试版）** · Android 10 及以上
+
+[下载 APK](releases/android-v1/DouCun-Android-v1.apk?raw=true) · [安装包校验值](releases/android-v1/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+
+下载后打开 APK 安装。支持本机解析、相册保存、通知栏进度和微信分享。动态片段另存为视频。不同品牌的相册、锁屏下载及微信接收效果待真机验证。
+
+## iOS 功能介绍
 
 - **视频与图集**　支持单图、多图和图片视频混排的作品。图集按原顺序逐项保存，可跳过已保存的内容，单独重试失败项。
 - **实况照片**　作品提供配套动态片段时，优先尝试保存为 Live Photo。配对失败时，会尝试把动态片段单独存为视频。
