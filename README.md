@@ -8,11 +8,11 @@
 
 IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-**Android 1.0.0（首个测试版）** · Android 10 及以上
+**Android 1.1.0（Build 2）** · Android 10 及以上
 
-[下载 APK](releases/android-v1/DouCun-Android-v1.apk?raw=true) · [安装包校验值](releases/android-v1/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+[下载 APK](releases/android-v2/DouCun-Android-v2.apk?raw=true) · [安装包校验值](releases/android-v2/SHA256SUMS.txt) · [Android 说明](Android/README.md)
 
-下载后打开 APK 安装。支持本机解析、相册保存、通知栏进度和微信分享。动态片段另存为视频。不同品牌的相册、锁屏下载及微信接收效果待真机验证。
+下载 APK 即可安装或覆盖升级。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片同时保留独立视频，播放效果取决于系统相册。
 
 ## iOS 功能介绍
 
