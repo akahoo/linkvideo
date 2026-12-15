@@ -14,7 +14,7 @@ private func require(_ condition: @autoclosure () -> Bool, _ message: String) th
 }
 
 private final class CDNProtocol: URLProtocol {
-    enum Mode { case valid, observedDelivery, unknown, downgrade, loop }
+    enum Mode { case valid, observedDelivery, unknown, downgrade, upgrade, loop }
     static let start = URL(string: "https://v3.douyinvod.com/hash/video/clip/?signature=old%2Fsig")!
     static let first = URL(string: "https://route.vegslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh%2Fsig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D")!
     static let second = URL(string: "https://route.bdcgslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh/sig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D&edge_cache=hit")!
@@ -33,7 +33,8 @@ private final class CDNProtocol: URLProtocol {
         let next: URL?
         switch Self.mode {
         case .unknown: next = URL(string: "https://unknown.example/clip.mp4?signature=private-value")!
-        case .downgrade: next = URL(string: "http://v3.douyinvod.com/clip.mp4?signature=private-value")!
+        case .upgrade: next = current == Self.start ? URL(string: "http://v3.douyinvod.com/clip.mp4?signature=a%2Fb") : nil
+        case .downgrade: next = URL(string: "http://v3.douyinvod.com:8080/clip.mp4?signature=private-value")!
         case .loop: next = current
         case .valid: next = current == Self.start ? Self.first : (current == Self.first ? Self.second : nil)
         case .observedDelivery: next = current == Self.start ? Self.observed : nil
@@ -105,6 +106,13 @@ private struct DownloadManagerHarness {
                 try require(CDNProtocol.visited.isEmpty, "Initial relay request was sent")
             }
             cases.append("screenshot-host-not-an-initial-source")
+
+            CDNProtocol.mode = .upgrade; CDNProtocol.visited = []
+            let secureFile = try await manager.download(CDNProtocol.start, referer: nil, cookies: [])
+            defer { TransferFiles.remove(secureFile) }
+            try require(CDNProtocol.visited.compactMap { $0.url?.absoluteString } == [CDNProtocol.start.absoluteString, "https://v3.douyinvod.com/clip.mp4?signature=a%2Fb"], "Unexpected insecure request or changed signature")
+            try require(CDNProtocol.visited.last?.value(forHTTPHeaderField: "Cookie") == nil && CDNProtocol.visited.last?.value(forHTTPHeaderField: "Authorization") == nil, "Upgrade leaked credentials")
+            cases += ["upgrade-https-only", "upgrade-strips-credentials"]
 
             for (mode, reason, host) in [(CDNProtocol.Mode.unknown, "untrustedDestination", "unknown.example"),
                                         (.downgrade, "unsafeDestination", "v3.douyinvod.com"),

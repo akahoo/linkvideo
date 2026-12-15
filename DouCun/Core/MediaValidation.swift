@@ -104,6 +104,10 @@ public enum MediaRedirectPolicy {
     public enum RejectionReason: String, Sendable {
         case redirectLimit, unsafeSource, unsafeDestination, untrustedSource, untrustedDestination
 
+        public var canRefreshVideo: Bool {
+            self == .unsafeDestination || self == .untrustedDestination
+        }
+
         public var message: String {
             switch self {
             case .redirectLimit: return "超过下载跳转次数限制"
@@ -112,6 +116,30 @@ public enum MediaRedirectPolicy {
             case .untrustedSource: return "来源不属于受支持的媒体分发地址"
             case .untrustedDestination: return "目标域名或分发地址不受支持"
             }
+        }
+    }
+
+    static func secureVideoRedirect(_ destination: URL, from source: URL, kind: MediaKind, hop: Int) -> URL? {
+        guard kind == .video, destination.scheme?.lowercased() == "http",
+              destination.user == nil, destination.password == nil,
+              var parts = URLComponents(url: destination.absoluteURL, resolvingAgainstBaseURL: false),
+              parts.port == nil || parts.port == 80 else { return nil }
+        parts.scheme = "https"
+        parts.port = nil
+        guard let upgraded = parts.url, upgraded != source,
+              allows(upgraded, from: source, kind: kind, hop: hop) else { return nil }
+        return upgraded
+    }
+
+    enum UnsafeCategory: String, CaseIterable {
+        case missing, credentials, port, http, scheme, host
+        static func classify(_ url: URL?) -> Self {
+            guard let url else { return .missing }
+            if url.user != nil || url.password != nil { return .credentials }
+            let scheme = url.scheme?.lowercased()
+            if let port = url.port, port != (scheme == "http" ? 80 : 443) { return .port }
+            if scheme == "http" { return .http }
+            return scheme == "https" ? .host : .scheme
         }
     }
 

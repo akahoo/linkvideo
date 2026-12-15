@@ -219,7 +219,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.2.1 · Build 38")
+                            Text("DouCun 3.2.2 · Build 39")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -411,6 +411,10 @@ struct ContentView: View {
 
     private var errorSummary: String {
         if store.needsPhotosPermission { return "请允许 DouCun 向相册添加照片" }
+        if store.failedItems.count == 1, store.savedThisOperation == 0,
+           store.failedItems.values.first?.contains("unsafeDestination") == true {
+            return "下载跳转未通过安全检查，请重新解析作品后重试"
+        }
         if !store.failedItems.isEmpty { return "已保存 \(store.savedThisOperation) 项，\(store.failedItems.count) 项下载或保存失败" }
         if store.staticFallbackCount > 0 { return "静态图片已保留，部分实况照片可重试" }
         if store.mediaAvailabilityWarning?.contains("实况动态未取得") == true {

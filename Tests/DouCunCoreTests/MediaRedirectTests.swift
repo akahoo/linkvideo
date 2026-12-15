@@ -7,6 +7,31 @@ final class MediaRedirectTests: XCTestCase {
     private let first = URL(string: "https://route.vegslb.com/v5-ex-wha.douyinvod.com/hash/video/tos/clip/?a=1128&signature=a%2Fb&ratio=720p&bdcdn_rkey=one&real_host=v5-ex-wha.douyinvod.com")!
     private let second = URL(string: "https://route.bdcgslb.com/v5-ex-wha.douyinvod.com/hash/video/tos/clip/?signature=a%2Fb&ratio=720p&real_host=v5-ex-wha.douyinvod.com&jump_ttl=1&bdcdn_rkey=two&a=1128")!
 
+    func testSecureRedirectRevalidatesBothEnds() {
+        let path = "v3.douyinvod.com/clip.mp4?signature=a%2Fb+%3D&x=1&x=2"
+        let valid = URL(string: "http://" + path)!
+        for target in [valid, URL(string: "http://" + path.replacingOccurrences(of: ".com/", with: ".com:80/"))!] {
+            XCTAssertFalse(MediaRedirectPolicy.allows(target, from: original, kind: .video))
+            XCTAssertEqual(MediaRedirectPolicy.secureVideoRedirect(target, from: original, kind: .video, hop: 1)?.absoluteString, "https://" + path)
+        }
+        for raw in ["http://user@" + path, "http://127.0.0.1/a", "http://unknown.example/a",
+                    "http://v3.douyinvod.com:8080/a", "ftp://" + path, original.absoluteString.replacingOccurrences(of: "https:", with: "http:")] {
+            XCTAssertNil(MediaRedirectPolicy.secureVideoRedirect(URL(string: raw)!, from: original, kind: .video, hop: 1))
+        }
+        XCTAssertNil(MediaRedirectPolicy.secureVideoRedirect(valid, from: original, kind: .image, hop: 1))
+        XCTAssertNil(MediaRedirectPolicy.secureVideoRedirect(valid, from: original, kind: .video, hop: 9))
+        XCTAssertNil(MediaRedirectPolicy.secureVideoRedirect(valid, from: valid, kind: .video, hop: 1))
+    }
+
+    func testOnlyDestinationRefusalsRefresh() {
+        typealias Reason = MediaRedirectPolicy.RejectionReason
+        XCTAssertTrue(Reason.unsafeDestination.canRefreshVideo)
+        XCTAssertTrue(Reason.untrustedDestination.canRefreshVideo)
+        XCTAssertFalse(Reason.unsafeSource.canRefreshVideo)
+        XCTAssertFalse(Reason.untrustedSource.canRefreshVideo)
+        XCTAssertFalse(Reason.redirectLimit.canRefreshVideo)
+    }
+
     func testObservedTwoStageDeliveryChainIsAcceptedAsSameVideo() {
         XCTAssertTrue(MediaRedirectPolicy.allows(first, from: original, kind: .video))
         XCTAssertTrue(MediaRedirectPolicy.allows(second, from: first, kind: .video, hop: 3))

@@ -74,6 +74,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     private var task: URLSessionDownloadTask?
     private var activeTransferID: UUID?
     private var redirectCount = 0
+    private(set) var upgradedRedirect = false
     private let makeConfiguration: () -> URLSessionConfiguration
     #if DEBUG && targetEnvironment(simulator)
     private(set) var debugRedirectHosts: [String] = []
@@ -104,6 +105,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 continuation = pending
                 activeTransferID = transferID
                 redirectCount = 0
+                upgradedRedirect = false
                 #if DEBUG && targetEnvironment(simulator)
                 debugRedirectHosts = []
                 #endif
@@ -174,8 +176,14 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 return
             }
             self.redirectCount += 1
+            var safe = request
+            if !self.upgradedRedirect, let source = response.url, let destination = request.url,
+               let upgraded = MediaRedirectPolicy.secureVideoRedirect(destination, from: source, kind: mediaKind, hop: self.redirectCount) {
+                safe.url = upgraded
+                self.upgradedRedirect = true
+            }
             let reason: MediaRedirectPolicy.RejectionReason?
-            if let source = response.url, let url = request.url {
+            if let source = response.url, let url = safe.url {
                 reason = MediaRedirectPolicy.rejectionReason(url, from: source, kind: mediaKind, hop: self.redirectCount)
             } else {
                 reason = response.url == nil ? .unsafeSource : .unsafeDestination
@@ -184,11 +192,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 completionHandler(nil)
                 let sourceHost = response.url?.host ?? "未知来源"
                 let destinationHost = request.url?.host ?? "未知目标"
-                let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)）。请重新解析后重试。"
+                let suffix = reason == .unsafeDestination ? ":" + MediaRedirectPolicy.UnsafeCategory.classify(request.url).rawValue : ""
+                let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)\(suffix)）。请重新解析后重试。"
                 self.finish(.failure(MediaRedirectError(reason: reason, detail: detail)), from: session)
                 return
             }
-            var safe = request
             #if DEBUG && targetEnvironment(simulator)
             self.debugRedirectHosts.append(request.url?.host ?? "")
             #endif

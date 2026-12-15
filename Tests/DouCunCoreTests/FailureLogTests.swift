@@ -2,6 +2,10 @@ import XCTest
 @testable import DouCunCore
 
 final class FailureLogTests: XCTestCase {
+    func testSanitizedRedirectCategory() {
+        let category = MediaRedirectPolicy.UnsafeCategory.classify(URL(string: "http://v3.douyinvod.com:8080/a"))
+        XCTAssertEqual(FailureLog.classify(["unsafeDestination:" + category.rawValue + " ?signature=secret"], permission: false, live: false), "跳转拒绝 unsafeDestination:port")
+    }
     func sample(_ n: Int) -> FailureLog.Signature {
         .init(build: "20", system: "18", stage: "下载", reason: "HTTP 403", web: false, images: n, videos: 1, failed: 1)
     }

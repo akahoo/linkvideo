@@ -2,9 +2,9 @@
 
 复制抖音分享链接，回到 DouCun，自动将视频、图片和图集保存到系统相册。链接在本机解析，无需第三方解析服务。
 
-**3.2.1（Build 38）** · 支持 iOS / iPadOS 16 及以上
+**3.2.2（Build 39）** · 支持 iOS / iPadOS 16 及以上
 
-[下载 IPA](releases/v3.2.1-build38/DouCun-v38-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.2.1-build38)
+[下载 IPA](releases/v3.2.2-build39/DouCun-v39-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.2.2-build39)
 
 IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 

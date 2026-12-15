@@ -23,6 +23,10 @@ struct FailureLog: Codable, Equatable {
     static func classify(_ messages: [String], permission: Bool, live: Bool) -> String {
         if permission { return "相册权限" }
         let text = messages.map { String($0.prefix(2048)) }.joined(separator: "\n")
+        for category in MediaRedirectPolicy.UnsafeCategory.allCases {
+            let tag = "unsafeDestination:" + category.rawValue
+            if text.contains(tag) { return "跳转拒绝 " + tag }
+        }
         for reason in ["redirectLimit", "unsafeSource", "unsafeDestination", "untrustedSource", "untrustedDestination"] {
             if text.contains(reason) { return "跳转拒绝 " + reason }
         }
