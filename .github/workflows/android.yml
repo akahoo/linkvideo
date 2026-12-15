@@ -20,6 +20,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - run: |
+          node Android/test-snapshot.cjs
+          javac -d "$RUNNER_TEMP" Android/src/main/java/cn/lokmir/doucun/Gif.java Android/checks/GifCheck.java
+          java -cp "$RUNNER_TEMP" cn.lokmir.doucun.GifCheck
       - run: gradle -p Android testDebugUnitTest assembleRelease --console plain
       - uses: actions/upload-artifact@v4
         with:
