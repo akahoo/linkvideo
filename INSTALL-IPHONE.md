@@ -1,6 +1,6 @@
-# 更新到 DouCun 3.1.3 / build 36
+# 更新到 DouCun 3.2.0 / build 37
 
-安装包：`DouCun-v36-unsigned.ipa`，未签名。本机构建目录为 `dist/v3.1.3-build36`。
+安装包：`DouCun-v37-unsigned.ipa`，未签名。本机构建目录为 `dist/v3.2.0-build37`。
 
 ## 更新内容
 
@@ -13,7 +13,7 @@
 1. 在原来使用的 Sideloadly 等签名工具中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 完成签名并覆盖安装，保留手机上现有应用。
-4. 打开右上角设置，在底部确认 **DouCun 3.1.3 · Build 36**。
+4. 打开右上角设置，在底部确认 **DouCun 3.2.0 · Build 37**。
 
 内部 Bundle ID 沿用 com.personal.LinkVideo，以保留旧版安装和保存记录。图标为原版黑底白色 DC。
 
@@ -35,3 +35,7 @@
 未配置共享组时，分享页会明确提供“复制链接”入口；返回 DouCun 保存。不要使用非公开的方式从分享扩展强行启动主应用。
 
 后台开始时间由 iOS 决定，未安排时返回 App 可继续。手动暂停会保留至下次打开，需点“继续保存”；任务记录 24 小时后过期。
+
+## 实时活动
+
+签名时保留并签名 PlugIns/DouCunLive.appex，扩展标识随主应用标识加 .Live。首次保存时允许通知。可在系统设置中检查 DouCun 的实时活动、通知和后台 App 刷新权限。

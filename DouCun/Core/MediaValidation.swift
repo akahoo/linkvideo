@@ -159,3 +159,46 @@ public enum MediaRedirectPolicy {
         rejectionReason(destination, from: source, kind: kind, hop: hop) == nil
     }
 }
+
+struct TransferMeter {
+    private var lastTime: TimeInterval
+    private var lastBytes: Int64 = 0
+    init(now: TimeInterval) { lastTime = now }
+
+    mutating func sample(bytes: Int64, now: TimeInterval) -> String? {
+        let elapsed = now - lastTime
+        guard bytes >= lastBytes, elapsed >= 0.4 else { return nil }
+        let rate = Double(bytes - lastBytes) / elapsed
+        lastBytes = bytes
+        lastTime = now
+        guard rate.isFinite else { return nil }
+        return rate >= 1_000_000 ? String(format: "%.1f MB/s", rate / 1_000_000)
+            : String(format: "%.0f KB/s", rate / 1_000)
+    }
+
+    static func retryDelay(_ error: Error, attempt: Int) -> UInt64? {
+        guard (0..<2).contains(attempt) else { return nil }
+        let network = (error as? URLError).map {
+            [URLError.Code.timedOut, .networkConnectionLost, .notConnectedToInternet,
+             .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains($0.code)
+        } ?? false
+        let server: Bool
+        if case DouCunError.http(let code) = error { server = [408, 500, 502, 503, 504].contains(code) }
+        else { server = false }
+        return network || server ? (attempt == 0 ? 1 : 3) : nil
+    }
+
+    static func directCDN(_ url: URL, kind: MediaKind) -> Bool {
+        guard let host = url.host?.lowercased(), VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { return false }
+        let domains = kind == .video ? ["douyinvod.com", "toutiaovod.com", "bytecdn.com", "ibytedtos.com"]
+                                     : ["douyinpic.com", "byteimg.com", "bytecdn.com", "ibytedtos.com"]
+        return domains.contains { host.hasSuffix("." + $0) }
+    }
+}
+
+enum SaveAlertPolicy {
+    static func message(saved: Int, failed: Int, finished: Bool, enabled: Bool) -> String? {
+        guard finished, enabled, saved > 0 else { return nil }
+        return "已存入相册 \(saved) 项" + (failed > 0 ? "，\(failed) 项失败。" : "。")
+    }
+}

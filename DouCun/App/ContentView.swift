@@ -6,6 +6,10 @@ struct ContentView: View {
     @StateObject private var browser = AppServices.shared.browser
     @StateObject private var clipboard = ClipboardController()
     @AppStorage("autoSaveCopiedLinks") private var automaticSaving = true
+    @AppStorage("completionAlerts") private var completionAlerts = true
+    @AppStorage("liveProgress") private var liveProgress = true
+    @AppStorage("systemDownloads") private var systemDownloads = true
+    @State private var deniedAlerts = false
     @State private var showBrowser = false
     @State private var privacyExpanded = true
     @State private var copiedDiagnostics = false
@@ -215,7 +219,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.1.3 · Build 36")
+                            Text("DouCun 3.2.0 · Build 37")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -239,6 +243,23 @@ struct ContentView: View {
                     Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
                     Text("关闭重复提醒后，已保存的项目将直接跳过。")
+                }.disabled(store.busy)
+                Section {
+                    Toggle(isOn: $systemDownloads) { SettingLabel("后台下载", "arrow.down.circle") }
+                    if #available(iOS 16.1, *) {
+                        Toggle(isOn: $liveProgress) { SettingLabel("锁屏与灵动岛进度", "timer") }
+                    }
+                    Toggle(isOn: $completionAlerts) { SettingLabel("保存完成通知", "bell.badge") }
+                        .onChange(of: completionAlerts) { enabled in
+                            if enabled { Task { deniedAlerts = !(await SaveFeedback.requestAlerts()) } }
+                        }
+                    if deniedAlerts && completionAlerts {
+                        Button("在系统设置中允许通知") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                    }
+                } header: { Text("下载与提醒") } footer: {
+                    Text("支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。保存到相册后发送通知。")
                 }.disabled(store.busy)
             case .live:
                 Section {
@@ -484,7 +505,7 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button { browserAfterSettings = true; showSettings = false } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
                 Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
-                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载并写入相册。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，完成或主动取消后删除；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
+                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载并写入相册。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，系统后台下载会暂存媒体请求，完成或主动取消后清理任务；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("一次保存一个作品，图集中的图片与视频会一起处理。手动暂停后需要手动继续。")
                     .font(.caption).foregroundStyle(.secondary)

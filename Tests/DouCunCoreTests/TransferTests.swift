@@ -1,0 +1,42 @@
+import Foundation
+import XCTest
+@testable import DouCunCore
+
+final class TransferTests: XCTestCase {
+    func testMeterUsesElapsedTimeAndByteDeltas() {
+        var meter = TransferMeter(now: 10)
+        XCTAssertNil(meter.sample(bytes: 100, now: 10.2))
+        XCTAssertEqual(meter.sample(bytes: 800_000, now: 10.5), "1.6 MB/s")
+        XCTAssertEqual(meter.sample(bytes: 806_000, now: 12), "4 KB/s")
+        XCTAssertNil(meter.sample(bytes: 0, now: 13))
+        XCTAssertEqual(meter.sample(bytes: 806_000, now: 14), "0 KB/s")
+    }
+
+    func testRetryBackoffAndCap() {
+        XCTAssertEqual(TransferMeter.retryDelay(URLError(.networkConnectionLost), attempt: 0), 1)
+        XCTAssertEqual(TransferMeter.retryDelay(DouCunError.http(503), attempt: 1), 3)
+        XCTAssertNil(TransferMeter.retryDelay(URLError(.timedOut), attempt: 2))
+    }
+
+    func testCancellationBadMediaAndRefusalAreNotRetried() {
+        let errors: [Error] = [CancellationError(), URLError(.cancelled), DouCunError.invalidDownload,
+                                DouCunError.http(403), DouCunError.unsafeURL, DouCunError.http(429)]
+        for error in errors { XCTAssertNil(TransferMeter.retryDelay(error, attempt: 0)) }
+    }
+
+    func testOnlyKnownDirectHTTPSResourcesUseBackgroundSession() {
+        XCTAssertTrue(TransferMeter.directCDN(URL(string: "https://v3.douyinvod.com/path/clip.mp4")!, kind: .video))
+        XCTAssertTrue(TransferMeter.directCDN(URL(string: "https://p3.douyinpic.com/album.jpg")!, kind: .image))
+        for url in ["https://www.douyin.com/video/123", "http://v3.douyinvod.com/a.mp4",
+                    "https://v3.douyinvod.com.example.org/a.mp4", "https://v3.douyinvod.com/a.m3u8"] {
+            XCTAssertFalse(TransferMeter.directCDN(URL(string: url)!, kind: .video))
+        }
+    }
+
+    func testNotifyOnlyOnConfirmedSaveAndTerminalOutcome() {
+        XCTAssertNil(SaveAlertPolicy.message(saved: 0, failed: 1, finished: true, enabled: true))
+        XCTAssertNil(SaveAlertPolicy.message(saved: 2, failed: 0, finished: false, enabled: true))
+        XCTAssertNil(SaveAlertPolicy.message(saved: 1, failed: 0, finished: true, enabled: false))
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 2, failed: 1, finished: true, enabled: true), "已存入相册 2 项，1 项失败。")
+    }
+}

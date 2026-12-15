@@ -147,7 +147,11 @@ final class VideoStore: ObservableObject {
     @Published private(set) var thumbnails: [String: UIImage] = [:]
     @Published var resavePrompt: AlbumResavePrompt?
     @Published private(set) var waitingToResume = false
-    @Published private(set) var stage = SaveStage.ready
+    @Published private(set) var stage = SaveStage.ready {
+        didSet { if oldValue != stage { SaveFeedback.shared.change(stage, item: batchProgress) } }
+    }
+    private var transferringKey: String?
+    private var processingTransferEvents = false
     let journal = FailureJournal()
     @Published private(set) var userPaused = false
     @Published private(set) var backgroundSchedulingNotice = ""
@@ -681,6 +685,8 @@ final class VideoStore: ObservableObject {
     }
 
     private func beginOperation() {
+        SaveFeedback.shared.begin()
+        downloader.report = { SaveFeedback.shared.rate($0, fraction: $1) }
         busy = true; isResolving = false; resavePrompt = nil; needsPhotosPermission = false
         pauseRequested = false; waitingToResume = false; userPaused = false; operationCancelled = false
         stage = .ready
@@ -718,6 +724,11 @@ final class VideoStore: ObservableObject {
             (UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true) {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
+        SaveFeedback.shared.finish(stage, saved: savedThisOperation, failed: failedThisOperation)
+        transferringKey = nil
+        processingTransferEvents = false
+        if !interrupted { SystemTransfers.shared.discardCompleted() }
+        if !interrupted || userPaused { BackgroundSaveScheduler.shared.clear() }
         busy = false; isResolving = false; batchProgress = nil; operation = nil
         writeDebugReport()
         if let browser = recoveryBrowser {
@@ -741,6 +752,9 @@ final class VideoStore: ObservableObject {
 
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
+        if applicationIsActive && (UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) {
+            _ = await SaveFeedback.requestAlerts()
+        }
         for (index, candidate) in selected.enumerated() {
             try Task.checkCancellation()
             let key = itemKey(candidate)
@@ -749,7 +763,9 @@ final class VideoStore: ObservableObject {
             failedItems[key] = nil
             forcedRetryKeys.remove(key)
             batchProgress = "第 \(index + 1) / \(selected.count) 项"
+            transferringKey = key
             stage = .downloading
+            SaveFeedback.shared.change(.downloading, item: batchProgress)
             notify("正在保存\(candidate.kind == .image ? "图片" : "视频")到 iPhone 相册…可切换 App，系统允许时会在后台继续。")
             do {
                 #if DEBUG && targetEnvironment(simulator)
@@ -969,12 +985,31 @@ final class VideoStore: ObservableObject {
         var refreshed = false
         var referer = pageURL
         var transferCookies = cookies
+        var retries = 0
         while !pending.isEmpty {
             let url = pending.removeFirst()
             try Task.checkCancellation()
             var temporary: URL?
             do {
-                let file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
+                let file: URL
+                if let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
+                   TransferMeter.directCDN(url, kind: candidate.kind),
+                   UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
+                    do {
+                        file = try await SystemTransfers.shared.download(url, key: transferKey(job, key),
+                            kind: candidate.kind, meter: downloader)
+                        if !applicationIsActive { beginBackgroundExecution() }
+                    } catch {
+                        if !applicationIsActive { beginBackgroundExecution() }
+                        try Task.checkCancellation()
+                        if error is CancellationError || (error as? URLError)?.code == .cancelled ||
+                            TransferMeter.retryDelay(error, attempt: 0) != nil { throw error }
+                        // A signed endpoint may require the normal per-hop redirect and cookie flow.
+                        file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
+                    }
+                } else {
+                    file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
+                }
                 temporary = file
                 if candidate.kind == .image {
                     try await Task.detached(priority: .utility) { try ImageSupport.validate(file) }.value
@@ -991,6 +1026,13 @@ final class VideoStore: ObservableObject {
                 if let temporary { TransferFiles.remove(temporary) }
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
+                if let delay = TransferMeter.retryDelay(error, attempt: retries) {
+                    retries += 1
+                    diagnostics.append("网络暂时中断，自动重试第 \(retries) 次。")
+                    try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                    pending.insert(url, at: 0)
+                    continue
+                }
                 if let refusal = error as? MediaRedirectError, refusal.reason == .untrustedDestination {
                     blocked = refusal
                 }
@@ -1033,6 +1075,28 @@ final class VideoStore: ObservableObject {
         needsPhotosPermission = false
     }
 
+    private func transferKey(_ job: PendingAlbumSave, _ key: String) -> String {
+        "\(Int64(job.createdAt.timeIntervalSince1970 * 1000))|\(key)"
+    }
+
+    func matchesPendingTransfer(_ label: String) -> Bool {
+        guard let job = pendingSave, !userPaused else { return false }
+        return job.remainingKeys?.contains { key in
+            let suffix = "|" + transferKey(job, key)
+            return label == "image" + suffix || label == "video" + suffix
+        } ?? false
+    }
+
+    func receivedTransferEvents(using browser: BrowserModel) {
+        guard hasWorkForBackground else { return }
+        beginBackgroundExecution()
+        if !busy && !applicationIsActive {
+            processingTransferEvents = true
+            _ = resumePendingSave(using: browser)
+            if !busy { processingTransferEvents = false; endBackgroundExecution() }
+        }
+    }
+
     private func beginBackgroundExecution() {
         guard backgroundTaskID == .invalid, !scheduledBackgroundWork else { return }
         let token = UUID()
@@ -1054,6 +1118,12 @@ final class VideoStore: ObservableObject {
 
     private func pauseForBackground() {
         guard busy else { endBackgroundExecution(); return }
+        if SystemTransfers.shared.running {
+            persistPendingSave()
+            endBackgroundExecution()
+            BackgroundSaveScheduler.shared.scheduleIfNeeded(store: self)
+            return
+        }
         pauseRequested = true
         persistPendingSave()
         operation?.cancel(); downloader.cancel()
@@ -1098,7 +1168,7 @@ final class VideoStore: ObservableObject {
         debugBackgroundEvent?.cancel(); debugBackgroundEvent = nil
         #endif
         writeDebugReport()
-        if busy { return true }
+        if busy { beginBackgroundExecution(); SaveFeedback.shared.publish(); return true }
         if userPaused { return true }
         if resumePendingSave(using: browser) { return true }
         return importSingleShare(using: browser)
@@ -1112,7 +1182,7 @@ final class VideoStore: ObservableObject {
             job.setUserPaused(false); pendingSave = job; persistPendingSave()
         }
         guard !userPaused else { return true }
-        guard applicationIsActive || scheduledBackgroundWork else { return true }
+        guard applicationIsActive || scheduledBackgroundWork || processingTransferEvents else { return true }
         guard ledgerHealthy else {
             notify("防重复记录暂不可用，未自动恢复。请手动保存或放弃未完成任务。", error: true)
             return true
@@ -1150,6 +1220,8 @@ final class VideoStore: ObservableObject {
     }
 
     func cancel() {
+        SystemTransfers.shared.cancel()
+        BackgroundSaveScheduler.shared.clear()
         pauseRequested = false; waitingToResume = false
         userPaused = false; operationCancelled = true
         resolutionRetry = nil
@@ -1166,7 +1238,7 @@ final class VideoStore: ObservableObject {
         guard busy else { return }
         userPaused = true; pauseRequested = true
         pendingSave?.setUserPaused(true)
-        persistPendingSave(); operation?.cancel(); downloader.cancel()
+        persistPendingSave(); operation?.cancel(); downloader.cancel(); SystemTransfers.shared.cancel()
     }
 
     private var sharedContainer: URL? {
@@ -1205,7 +1277,7 @@ final class VideoStore: ObservableObject {
     }
 
     func runScheduledBackground(using browser: BrowserModel, completion: @escaping (Bool) -> Void) {
-        guard !userPaused,
+        guard !scheduledBackgroundWork, hasWorkForBackground, !busy,
               [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .addOnly)) else {
             completion(false); return
         }

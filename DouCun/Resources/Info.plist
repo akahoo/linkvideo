@@ -52,13 +52,16 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSSupportsLiveActivities</key><true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
+		<string>fetch</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.personal.LinkVideo.process</string>
+		<string>com.personal.LinkVideo.refresh</string>
 	</array>
 	<key>DouCunAppGroupIdentifier</key>
 	<string>group.com.personal.LinkVideo</string>

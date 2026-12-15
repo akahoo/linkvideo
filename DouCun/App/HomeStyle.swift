@@ -120,6 +120,9 @@ struct DownloadAction: View {
                 ProgressView().tint(.white)
                 Text("正在下载")
             }
+            if !downloader.speed.isEmpty {
+                Text(downloader.speed).font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
     }
 }

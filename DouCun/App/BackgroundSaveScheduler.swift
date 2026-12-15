@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 import BackgroundTasks
 
 @MainActor
@@ -12,40 +13,69 @@ final class AppServices {
 final class BackgroundSaveScheduler {
     static let shared = BackgroundSaveScheduler()
     static let identifier = "com.personal.LinkVideo.process"
-    private var registered = false
+    static let refresh = "com.personal.LinkVideo.refresh"
+    private var registered = Set<String>()
 
     func register() {
-        guard !registered else { return }
-        registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.identifier, using: nil) { task in
-            Task { @MainActor in
-                guard let processing = task as? BGProcessingTask else { task.setTaskCompleted(success: false); return }
-                let services = AppServices.shared
-                processing.expirationHandler = {
-                    Task { @MainActor in services.store.expireScheduledBackground() }
+        for id in [Self.identifier, Self.refresh] where !registered.contains(id) {
+            if BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main, launchHandler: { task in
+                Task { @MainActor in
+                    let services = AppServices.shared
+                    guard services.store.hasWorkForBackground, !services.store.busy else {
+                        task.setTaskCompleted(success: true)
+                        return
+                    }
+                    task.expirationHandler = {
+                        Task { @MainActor in services.store.expireScheduledBackground() }
+                    }
+                    services.store.runScheduledBackground(using: services.browser) { success in
+                        task.expirationHandler = nil
+                        task.setTaskCompleted(success: success)
+                    }
                 }
-                services.store.runScheduledBackground(using: services.browser) { success in
-                    processing.expirationHandler = nil
-                    processing.setTaskCompleted(success: success)
-                }
-            }
+            }) { registered.insert(id) }
         }
     }
 
+    func clear() {
+        for id in registered { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id) }
+    }
+
     func scheduleIfNeeded(store: VideoStore) {
-        guard registered, store.hasWorkForBackground else { return }
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
-        let request = BGProcessingTaskRequest(identifier: Self.identifier)
-        request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = false
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 60)
-        do { try BGTaskScheduler.shared.submit(request) }
-        catch { store.noteBackgroundSchedulingUnavailable() }
+        guard store.hasWorkForBackground else { return }
+        let process = BGProcessingTaskRequest(identifier: Self.identifier)
+        process.requiresNetworkConnectivity = true
+        process.requiresExternalPower = false
+        process.earliestBeginDate = Date(timeIntervalSinceNow: 60)
+        let refresh = BGAppRefreshTaskRequest(identifier: Self.refresh)
+        refresh.earliestBeginDate = Date(timeIntervalSinceNow: 900)
+        var scheduled = false
+        for request in [process as BGTaskRequest, refresh] where registered.contains(request.identifier) {
+            do {
+                try BGTaskScheduler.shared.submit(request)
+                scheduled = true
+            } catch { continue }
+        }
+        if !scheduled { store.noteBackgroundSchedulingUnavailable() }
     }
 }
 
-final class DouCunAppDelegate: NSObject, UIApplicationDelegate {
+final class DouCunAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list])
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         BackgroundSaveScheduler.shared.register()
         return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == SystemTransfers.identifier else { completionHandler(); return }
+        _ = AppServices.shared.store
+        SystemTransfers.shared.reconnect(completion: completionHandler)
     }
 }

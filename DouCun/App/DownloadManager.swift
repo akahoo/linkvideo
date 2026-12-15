@@ -52,6 +52,20 @@ struct MediaRedirectError: LocalizedError {
 /// VideoStore holds a finite UIKit assertion to continue it after a foreground save is backgrounded.
 @MainActor
 final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
+    @Published private(set) var speed = ""
+    private var meter = TransferMeter(now: ProcessInfo.processInfo.systemUptime)
+    var report: ((String, Double?) -> Void)?
+
+    func record(bytes: Int64, expected: Int64) {
+        expectedBytes = expected
+        transferred = bytes
+        progress = expected > 0 ? min(1, Double(bytes) / Double(expected)) : nil
+        if let value = meter.sample(bytes: bytes, now: ProcessInfo.processInfo.systemUptime) {
+            speed = value
+            report?(value, progress)
+        }
+    }
+
     @Published private(set) var progress: Double?
     @Published private(set) var expectedBytes: Int64 = 0
     @Published private(set) var transferred: Int64 = 0
@@ -72,6 +86,8 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     func resetProgress() {
         guard continuation == nil else { return }
+        speed = ""
+        meter = TransferMeter(now: ProcessInfo.processInfo.systemUptime)
         progress = nil
         expectedBytes = 0
         transferred = 0
@@ -196,44 +212,14 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
         Task { @MainActor in
             guard self.session === session else { return }
-            self.expectedBytes = totalBytesExpectedToWrite
-            self.transferred = totalBytesWritten
-            self.progress = totalBytesExpectedToWrite > 0 ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : nil
+            self.record(bytes: totalBytesWritten, expected: totalBytesExpectedToWrite)
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                didFinishDownloadingTo location: URL) {
         do {
-            let image = kind(of: downloadTask) == .image
-            guard let response = downloadTask.response as? HTTPURLResponse else { throw DouCunError.invalidDownload }
-            if image {
-                guard response.statusCode == 200 else { throw DouCunError.http(response.statusCode) }
-                if response.expectedContentLength > MediaValidation.maximumImageBytes { throw DouCunError.imageTooLarge }
-                let mime = response.mimeType?.lowercased() ?? ""
-                if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw DouCunError.invalidImage }
-            } else {
-                try MediaValidation.validateResponse(status: response.statusCode, mimeType: response.mimeType,
-                                                     expectedBytes: response.expectedContentLength)
-            }
-            let size = Int64(try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
-            guard size > 0 else { throw image ? DouCunError.invalidImage : DouCunError.invalidDownload }
-            let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
-            guard size <= limit else { throw image ? DouCunError.imageTooLarge : DouCunError.tooLarge }
-            let handle = try FileHandle(forReadingFrom: location)
-            defer { try? handle.close() }
-            let header = try handle.read(upToCount: 256) ?? Data()
-            let fileExtension: String
-            if image {
-                guard let detected = MediaValidation.imageFileExtension(header) else { throw DouCunError.invalidImage }
-                fileExtension = detected
-            } else {
-                guard MediaValidation.hasVideoContainerHeader(header) else { throw DouCunError.invalidDownload }
-                let brand = String(data: header.dropFirst(8).prefix(4), encoding: .ascii)
-                fileExtension = brand == "qt  " ? "mov" : "mp4"
-            }
-            let target = try TransferFiles.newURL(extension: fileExtension)
-            try FileManager.default.copyItem(at: location, to: target)
+            let target = try Self.validatedCopy(downloadTask, location: location, image: kind(of: downloadTask) == .image)
             Task { @MainActor in self.finish(.success(target), from: session) }
         } catch {
             Task { @MainActor in self.finish(.failure(error), from: session) }
@@ -242,5 +228,37 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error { Task { @MainActor in self.finish(.failure(error), from: session) } }
+    }
+
+    nonisolated static func validatedCopy(_ downloadTask: URLSessionDownloadTask, location: URL, image: Bool) throws -> URL {
+        guard let response = downloadTask.response as? HTTPURLResponse else { throw DouCunError.invalidDownload }
+        if image {
+            guard response.statusCode == 200 else { throw DouCunError.http(response.statusCode) }
+            if response.expectedContentLength > MediaValidation.maximumImageBytes { throw DouCunError.imageTooLarge }
+            let mime = response.mimeType?.lowercased() ?? ""
+            if mime.contains("html") || mime.contains("json") || mime.contains("xml") { throw DouCunError.invalidImage }
+        } else {
+            try MediaValidation.validateResponse(status: response.statusCode, mimeType: response.mimeType,
+                                                 expectedBytes: response.expectedContentLength)
+        }
+        let size = Int64(try location.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        guard size > 0 else { throw image ? DouCunError.invalidImage : DouCunError.invalidDownload }
+        let limit = image ? MediaValidation.maximumImageBytes : MediaValidation.maximumBytes
+        guard size <= limit else { throw image ? DouCunError.imageTooLarge : DouCunError.tooLarge }
+        let handle = try FileHandle(forReadingFrom: location)
+        defer { try? handle.close() }
+        let header = try handle.read(upToCount: 256) ?? Data()
+        let fileExtension: String
+        if image {
+            guard let detected = MediaValidation.imageFileExtension(header) else { throw DouCunError.invalidImage }
+            fileExtension = detected
+        } else {
+            guard MediaValidation.hasVideoContainerHeader(header) else { throw DouCunError.invalidDownload }
+            let brand = String(data: header.dropFirst(8).prefix(4), encoding: .ascii)
+            fileExtension = brand == "qt  " ? "mov" : "mp4"
+        }
+        let target = try TransferFiles.newURL(extension: fileExtension)
+        try FileManager.default.copyItem(at: location, to: target)
+        return target
     }
 }
