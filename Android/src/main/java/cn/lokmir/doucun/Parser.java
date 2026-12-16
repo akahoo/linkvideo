@@ -30,13 +30,33 @@ final class Parser {
         for(String d:domains.split(" ")) if(host.equals(d)||host.endsWith("."+d))return true;
         return false;
     }
-    // Delivery nodes wrap /<original CDN host>/<resource>. Never accept one as a page or initial media URL.
+    // Rebuild the diagnostic link from public identifiers only.
+    static String logLink(String raw){
+        if(!allowed(raw,false))return "";
+        URI uri=URI.create(raw);
+        String path=uri.getRawPath();
+        if("v.douyin.com".equalsIgnoreCase(uri.getHost())&&path.matches("/[A-Za-z0-9_-]{1,128}/?"))
+            return "https://v.douyin.com"+path;
+        Matcher match=Pattern.compile("/(?:share/)?(note|video|slides)/([0-9]{10,32})/?").matcher(path);
+        boolean identified=match.matches();
+        String id=identified?match.group(2):"",kind=identified?match.group(1):"video";
+        if(uri.getRawQuery()!=null)for(String query:uri.getRawQuery().split("&")){
+            if(!query.startsWith("modal_id="))continue;
+            String modal=query.substring(9);
+            if(!modal.matches("[0-9]{10,32}")||!id.isEmpty()&&!id.equals(modal))return "";
+            id=modal;
+        }
+        return id.isEmpty()?"":"https://www.douyin.com/"+kind+"/"+id;
+    }
+    private static final String DELIVERY="down-updatekh18.hbtl.cn";
+    // Delivery nodes are never initial media URLs.
     private static boolean redirectEndpoint(String raw,boolean video){
         if(allowed(raw,true))return true;
         if(!video)return false;
         URI uri=https(raw);
         if(uri==null)return false;
         String host=uri.getHost().toLowerCase(Locale.ROOT);
+        if(host.equals(DELIVERY))return uri.getRawPath().length()>1;
         if(!host.endsWith(".vegslb.com")&&!host.endsWith(".bdcgslb.com"))return false;
         try{
             URI asset=URI.create("https:/"+uri.getRawPath());
@@ -72,6 +92,9 @@ final class Parser {
                     (target.getRawQuery()==null?"":"?"+target.getRawQuery());
             }
             if(!redirectEndpoint(next,video)||next.equals(source)||video&&watermarked(target))return null;
+            if(DELIVERY.equalsIgnoreCase(target.getHost())&&
+                (!"https".equalsIgnoreCase(target.getScheme())||
+                 !URI.create(source).getHost().toLowerCase(Locale.ROOT).endsWith(".douyinvod.com")))return null;
             return next;
         }catch(Exception bad){return null;}
     }
@@ -84,6 +107,16 @@ final class Parser {
         JSONArray tried=before.getJSONArray("urls"),urls=videoURLs(next.getJSONArray("urls")),unused=new JSONArray();
         for(int i=0;i<tried.length();i++)seen.add(tried.getString(i));
         for(int i=0;i<urls.length();i++)if(seen.add(urls.getString(i)))unused.put(urls.getString(i));
+        // The same official playback entry can issue a fresh signed CDN route.
+        // Only retry a re-confirmed entry, never an unchanged direct media URL.
+        if(unused.length()==0)for(int i=0;i<urls.length();i++){
+            String raw=urls.getString(i);
+            URI uri=URI.create(raw);
+            if(("/aweme/v1/play/".equals(uri.getRawPath())||"/aweme/v1/play".equals(uri.getRawPath()))
+                    &&raw.equals(playback(uri))){
+                unused.put(raw);break;
+            }
+        }
         if(unused.length()>0)result.put(item("1v",true,unused).put("standalone",true).put("renewed",true));
         return result;
     }

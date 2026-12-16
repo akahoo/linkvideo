@@ -37,16 +37,13 @@ public class Transfer extends Service {
     static void refresh(){
         new Handler(Looper.getMainLooper()).post(()->{if(changed!=null)changed.run();});
     }
-    static void begin(Activity a,JSONArray plan,String key,String ua,String page){
-        begin(a,plan,key,ua,page,null);
-    }
-    static void begin(Activity a,JSONArray plan,String key,String ua,String page,String only){
+    static void begin(Activity a,JSONArray plan,String key,String ua,String page,String original,String only){
         if(busy||plan.length()==0)return;
         all=plan;plan=Tasks.select(all,only);
         if(plan.length()==0)return;
         discard=false;refreshVideo=false;
         busy=true;stop=false;pending=plan;work=key;agent=ua;referer=page;status="正在准备下载";
-        new Store(a).checkpoint(all,key,page,"running");
+        new Store(a).checkpoint(all,key,page,"running",original);
         Intent i=new Intent(a,Transfer.class);
         try{
             if(new Store(a).on("background"))a.startForegroundService(i);else a.startService(i);
@@ -118,7 +115,10 @@ public class Transfer extends Service {
         boolean video=task.getBoolean("video");
         JSONArray urls=task.getJSONArray("urls");
         // Recheck pending downloads persisted by earlier versions as well.
-        if(video)urls=Parser.videoURLs(urls);
+        if(video){
+            urls=Parser.videoURLs(urls);
+            if(urls.length()==0)redirectIssue=true;
+        }
         if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
         Exception error=new Problem("没有可用地址");
         File tmp=File.createTempFile("media",".part",getCacheDir());
@@ -236,6 +236,8 @@ public class Transfer extends Service {
             URL url=new URL(raw);
             HttpURLConnection h=(HttpURLConnection)url.openConnection();
             active=h;h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setInstanceFollowRedirects(false);
+            h.setUseCaches(false);
+            if(video)h.setRequestProperty("Cache-Control","no-cache");
             h.setRequestProperty("User-Agent",agent);
             h.setRequestProperty("Referer","https://"+Uri.parse(referer).getHost()+"/");
             h.setRequestProperty("Accept-Encoding","identity");
@@ -246,7 +248,12 @@ public class Transfer extends Service {
                     String next=Parser.redirect(raw,location,video,upgraded);
                     if(next==null){
                         redirectIssue=video;
-                        throw new Problem("下载跳转未通过安全检查，请刷新作品地址");
+                        String host="";
+                        try{
+                            String to=new URL(url,location).getHost().toLowerCase(Locale.ROOT);
+                            if(to.matches("[a-z0-9.-]{1,253}"))host=" · "+to;
+                        }catch(Exception ignored){}
+                        throw new Problem("下载跳转未通过安全检查（第 "+(hop+1)+" 跳"+host+"），请刷新作品地址");
                     }
                     if(location.trim().regionMatches(true,0,"http:",0,5)){
                         upgraded=true;redirectIssue=true;

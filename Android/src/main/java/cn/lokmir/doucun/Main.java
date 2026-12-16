@@ -33,7 +33,7 @@ public class Main extends Activity {
     int epoch;
     Thread reader;
     JSONObject snapshot;
-    String expected="",source="",route="";
+    String expected="",source="",route="",original="";
     boolean alternate;
     int httpStatus;
     boolean failed;
@@ -55,7 +55,7 @@ public class Main extends Activity {
         String pageUrl=db.p.getString("source","");
         if(!Parser.allowed(pageUrl,false)){toast("作品地址已失效，请放弃后重新粘贴");return;}
         wasBusy=true;
-        Transfer.begin(this,db.array("todo"),db.p.getString("work",""),PublicPage.MOBILE,pageUrl,only);
+        Transfer.begin(this,db.array("todo"),db.p.getString("work",""),PublicPage.MOBILE,pageUrl,db.p.getString("original",""),only);
     }
     void controls(){
         if(!Transfer.busy||Transfer.stop)return;
@@ -128,7 +128,7 @@ public class Main extends Activity {
     void add(View v,int gap){
         LinearLayout.LayoutParams p=lp(-1,-2);p.topMargin=dp(gap);body.addView(v,p);
     }
-    void note(String s){TextView t=label(s,13,sub,false);t.setLineSpacing(dp(3),1);add(t,10);}
+    TextView note(String s){TextView t=label(s,13,sub,false);t.setLineSpacing(dp(3),1);add(t,10);return t;}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     void buzz(){if(db.on("haptic"))root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
     void remember(){if(input!=null)draft=input.getText().toString();}
@@ -227,7 +227,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.2.1  ·  Build 5\n版权所有@lokmir");break;
+                centered("DouCun Android 1.3.0  ·  Build 6\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -351,6 +351,7 @@ public class Main extends Activity {
                 toggle("显示最近保存","history");clear("清空最近记录与封面","recent");note("显示最近 20 个作品，首页最多显示 6 个。关闭后清空记录，相册原件不受影响。");break;
             case "故障记录":
                 toggle("自动记录失败","logs");JSONArray logs=db.array("errors");
+                note("记录和导出的汇总包含对应作品链接，长按可复制。分享前请检查内容。");
                 option("导出故障汇总",logs.length()+" 条",()->{
                     try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"DouCun.txt"),9);}
                     catch(Exception e){toast("没有可用的文件管理器");}
@@ -369,7 +370,7 @@ public class Main extends Activity {
                     option("停止自动导出","",()->{disconnect();show(page);});
                     note(db.p.getString("exportState","已连接")+" · 文件夹中的已有文件将保留。");
                 }
-                clear("清空故障记录","errors");for(int i=0;i<logs.length();i++)note(logs.optString(i));break;
+                clear("清空故障记录","errors");for(int i=0;i<logs.length();i++)note(logs.optString(i)).setTextIsSelectable(true);break;
             default:
                 option("设置软件权限","",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
                 note("请允许通知和所需的剪贴板访问。保存本应用创建的照片和视频无需读取整个相册。");
@@ -387,6 +388,8 @@ public class Main extends Activity {
         String link=Parser.link(input.getText().toString());
         if(link==null){toast("请粘贴一条抖音作品链接");return;}
         lastClip=link;warning="";Transfer.status="";loading=true;
+        source=link;
+        original=refreshing?db.p.getString("original",link):Parser.logLink(link);
         failed=false;alternate=false;snapshot=null;expected=Parser.work(link);route="分享页";httpStatus=0;
         progress.setTextSize(16);
         input.setEnabled(false);progress.setMinHeight(dp(46));progress.setText("正在解析作品   取消");
@@ -404,10 +407,11 @@ public class Main extends Activity {
             web.setWebViewClient(new WebViewClient(){
                 public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){return !Parser.allowed(r.getUrl().toString(),false);}
                 public void onPageStarted(WebView v,String url,Bitmap icon){
+                    if(web!=v)return;
                     if(!Parser.allowed(url,false)){v.stopLoading();return;}
                     String found=Parser.work(url);
                     if(!found.isEmpty()&&!expected.isEmpty()&&!expected.equals(found)){v.stopLoading();return;}
-                    if(!found.isEmpty())expected=found;
+                    if(!found.isEmpty()){expected=found;source=url;}
                     if(!early)try{v.evaluateJavascript(script("MediaCapture.js"),null);}catch(Exception ignored){}
                 }
             });
@@ -524,7 +528,7 @@ public class Main extends Activity {
     void failure(String reason){
         boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
-        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason);
+        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason,source,original);
         progress.setTextSize(14);
         String message=renewing?"视频下载失败，未取得新播放地址":reason.length()>36?"暂未取得媒体地址":reason;
         progress.setText(message+" · 点击重试");
@@ -543,7 +547,7 @@ public class Main extends Activity {
     void start(JSONArray plan,String key,String ua,String url){
         if(plan.length()==0){progress.setText("已跳过重复项目");return;}
         if(db.on("notify")&&!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
-        retry=lastClip;input.setText("");wasBusy=true;Transfer.begin(this,plan,key,ua,url);
+        retry=lastClip;input.setText("");wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null);
     }
     GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);
         ((ScrollView)body.getParent()).setOnScrollChangeListener((v,x,y,ox,oy)->{

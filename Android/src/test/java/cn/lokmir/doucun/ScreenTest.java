@@ -13,6 +13,34 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    @Test public void failuresKeepTheirOwnLinksThroughRetryAndExport(){
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            String id="1234567890123456789",shortLink="https://v.douyin.com/Mock-X_3/";
+            String page="https://www.iesdouyin.com/share/video/"+id+"/?signature=SECRET";
+            a.db.p.edit().remove("errors").putBoolean("logs",true).apply();
+            a.db.add("errors","旧版记录",100);
+            a.db.checkpoint(new JSONArray().put("task"),id,page,"running",shortLink+"?token=PRIVATE");
+            a.db.fail("下载跳转未通过安全检查");
+            a.db.checkpoint(new JSONArray().put("task"),id,page,"failed");
+            a.autoRenew=true;a.original=shortLink;a.source=page;a.failure("刷新失败");
+            a.db.clearTask();
+            a.original="https://v.douyin.com/Second/";a.source=a.original;a.failure("网页加载超时");
+            String report=Report.text(a.db);
+            assertTrue(report.contains("旧版记录"));
+            assertTrue(report.contains(shortLink));
+            assertTrue(report.contains("https://www.douyin.com/video/"+id));
+            assertFalse(report.contains("SECRET")||report.contains("PRIVATE"));
+            assertTrue(a.db.array("errors").optString(0).contains("/Second/"));
+            assertFalse(a.db.array("errors").optString(0).contains(id));
+            assertFalse(a.db.p.contains("original"));
+            a.show("故障记录");
+            assertNotNull(find(a.body,"旧版记录"));
+            a.db.p.edit().putBoolean("logs",false).apply();
+            a.db.fail("禁止记录",page,shortLink);
+            assertEquals(report,Report.text(a.db));
+        }
+    }
     View find(View v,String text){
         if(v instanceof TextView t && t.getText().toString().startsWith(text))return t;
         if(v instanceof ViewGroup group)for(int i=0;i<group.getChildCount();i++){

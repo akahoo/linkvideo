@@ -21,13 +21,25 @@ final class Store {
         p.edit().putString(key,next.toString()).apply();
     }
     void fail(String reason){
-        if(!on("logs"))return; add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  "+reason,100);
+        fail(reason,p.getString("source",""),p.getString("original",""));
+    }
+    void fail(String reason,String page,String original){
+        if(!on("logs"))return;
+        String link=Parser.logLink(page),input=Parser.logLink(original);
+        if(link.isEmpty())link=input;
+        String detail=link.isEmpty()?"":"\n作品链接 "+link;
+        if(!input.equals(link)&&input.startsWith("https://v.douyin.com/"))detail+="\n分享短链 "+input;
+        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  "+reason+detail,100);
         Report.export(this);
     }
     void checkpoint(JSONArray tasks,String key,String url,String state){
+        checkpoint(tasks,key,url,state,key.equals(p.getString("work",""))?p.getString("original",""):"");
+    }
+    void checkpoint(JSONArray tasks,String key,String url,String state,String original){
         SharedPreferences.Editor edit=p.edit();
-        if(tasks.length()==0)edit.remove("todo").remove("work").remove("source").remove("state");
-        else edit.putString("todo",tasks.toString()).putString("work",key).putString("source",url).putString("state",state);
+        if(tasks.length()==0)edit.remove("todo").remove("work").remove("source").remove("state").remove("original");
+        else edit.putString("todo",tasks.toString()).putString("work",key).putString("source",url)
+            .putString("state",state).putString("original",Parser.logLink(original));
         edit.commit();
     }
     void clearTask(){checkpoint(new JSONArray(),"","","");}

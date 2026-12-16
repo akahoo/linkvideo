@@ -4,6 +4,47 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
+    @Test public void errorLinksArePublicAndClean(){
+        String id="1234567890123456789",shortURL="https://v.douyin.com/Mock-X_3/";
+        String page="https://www.iesdouyin.com/share/video/"+id+"/?mid=23&signature=secret#text";
+        assertEquals("https://www.douyin.com/video/"+id,Parser.logLink(page));
+        assertEquals("https://www.douyin.com/note/"+id,Parser.logLink(page.replace("video","note")));
+        assertEquals("https://www.douyin.com/slides/"+id,Parser.logLink(page.replace("video","slides")));
+        assertEquals(shortURL,Parser.logLink(shortURL+"?trace=hidden"));
+        assertEquals("https://www.douyin.com/video/"+id,Parser.logLink("https://www.douyin.com/?modal_id="+id));
+        for(String bad:new String[]{null,"","https://user@v.douyin.com/key/","https://a.douyinvod.com/file.mp4",
+                "https://www.douyin.com/user/"+id,"https://douyin.com.evil.org/video/"+id,
+                "https://www.douyin.com/?modal_id="+id+"&modal_id="+id+"1",
+                "https://www.douyin.com/?next=/video/"+id,"https://v.douyin.com/a/b","https://v.douyin.com/%0a"})
+            assertEquals("",Parser.logLink(bad));
+    }
+    @Test public void samePublicPlayEntryMayIssueFreshRouteOnlyOnce()throws Exception{
+        String id="1234567890123456789",page="https://www.douyin.com/video/"+id;
+        String play=WM.replace("playwm","play")+QUERY;
+        JSONArray old=new JSONArray().put(Parser.item("1v",true,new JSONArray().put(play)).put("standalone",true));
+        JSONArray retry=Parser.renewedVideo(id,page,old,old);
+        assertEquals(1,retry.length());
+        assertEquals(play,retry.getJSONObject(0).getJSONArray("urls").getString(0));
+        assertEquals(0,Parser.renewedVideo(id,page,retry,old).length());
+        assertEquals(0,Parser.renewedVideo(id,page+"8",old,old).length());
+        for(String invalid:new String[]{play.replace("snssdk.com","douyin.com"),play+"&video_id=x",play.replace("/play/","/other/")}){
+            JSONArray task=new JSONArray().put(Parser.item("1v",true,new JSONArray().put(invalid)).put("standalone",true));
+            assertEquals(0,Parser.renewedVideo(id,page,task,task).length());
+        }
+    }
+    @Test public void observedDeliveryOnlyFromVideoCDN(){
+        String start="https://v5-jx-daily-cold.douyinvod.com/clip";
+        String dest="https://down-updatekh18.hbtl.cn/path?sig=test%2F1";
+        assertEquals(dest,Parser.redirect(start,dest,true,false));
+        assertEquals(start,Parser.redirect(dest,start,true,false));
+        assertFalse(Parser.allowed(dest,true));
+        assertNull(Parser.redirect(start,dest,false,false));
+        assertNull(Parser.redirect("https://www.douyin.com/video/12345678901",dest,true,false));
+        for(String unsafe:new String[]{"hbtl.cn","other.hbtl.cn","user@down-updatekh18.hbtl.cn",
+                "down-updatekh18.hbtl.cn.evil.example","down-updatekh18.hbtl.cn:8443"})
+            assertNull(Parser.redirect(start,"https://"+unsafe+"/clip",true,false));
+        assertNull(Parser.redirect(start,dest.replace("https:","http:"),true,false));
+    }
     @Test public void pages(){
         assertEquals("https://v.douyin.com/abc/",Parser.link("作品 https://v.douyin.com/abc/ 复制"));
         assertNull(Parser.link("https://douyin.com.evil.com/"));
