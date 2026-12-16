@@ -13,6 +13,72 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    public static class ReturningActivity extends Main {
+        int reads;
+        boolean focused;
+        android.content.ClipData clip;
+        final java.util.List<String> started=new java.util.ArrayList<>();
+        @Override boolean foregroundWindow(){return focused;}
+        @Override android.content.ClipData readClip(){reads++;return clip;}
+        @Override void loadPage(String link){started.add(link);}
+        void returned(String link){
+            clip=android.content.ClipData.newPlainText("",link);
+            focused=true;checkClip=true;onWindowFocusChanged(true);
+        }
+        void completed(){
+            closeWeb();finishPageTask(false);wasBusy=true;
+            Transfer.status="已存入 App 1 项";update.run();drain();
+        }
+    }
+    @Test public void returningToSettingsRunsQueueAndPreservesHomeDraft(){
+        try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
+            ReturningActivity a=controller.get();
+            String first="https://v.douyin.com/First/",second="https://v.douyin.com/Second/";
+            a.input.setText("未提交的草稿");a.show("保存设置");
+            a.returned("分享 "+first);a.onWindowFocusChanged(true);
+            assertEquals(1,a.reads);assertEquals(java.util.Collections.singletonList(first),a.started);
+            assertEquals("保存设置",a.page);assertNull(a.input);
+            a.returned(second);assertEquals(1,a.downloads.count());
+            a.completed();assertEquals(java.util.Arrays.asList(first,second),a.started);
+            assertEquals("保存设置",a.page);
+            a.completed();a.returned(second);
+            assertEquals(2,a.started.size());
+            a.show("主页");assertEquals("未提交的草稿",a.input.getText().toString());
+        }
+    }
+    @Test public void returningToShareRefreshesListAndKeepsSelection()throws Exception{
+        try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
+            ReturningActivity a=controller.get();
+            android.net.Uri previous=android.net.Uri.parse("content://media/images/1");
+            a.db.record("first","1p",previous,false,0,null);
+            a.share(a.db.array("recent").getJSONObject(0).getJSONArray("items"));
+            a.returned("https://v.douyin.com/Next/");
+            assertTrue(a.loading);assertEquals("分享",a.page);assertEquals(1,a.selected.size());
+            a.db.record("second","1p",android.net.Uri.parse("content://media/images/2"),false,0,null);
+            a.completed();
+            assertEquals("分享",a.page);assertEquals(2,a.marks.size());
+            assertEquals("1",a.marks.get(previous).getText().toString());
+            assertEquals(1,a.selected.size());
+            a.returned("https://v.douyin.com/Fail/");
+            a.failure("模拟失败");
+            assertEquals("分享",a.page);assertEquals(1,a.downloads.errors().size());
+            assertEquals(1,a.selected.size());
+        }
+    }
+    @Test public void returningNeedsFocusAndAutomaticDownloads(){
+        try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
+            ReturningActivity a=controller.get();
+            a.show("设置");a.db.p.edit().putBoolean("auto",false).apply();
+            a.returned("https://v.douyin.com/First/");assertEquals(0,a.reads);
+            a.db.p.edit().putBoolean("auto",true).apply();
+            a.focused=false;a.checkClip=true;a.drain();assertEquals(0,a.reads);
+            a.focused=true;a.resumed=false;a.drain();assertEquals(0,a.reads);
+            a.resumed=true;a.returned("普通文本");assertTrue(a.started.isEmpty());
+            a.returned("https://invalid.example/path");assertTrue(a.started.isEmpty());
+            a.returned("https://v.douyin.com/First/");assertEquals(1,a.started.size());
+            a.show("主页");assertFalse(a.input.isEnabled());a.progressAction();assertFalse(a.loading);
+        }
+    }
     @Test public void repeatedReturnsAndShareIntentsQueueWithoutChangingActivePage(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
