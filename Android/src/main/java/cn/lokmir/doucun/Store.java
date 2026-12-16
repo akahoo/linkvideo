@@ -46,7 +46,6 @@ final class Store {
     void record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
         add("saved",work+"."+id,5000);
         synchronized(Store.class){
-        if(!on("history")){if(copy!=null)copy.delete();return;}
         JSONArray old=array("recent"),next=new JSONArray(),items=new JSONArray();
         next.put(new JSONObject().put("work",work).put("items",items));
         for(int i=0;i<old.length();i++){
@@ -68,7 +67,7 @@ final class Store {
             return Integer.parseInt(n.substring(0,n.length()-1))*2+(n.endsWith("m")?1:0);
         }));
         next.getJSONObject(0).put("items",new JSONArray(ordered));
-        p.edit().putString("recent",next.toString()).apply();
+        if(!p.edit().putString("recent",next.toString()).commit())throw new Transfer.Problem("保存记录失败，请检查可用空间");
         }
     }
 }

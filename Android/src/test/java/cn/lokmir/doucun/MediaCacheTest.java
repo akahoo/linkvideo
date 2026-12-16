@@ -88,6 +88,7 @@ public class MediaCacheTest {
         source.delete();
         assertThrows(FileNotFoundException.class,()->media.forShare(Uri.fromFile(source),item));
         db.p.edit().putBoolean("history",false).apply();
-        assertNull(media.keep(source,"mp4"));
+        assertNotNull(media.keep(album("another"),"mp4"));
+        assertThrows(FileNotFoundException.class,()->media.saveToAlbum(java.util.Collections.singletonList(item)));
     }
 }

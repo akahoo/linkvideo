@@ -90,15 +90,30 @@ public class ScreenTest {
             assertTrue(a.progress.getText().toString().startsWith("作品编号发生变化"));
         }
     }
+    @Test public void albumActionIsBesideShareAndNeedsSelection()throws Exception{
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            a.db.p.edit().putBoolean("history",false).apply();
+            a.show("主页");layout(a);
+            assertNotNull(find(a.body,"分享 ›"));
+            a.show("分享");layout(a);
+            assertEquals("保存到本地相册",a.saveLocal.getText().toString());
+            assertSame(a.send.getParent(),a.saveLocal.getParent());
+            assertFalse(a.saveLocal.isEnabled());assertFalse(a.send.isEnabled());
+            a.selected.put(android.net.Uri.parse("doucun://recent/item"),new JSONObject().put("cache","sample"));
+            a.mark();
+            assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
+        }
+    }
     @Test public void settingsAndHome(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
             layout(a);
-            for(String t:new String[]{"保存到相册","分享 ›"}){
+            for(String t:new String[]{"下载到 App","分享 ›"}){
                 View card=(View)find(a.body,t).getParent();
                 assertTrue(card.getHeight()>=a.dp(140)&&card.getWidth()>0);
             }
-            String[] check={"回到 App 时自动保存","同时保存动态片段","显示模式","显示最近保存","自动记录失败","设置软件权限"};
+            String[] check={"回到 App 时自动下载","同时保存动态片段","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
                 a.show("设置");layout(a);
                 View tile=(View)find(a.body,a.topics[n]+" ›").getParent();
@@ -108,7 +123,7 @@ public class ScreenTest {
                 assertTrue(find(a.body,check[n]).getHeight()>0);
             }
             a.show("保存设置");
-            find(a.body,"回到 App 时自动保存").performClick();
+            find(a.body,"回到 App 时自动下载").performClick();
             assertFalse(new Store(a).on("auto"));
         }
     }

@@ -6,7 +6,6 @@ import android.graphics.*;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
-import android.provider.MediaStore;
 import java.net.*;
 import java.io.*;
 import java.util.*;
@@ -18,7 +17,6 @@ public class Transfer extends Service {
     static volatile HttpURLConnection active;
     static JSONArray all;
     File cached;
-    File publishedCopy;
     String cachedId;
     static void halt(boolean cancel){
         discard=cancel;stop=true;
@@ -100,7 +98,7 @@ public class Transfer extends Service {
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
-            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已保存 "+ok+" 项"+(bad>0?" · "+bad+" 项失败，"+error:"");
+            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
                 try{if(db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
@@ -153,16 +151,17 @@ public class Transfer extends Service {
                         if(o.outWidth<=0||o.outHeight<=0||mime==null||!mime.startsWith("image/"))throw new Problem("图片无效");
                     }
                     if(stop)throw new InterruptedIOException();
-                    Uri uri=enhanced(tmp,video,mime,id);
-                    db.record(work,task.getString("id"),uri,video,duration,publishedCopy);
-                    if(publishedCopy!=null)MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
+                    File copy=enhanced(tmp,video,mime,id);
+                    Uri uri=Uri.parse("doucun://recent/"+copy.getName());
+                    db.record(work,task.getString("id"),uri,video,duration,copy);
+                    new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
                 }catch(IOException|RuntimeException e){error=e;}
             }
             throw error;
         }finally{tmp.delete();}
     }
-    Uri enhanced(File tmp,boolean video,String mime,String id)throws Exception{
+    File enhanced(File tmp,boolean video,String mime,String id)throws Exception{
         if(!video&&mime.equals("image/webp")&&db.on("gif")){
             File gif=File.createTempFile("motion",".gif",getCacheDir());
             try{
@@ -207,30 +206,15 @@ public class Transfer extends Service {
         }
         return publish(tmp,video,mime,false);
     }
-    Uri publish(File tmp,boolean video,String mime,boolean motion)throws Exception{
+    File publish(File tmp,boolean video,String mime,boolean motion)throws Exception{
         if(stop)throw new InterruptedIOException();
         String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
         if(ext==null)throw new Problem("不支持的媒体格式");
-        ContentResolver cr=getContentResolver();
-        ContentValues v=new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME,"DouCun_"+System.currentTimeMillis()+"_"+number+(motion?"MP.jpg":"."+ext));
-        v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH,(video?"Movies":"Pictures")+"/DouCun");
-        v.put(MediaStore.MediaColumns.IS_PENDING,1);
-        Uri uri=cr.insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
-        if(uri==null)throw new Problem("无法创建相册文件");
-        try{
-            try(InputStream in=new FileInputStream(tmp);OutputStream out=cr.openOutputStream(uri)){
-                byte[] data=new byte[65536];int n;
-                while((n=in.read(data))!=-1)out.write(data,0,n);
-            }
-            v.clear();v.put(MediaStore.MediaColumns.IS_PENDING,0);
-            if(cr.update(uri,v,null,null)!=1)throw new Problem("相册写入失败");
-        }catch(Exception e){cr.delete(uri,null,null);throw e;}
-        publishedCopy=null;
-        try{publishedCopy=new MediaCache(db).keep(tmp,ext);}
-        catch(Exception ignored){db.p.edit().putBoolean("cacheMiss",true).apply();}
-        return uri;
+        MediaCache media=new MediaCache(db);
+        if(tmp.length()>media.limitGB()*MediaCache.GB)throw new Problem("文件超过缓存上限，请调高上限后重试");
+        File copy=media.keep(tmp,ext);
+        if(copy==null)throw new Problem("无法保存到 App，请检查可用空间");
+        return copy;
     }
     void download(String raw,File file,boolean video)throws IOException{
         boolean upgraded=false;

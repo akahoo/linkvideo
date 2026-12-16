@@ -287,8 +287,8 @@ public class Main extends Activity {
         });
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        pair(tile(0,"保存到相册","保存视频、图集和动态片段",this::save),
-            db.on("history")?tile(7,"分享",recent.length()>0?"选择原文件或发送到微信":"保存作品后即可分享",()->share(null)):null);
+        pair(tile(0,"下载到 App","仅存入最近保存，按需导出到相册",this::save),
+            tile(7,"分享",recent.length()>0?"保存到本地相册或分享原文件":"下载后可选取作品",()->share(null)));
         progress=action(Transfer.status,()->{if(failed&&!loading&&!Transfer.busy){save();return;}if(Transfer.busy)controls();else if(loading){closeWeb();autoRenew=false;refreshing=false;progress.setText("已取消");}});
         add(progress,4);
         if(!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
@@ -299,11 +299,13 @@ public class Main extends Activity {
         if(db.on("history")){
             LinearLayout r=row();r.addView(label(" 最近保存",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
             r.addView(action("分享",()->share(null)));add(r,14);
-            if(recent.length()==0)note("保存后，作品封面会出现在这里。");
+            if(recent.length()==0)note("下载后可在这里预览，点「分享」可选取文件存入相册。");
             GridLayout grid=grid();
             for(int i=0;i<Math.min(12,recent.length());i++){
                 JSONArray items=recent.optJSONObject(i).optJSONArray("items");
-                cell(grid,items.optJSONObject(0),items,null);
+                JSONObject cover=items.optJSONObject(0);
+                for(int n=1;n<items.length()&&expired(cover);n++)cover=items.optJSONObject(n);
+                cell(grid,cover,items,null);
             }
         }
         centered("版权所有@lokmir");
@@ -319,11 +321,6 @@ public class Main extends Activity {
         s.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x55888888}));
         s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         s.setOnCheckedChangeListener((b,value)->{
-            if(key.equals("history")&&!value){
-                s.setChecked(true);
-                confirmCache(true,true);
-                return;
-            }
             db.p.edit().putBoolean(key,value).apply();
             if(value&&(key.equals("notify")||key.equals("progress")))permission();
         });add(s,9);
@@ -353,12 +350,11 @@ public class Main extends Activity {
             });
         });
     }
-    void confirmCache(boolean forget,boolean disable){
-        String title=disable?"关闭最近保存？":forget?"清空最近记录和缓存？":"清除所有缓存？";
-        dialog(title).setMessage("不会删除系统相册文件。若相册原件已删除，清除缓存后将无法再预览或分享该文件。")
+    void confirmCache(boolean forget){
+        String title=forget?"清空最近记录和缓存？":"清除所有缓存？";
+        dialog(title).setMessage("未导出到相册的作品可能只有这一份，清除后需重新下载。相册内容不受影响。")
             .setNegativeButton("取消",null).setPositiveButton("确认清除",(d,i)->{
                 if(Transfer.busy||preparingShare||movieShare!=null){toast("请等保存或分享准备完成");return;}
-                if(disable)db.p.edit().putBoolean("history",false).apply();
                 measureCache(true,forget);
             }).show();
     }
@@ -371,7 +367,7 @@ public class Main extends Activity {
                 d.dismiss();
                 int days=MediaCache.CHOICES[i];
                 Runnable apply=()->{db.p.edit().putInt("cacheDays",days).apply();show(page);};
-                if(days<media.days())dialog("缩短保留时间？").setMessage("将立即清理超过 "+days+" 天的缓存，已从相册删除的原件无法恢复。")
+                if(days<media.days())dialog("缩短保留时间？").setMessage("将立即清理超过 "+days+" 天的缓存，未导出的内容需重新下载。")
                     .setNegativeButton("取消",null).setPositiveButton("继续",(a,b)->apply.run()).show();
                 else apply.run();
             }).show();
@@ -382,18 +378,17 @@ public class Main extends Activity {
                 d.dismiss();
                 int limit=MediaCache.LIMITS[i];
                 Runnable apply=()->{db.p.edit().putInt("cacheGB",limit).apply();show(page);};
-                if(limit<media.limitGB())dialog("降低缓存上限？").setMessage("超过 "+limit+" GB 时将立即清除最早保存的缓存。相册原件不受影响。")
+                if(limit<media.limitGB())dialog("降低缓存上限？").setMessage("超过 "+limit+" GB 时将立即清除最早保存的缓存。未导出的内容需重新下载。")
                     .setNegativeButton("取消",null).setPositiveButton("继续",(a,b)->apply.run()).show();
                 else apply.run();
             }).show();
         });
         usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
         measureCache(false,false);
-        option("清除所有缓存","",()->confirmCache(false,false));
-        option("清空最近记录与缓存","",()->confirmCache(true,false));
-        if(db.on("cacheMiss"))note("部分文件未能缓存，请检查缓存上限和剩余空间。相册保存不受影响。");
-        note("开启后，新保存的图片和视频会在本机保留一份。预览和分享优先用缓存，缺失时尝试相册。按保存时间到期清理。分享临时文件单独清理。");
-        note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭最近保存会清除记录和缓存。");
+        option("清除所有缓存","",()->confirmCache(false));
+        option("清空最近记录与缓存","",()->confirmCache(true));
+        note("下载的图片和视频只存入 App。要长期保留，请在分享页选中作品，点「保存到本地相册」。到期或清除后需重新下载。分享临时文件单独清理。");
+        note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭显示只隐藏首页预览。");
     }
     void clear(String name,String key){
         option(name,"",()->dialog(name).setMessage("清除本机记录，不影响相册和防重复记录。").setNegativeButton("取消",null)
@@ -402,7 +397,7 @@ public class Main extends Activity {
     void settings(String name){
         switch(name){
             case "保存设置":
-                toggle("回到 App 时自动保存","auto");toggle("重复保存提醒","ask");note("关闭提醒后，已保存的项目将直接跳过。");
+                toggle("回到 App 时自动下载","auto");toggle("重复保存提醒","ask");note("关闭提醒后，已保存的项目将直接跳过。");
                 add(label(" 下载与提醒",15,sub,true),24);toggle("后台下载","background");toggle("通知栏与锁屏进度","progress");toggle("保存完成通知","notify");
                 option("系统通知设置","",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
                 note("网页解析期间请保持前台。后台下载需要显示服务通知，省电策略可能中断任务。");break;
@@ -439,7 +434,7 @@ public class Main extends Activity {
                 option("设置软件权限","",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
                 note("请允许通知和所需的剪贴板访问。保存本应用创建的照片和视频无需读取整个相册。");
                 option("清除网页会话","",()->{CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();toast("已清除网页会话");});
-                note("仅在前台检查抖音分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近记录保留相册地址，防重复记录最多保留 5000 项。仅保存有权使用的公开内容。");
+                note("仅在前台检查抖音分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近保存使用本机缓存，旧记录可通过原相册地址读取。仅保存有权使用的公开内容。");
         }
     }
     void save(){
@@ -598,8 +593,17 @@ public class Main extends Activity {
         progress.setText(message+" · 点击重试");
     }
     void prepare(JSONArray tasks,String key,String ua,String url){
-        HashSet<String> known=new HashSet<>();JSONArray old=db.array("saved"),fresh=new JSONArray();
-        for(int i=0;i<old.length();i++)known.add(old.optString(i));
+        HashSet<String> known=new HashSet<>();JSONArray old=db.array("recent"),fresh=new JSONArray();
+        for(int i=0;i<old.length();i++){
+            JSONObject group=old.optJSONObject(i);
+            if(!key.equals(group.optString("work")))continue;
+            JSONArray items=group.optJSONArray("items");
+            for(int n=0;n<items.length();n++){
+                JSONObject item=items.optJSONObject(n);
+                if(media.find(item,System.currentTimeMillis())!=null)known.add(key+"."+item.optString("id"));
+            }
+            break;
+        }
         for(int i=0;i<tasks.length();i++)if(!known.contains(key+"."+tasks.optJSONObject(i).optString("id")))fresh.put(tasks.opt(i));
         progress.setText("");
         if(fresh.length()<tasks.length()&&db.on("ask")){
@@ -626,15 +630,17 @@ public class Main extends Activity {
         if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}
         selected.clear();queue.clear();
         if(group!=null)for(int i=0;i<group.length();i++){
-            JSONObject item=group.optJSONObject(i);selected.put(Uri.parse(item.optString("uri")),item);
+            JSONObject item=group.optJSONObject(i);if(!expired(item))selected.put(Uri.parse(item.optString("uri")),item);
         }
         show("分享");
     }
-    TextView count,send;
+    TextView count,send,saveLocal;
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
         count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
+        boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
+        saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
         for(TextView t:marks.values()){t.setText("");t.setBackground(circle(0x33000000));}
         int i=0;
         for(Uri key:selected.keySet()){
@@ -664,7 +670,6 @@ public class Main extends Activity {
         }
         Page batch=new Page();
         batch.more=action("加载更多",batch);add(batch.more,8);
-        batch.run();
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         footer.addView(hint,-1,dp(30));
@@ -675,8 +680,34 @@ public class Main extends Activity {
                 .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
                 .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
         }).show());
-        send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);footer.addView(send,-1,dp(50));
+        send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);
+        saveLocal=action("保存到本地相册",this::saveSelection);
+        saveLocal.setBackground(shape(dark?0x2244dddd:0x14008888,25));
+        LinearLayout actions=row();
+        actions.addView(saveLocal,new LinearLayout.LayoutParams(0,dp(50),1.35f));
+        actions.addView(new Space(this),dp(10),1);
+        actions.addView(send,new LinearLayout.LayoutParams(0,dp(50),1));
+        footer.addView(actions,-1,-2);
+        batch.run();
         root.addView(footer,-1,-2);mark();
+    }
+    void saveSelection(){
+        if(preparingShare||movieShare!=null||selected.isEmpty())return;
+        ArrayList<JSONObject> snapshot=new ArrayList<>(selected.values());
+        preparingShare=true;
+        AlertDialog wait=dialog("保存到本地相册").setMessage("正在写入 "+snapshot.size()+" 项…").setCancelable(false).show();
+        MediaCache.maintenance.execute(()->{
+            String message;
+            try{media.saveToAlbum(snapshot);message="已保存到本地相册 "+snapshot.size()+" 项";}
+            catch(FileNotFoundException missing){message=missing.getMessage();}
+            catch(Exception failed){message="相册写入失败，请检查可用空间后重试";}
+            String result=message;
+            runOnUiThread(()->{preparingShare=false;if(!isDestroyed()){wait.dismiss();toast(result);}});
+        });
+    }
+    boolean expired(JSONObject item){
+        return item.optString("uri").startsWith("doucun:")&&(!item.has("cache")||
+            System.currentTimeMillis()-item.optLong("cachedAt")>=media.days()*MediaCache.DAY);
     }
     class Thumb extends ImageView {Uri source;JSONObject item; Thumb(Uri u,JSONObject data){super(Main.this);source=u;item=data;}}
     void cell(GridLayout grid,JSONObject item,JSONArray group,Map<Uri,TextView> checks){
@@ -689,6 +720,11 @@ public class Main extends Activity {
         Thumb image=new Thumb(uri,item);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
         box.setContentDescription((item.optBoolean("video")?"视频":"照片")+(group==null?"":"，共 "+group.length()+" 项"));
         
+        if(expired(item)){
+            TextView gone=label("缓存已过期\n请重新下载",13,sub,false);gone.setGravity(Gravity.CENTER);box.addView(gone,-1,-1);
+            if(group!=null)click(box,()->share(null));
+            return;
+        }
         image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob)->v.post(()->thumbnail(image,uri)));
         long secs=item.optLong("ms")/1000;
         if(group!=null&&group.length()>1||item.optBoolean("video")){
@@ -745,7 +781,7 @@ public class Main extends Activity {
             v.setOnErrorListener((m,a,b)->{
                 if(!d.isShowing())return true;
                 if(!tried[0]){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoURI(uri);});}
-                else{d.dismiss();toast("相册原件和缓存均不可用");}
+                else{d.dismiss();toast("文件不可用，请重新下载");}
                 return true;
             });
             d.setOnDismissListener(x->v.stopPlayback());d.show();
@@ -763,7 +799,7 @@ public class Main extends Activity {
                 try{
                     Drawable pic=loadPicture(uri,item);
                     runOnUiThread(()->{if(d.isShowing()){image.setImageDrawable(pic);if(pic instanceof Animatable a)a.start();}});
-                }catch(Exception e){runOnUiThread(()->{d.dismiss();toast("相册原件和缓存均不可用");});}
+                }catch(Exception e){runOnUiThread(()->{d.dismiss();toast("文件不可用，请重新下载");});}
             });
         }
         TextView close=action("关闭",d::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
@@ -799,7 +835,7 @@ public class Main extends Activity {
             }catch(Exception unavailable){
                 runOnUiThread(()->{
                     preparingShare=false;awaiting=false;if(isDestroyed())return;wait.dismiss();
-                    toast("第 "+(ready.size()+1)+" 项原件或缓存不可用，未发送任何项目");
+                    toast("第 "+(ready.size()+1)+" 项文件不可用，请重新下载，未发送任何项目");
                 });
                 return;
             }
@@ -833,7 +869,7 @@ public class Main extends Activity {
             if(wx)i.setPackage("com.tencent.mm");
             if(wx&&i.resolveActivity(getPackageManager())==null){i.setPackage(null);wx=false;toast("微信无法接收，已打开系统分享");}
             startActivityForResult(wx?i:Intent.createChooser(i,label),7);
-        }catch(Exception e){awaiting=false;toast("无法分享，请检查相册原件或改用单项分享");}
+        }catch(Exception e){awaiting=false;toast("无法分享，请重试或改用单项分享");}
     }
     void disconnect(){
         String tree=db.p.getString("tree","");

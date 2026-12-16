@@ -1,6 +1,9 @@
 package cn.lokmir.doucun;
 
-import android.content.Context;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.webkit.MimeTypeMap;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import androidx.core.content.FileProvider;
@@ -10,7 +13,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-/** Only completed gallery items enter this private, non-backed-up directory. */
+/** Only completed downloads enter this private, non-backed-up directory. */
 final class MediaCache {
     static final long DAY=86_400_000L;
     static final int[] CHOICES={30,15,7};
@@ -37,7 +40,7 @@ final class MediaCache {
     }
     // Called on the download thread while the final (possibly converted) file still exists.
     File keep(File source,String ext){
-        if(!db.on("history")||!ext.matches("[a-zA-Z0-9]{1,10}"))return null;
+        if(!ext.matches("[a-zA-Z0-9]{1,10}"))return null;
         File file=new File(root,UUID.randomUUID()+"."+ext);
         try{
             if(!root.isDirectory()&&!root.mkdirs()||source.length()<=0||source.length()>limitGB()*GB||
@@ -47,7 +50,6 @@ final class MediaCache {
             return file;
         }catch(Exception e){
             file.delete();
-            db.p.edit().putBoolean("cacheMiss",true).apply();
             return null;
         }
     }
@@ -68,10 +70,48 @@ final class MediaCache {
             File staged=stage(item);
             return FileProvider.getUriForFile(db.context,db.context.getPackageName()+".movies",staged);
         }catch(Exception unavailable){ /* Expired or not enough space to stage. */ }
+        if("doucun".equals(original.getScheme()))throw new FileNotFoundException();
         try(ParcelFileDescriptor fd=db.context.getContentResolver().openFileDescriptor(original,"r")){
             if(fd!=null&&fd.getStatSize()!=0)return original;
         }catch(Exception unavailable){ /* Deleted, inaccessible or revoked. */ }
         throw new FileNotFoundException();
+    }
+    // Only the explicit gallery action calls MediaStore. Roll back our own new rows on failure.
+    void saveToAlbum(List<JSONObject> selection)throws IOException{
+        ContentResolver cr=db.context.getContentResolver();
+        ArrayList<File> sources=new ArrayList<>();
+        for(JSONObject item:selection){
+            File source=find(item,System.currentTimeMillis());
+            if(source==null)throw new FileNotFoundException("第 "+(sources.size()+1)+" 项没有可用缓存，请重新下载");
+            sources.add(source);
+        }
+        ArrayList<Uri> created=new ArrayList<>();
+        try{
+            for(int i=0;i<sources.size();i++){
+                File file=sources.get(i);
+                boolean video=selection.get(i).optBoolean("video");
+                String ext=file.getName().substring(file.getName().lastIndexOf('.')+1);
+                String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                if(mime==null||!mime.startsWith(video?"video/":"image/"))throw new IOException();
+                ContentValues v=new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME,"DouCun_"+System.currentTimeMillis()+"_"+(i+1)+"."+ext);
+                v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH,(video?"Movies":"Pictures")+"/DouCun");
+                v.put(MediaStore.MediaColumns.IS_PENDING,1);
+                Uri target=cr.insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
+                if(target==null)throw new IOException();
+                created.add(target);
+                try(OutputStream out=cr.openOutputStream(target)){
+                    if(out==null||Files.copy(file.toPath(),out)!=selection.get(i).optLong("cacheBytes"))throw new IOException();
+                }
+            }
+            ContentValues done=new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING,0);
+            for(Uri target:created)if(cr.update(target,done,null,null)!=1)throw new IOException();
+        }catch(Exception e){
+            for(Uri target:created)try{cr.delete(target,null,null);}catch(Exception ignored){}
+            throw new IOException(e);
+        }
     }
     File stage(JSONObject item)throws IOException{
         File source=find(item,System.currentTimeMillis());
@@ -128,7 +168,6 @@ final class MediaCache {
             android.content.SharedPreferences.Editor edit=db.p.edit();
             if(forget)edit.remove("recent");
             else if(keep.size()<tracked.size())edit.putString("recent",before.toString());
-            if(clear)edit.remove("cacheMiss");
             edit.apply();
             long bytes=0;
             File[] files=root.listFiles();
