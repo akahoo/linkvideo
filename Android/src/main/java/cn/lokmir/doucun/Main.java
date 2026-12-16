@@ -51,7 +51,10 @@ public class Main extends Activity {
     boolean awaiting,queueWx;
     long clipStamp;
     boolean deferred,autoInput,refreshing;
-    String waiting="";
+    DownloadQueue downloads;
+    TextView queueButton;
+    String observed="";
+    boolean queuedPage,choosingDuplicate,recoverOnReturn;
     boolean pending(){return db.p.contains("todo");}
     void continueTask(String only){
         if(Transfer.busy||loading)return;
@@ -75,21 +78,76 @@ public class Main extends Activity {
             continueTask(i==0?null:tasks.optJSONObject(i-3).optString("id"));
         }).setNegativeButton("稍后",null).show();
     }
+    void queueStatus(){
+        if(queueButton==null)return;
+        int count=downloads.count(),errors=downloads.errors().size();
+        queueButton.setVisibility(count+errors==0?View.GONE:View.VISIBLE);
+        queueButton.setText("下载队列 · 等待 "+count+" 条"+(errors>0?" · 失败 "+errors+" 条":"")+"  ›");
+    }
+    void manageDownloads(){
+        ArrayList<String> links=new ArrayList<>(downloads.pending());
+        int count=links.size();
+        links.addAll(downloads.errors());
+        String[] labels=new String[links.size()];
+        for(int i=0;i<links.size();i++)labels[i]=(i<count?"等待 "+(i+1):"失败")+"  "+DownloadQueue.identity(links.get(i)).replace("https://v.douyin.com/","").replace("work:","");
+        AlertDialog.Builder list=dialog("下载队列").setItems(labels,(d,i)->{
+            String link=links.get(i);
+            AlertDialog.Builder choice=dialog(i<count?"等待下载":"下载失败").setMessage(link)
+                .setNegativeButton("取消",null).setNeutralButton("移除",(a,n)->{downloads.remove(link);queueStatus();});
+            if(i>=count)choice.setPositiveButton("重新排队",(a,n)->{enqueue(link);drain();});
+            choice.show();
+        }).setNegativeButton("关闭",null);
+        if(count>0)list.setNeutralButton("清空等待",(a,n)->dialog("清空所有等待项？").setMessage("当前下载和缓存不受影响。")
+            .setNegativeButton("取消",null).setPositiveButton("清空",(d,i)->{downloads.clearWaiting();queueStatus();}).show());
+        if(links.size()>count)list.setPositiveButton("重试失败项",(a,n)->{downloads.retryAll();queueStatus();drain();});
+        list.show();
+    }
+    boolean enqueue(String link){
+        boolean active=loading||Transfer.busy||choosingDuplicate||pending();
+        boolean added=downloads.offer(link,active?original:"");
+        if(added&&active)toast("已加入下载队列，等待 "+downloads.count()+" 条");
+        queueStatus();return added;
+    }
+    void inspectCopy(String link,long timestamp){
+        if(!Tasks.newCopy(observed,clipStamp,link,timestamp))return;
+        observed=link;clipStamp=timestamp;
+        enqueue(link);
+    }
     void drain(){
-        if(!resumed||!page.equals("主页")||loading||Transfer.busy||pending()||!hasWindowFocus())return;
-        if(!waiting.isEmpty()){
-            String text=waiting;waiting="";input.setText(text);if(db.on("auto"))save();return;
+        if(!resumed||!page.equals("主页")||!hasWindowFocus()||isFinishing()||isDestroyed())return;
+        // Capture every return, including while a different page is being resolved or saved.
+        if(deferred&&db.on("auto")){
+            deferred=false;
+            boolean draftInUse=!loading&&!Transfer.busy&&!pending()&&!failed&&input.length()!=0&&!input.getText().toString().equals(lastClip)&&!autoInput;
+            if(!draftInUse){
+                String link=Parser.link(clipboard());
+                long t=0;
+                try{ClipDescription info=getSystemService(ClipboardManager.class).getPrimaryClipDescription();
+                    if(info!=null)t=info.getTimestamp();}catch(Exception ignored){}
+                inspectCopy(link,t);
+            }
         }
-        if(!deferred||!db.on("auto"))return;
-        deferred=false;
-        if(input.length()!=0&&!input.getText().toString().equals(lastClip)&&!autoInput)return;
-        String link=Parser.link(clipboard());
-        long t=0;
-        try{ClipDescription info=getSystemService(ClipboardManager.class).getPrimaryClipDescription();
-            if(info!=null)t=info.getTimestamp();}catch(Exception ignored){}
-        if(Tasks.newCopy(lastClip,clipStamp,link,t)){
-            clipStamp=t;lastClip=link;input.setText(link);autoInput=true;save();
+        if(loading||Transfer.busy||choosingDuplicate)return;
+        if(Transfer.refreshVideo&&pending()){update.run();return;}
+        if(pending()){
+            String state=db.p.getString("state","");
+            if(state.equals("running")&&recoverOnReturn){recoverOnReturn=false;continueTask(null);return;}
+            if(!state.equals("failed")||downloads.count()==0)return;
+            // Re-resolve failed works later, keeping cached successes and their order.
+            String page=db.p.getString("source","");
+            if(!Parser.allowed(page,false))return;
+            downloads.finish(page,true);
+            db.clearTask();
         }
+        String link=downloads.claim();
+        if(link==null)return;
+        queueStatus();
+        input.setText(link);autoInput=true;queuedPage=true;save();
+    }
+    void finishPageTask(boolean error){
+        downloads.finish(source,error);
+        queuedPage=false;queueStatus();
+        if(downloads.count()>0)host.post(this::drain);
     }
     boolean autoRenew;
     JSONArray replacement(JSONObject response,JSONArray tasks){
@@ -136,24 +194,28 @@ public class Main extends Activity {
     void buzz(){if(db.on("haptic"))root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
     void remember(){if(input!=null)draft=input.getText().toString();}
     public void onCreate(Bundle b){
-        super.onCreate(b);db=new Store(this);media=new MediaCache(db);
+        super.onCreate(b);db=new Store(this);media=new MediaCache(db);downloads=new DownloadQueue(db);
         host=new FrameLayout(this);setContentView(host);
         host.setOnApplyWindowInsetsListener((v,w)->{
             v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());return w;
         });
-        if(b!=null){draft=b.getString("draft","");lastClip=b.getString("clip","");}
+        if(b!=null){draft=b.getString("draft","");lastClip=b.getString("clip","");observed=b.getString("observed","");clipStamp=b.getLong("stamp");}
         show("主页");Transfer.changed=update;
         incoming(getIntent());
     }
-    protected void onSaveInstanceState(Bundle b){remember();b.putString("draft",draft);b.putString("clip",lastClip);super.onSaveInstanceState(b);}
+    protected void onSaveInstanceState(Bundle b){remember();b.putString("draft",draft);b.putString("clip",lastClip);b.putString("observed",observed);b.putLong("stamp",clipStamp);super.onSaveInstanceState(b);}
     protected void onNewIntent(Intent i){super.onNewIntent(i);incoming(i);}
     void incoming(Intent i){
         if(Intent.ACTION_SEND.equals(i.getAction())){
             String s=i.getStringExtra(Intent.EXTRA_TEXT);i.setAction(null);
-            if(s!=null&&(Transfer.busy||loading||pending())){waiting=s;toast("当前任务结束后处理");return;}
+            if(s!=null&&(Transfer.busy||loading||pending()||choosingDuplicate||downloads.count()>0||db.on("auto"))){
+                String link=Parser.link(s);
+                if(link==null){toast("请分享一条抖音作品链接");return;}
+                if(!page.equals("主页"))show("主页");
+                enqueue(link);host.post(this::drain);return;
+            }
             if(s!=null){
                 show("主页");input.setText(s);lastClip=Parser.link(s);
-                if(db.on("auto"))input.post(this::save);
             }
         }
     }
@@ -167,10 +229,7 @@ public class Main extends Activity {
         super.onWindowFocusChanged(focus);
         if(!focus||!resumed)return;
         if(checkClip){
-            checkClip=false;deferred=db.on("auto");
-            if(!Transfer.busy&&pending()&&"running".equals(db.p.getString("state",""))&&page.equals("主页")){
-                continueTask(null);return;
-            }
+            checkClip=false;deferred=db.on("auto");recoverOnReturn=!Transfer.busy&&pending();
         }
         drain();
     }
@@ -231,7 +290,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.4.0  ·  Build 7\n版权所有@lokmir");break;
+                centered("DouCun Android 1.5.0  ·  Build 8\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -289,13 +348,15 @@ public class Main extends Activity {
         JSONArray recent=db.array("recent");
         pair(tile(0,"下载到 App","仅存入最近保存，按需导出到相册",this::save),
             tile(7,"分享",recent.length()>0?"保存到本地相册或分享原文件":"下载后可选取作品",()->share(null)));
-        progress=action(Transfer.status,()->{if(failed&&!loading&&!Transfer.busy){save();return;}if(Transfer.busy)controls();else if(loading){closeWeb();autoRenew=false;refreshing=false;progress.setText("已取消");}});
+        progress=action(Transfer.status,()->{if(failed&&!loading&&!Transfer.busy){save();return;}if(Transfer.busy)controls();else if(loading){closeWeb();autoRenew=false;refreshing=false;progress.setText("已取消");finishPageTask(false);}});
         add(progress,4);
         if(!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
         if(Transfer.busy){progress.setText(Transfer.status+"   管理");wasBusy=true;}
         if(!Transfer.busy&&pending())option("继续保存或单项重试",db.array("todo").length()+" 项",this::recovery);
         if(!warning.isEmpty())note(warning);
-        if(deferred)host.post(this::drain);
+        queueButton=action("下载队列",this::manageDownloads);
+        queueButton.setBackground(shape(card,16));add(queueButton,6);queueStatus();
+        if(deferred||downloads.count()>0)host.post(this::drain);
         if(db.on("history")){
             LinearLayout r=row();r.addView(label(" 最近保存",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
             r.addView(action("分享",()->share(null)));add(r,14);
@@ -438,8 +499,16 @@ public class Main extends Activity {
         }
     }
     void save(){
-        if(loading||Transfer.busy||input==null)return;
-        if(pending()&&!refreshing){recovery();return;}
+        if(input==null||choosingDuplicate)return;
+        if(loading||Transfer.busy||pending()&&!refreshing){
+            String pasted=Parser.link(loading||input.length()==0?clipboard():input.getText().toString());
+            if(pasted!=null&&enqueue(pasted)){
+                if(!loading)input.setText("");
+                host.post(this::drain);
+            }else if(pending()&&!Transfer.busy&&!loading)recovery();
+            else toast("请复制另一条抖音作品链接");
+            return;
+        }
         if(input.length()==0){
             String pasted=Parser.link(clipboard());
             if(pasted!=null)input.setText(pasted);
@@ -591,6 +660,8 @@ public class Main extends Activity {
         progress.setTextSize(14);
         String message=renewing?"视频下载失败，未取得新播放地址":reason.length()>36?"暂未取得媒体地址":reason;
         progress.setText(message+" · 点击重试");
+        if(!pending())finishPageTask(true);
+        else if(downloads.count()>0)host.post(this::drain);
     }
     void prepare(JSONArray tasks,String key,String ua,String url){
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("recent"),fresh=new JSONArray();
@@ -606,16 +677,19 @@ public class Main extends Activity {
         }
         for(int i=0;i<tasks.length();i++)if(!known.contains(key+"."+tasks.optJSONObject(i).optString("id")))fresh.put(tasks.opt(i));
         progress.setText("");
-        if(fresh.length()<tasks.length()&&db.on("ask")){
+        if(!queuedPage&&fresh.length()<tasks.length()&&db.on("ask")){
+            choosingDuplicate=true;
             dialog("已有保存记录").setMessage("有 "+(tasks.length()-fresh.length())+" 项曾经保存过。")
                 .setPositiveButton("重新保存全部",(d,i)->start(tasks,key,ua,url))
-                .setNeutralButton("仅保存缺少项",(d,i)->start(fresh,key,ua,url)).setNegativeButton("取消",null).show();
+                .setNeutralButton("仅保存缺少项",(d,i)->start(fresh,key,ua,url)).setNegativeButton("取消",null)
+                .setOnDismissListener(d->{choosingDuplicate=false;host.post(this::drain);}).show();
         }else start(fresh,key,ua,url);
     }
     void start(JSONArray plan,String key,String ua,String url){
-        if(plan.length()==0){progress.setText("已跳过重复项目");return;}
+        if(plan.length()==0){progress.setText("已跳过重复项目");finishPageTask(false);return;}
         if(db.on("notify")&&!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
         retry=lastClip;input.setText("");wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null);
+        finishPageTask(false);
     }
     GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);
         ((ScrollView)body.getParent()).setOnScrollChangeListener((v,x,y,ox,oy)->{

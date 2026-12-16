@@ -13,6 +13,49 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    @Test public void repeatedReturnsAndShareIntentsQueueWithoutChangingActivePage(){
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            String first="https://v.douyin.com/First/",second="https://v.douyin.com/Second/";
+            String third="https://v.douyin.com/Third/";
+            a.input.setText(first);a.original=first;a.loading=true;
+            a.inspectCopy(first,1);
+            a.inspectCopy(second,2);
+            a.inspectCopy(second+"?share=extra",3);
+            a.inspectCopy(null,4);
+            a.incoming(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                .putExtra(android.content.Intent.EXTRA_TEXT,"分享 "+third));
+            assertEquals(first,a.input.getText().toString());
+            assertEquals(java.util.Arrays.asList(second,third),a.downloads.pending());
+            assertTrue(a.queueButton.getText().toString().contains("等待 2 条"));
+            a.loading=false;
+            assertEquals(second,a.downloads.claim());
+            DownloadQueue restarted=new DownloadQueue(new Store(a));
+            assertEquals(second,restarted.claim());
+            restarted.finish(second,true);
+            assertEquals(third,restarted.claim());
+            restarted.finish(third,false);
+            restarted.retryAll();assertEquals(second,restarted.claim());
+            restarted.finish(second,false);
+            assertNull(restarted.claim());
+        }
+    }
+    @Test public void queueSkipsActiveAndRepeatedWorksAndAllowsRemoval()throws Exception{
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            String url="https://www.douyin.com/video/1234567890123456789";
+            String other="https://www.douyin.com/note/2234567890123456789";
+            a.db.checkpoint(new JSONArray().put("test"),"1234567890123456789",url,"paused","https://v.douyin.com/First/");
+            assertFalse(a.downloads.offer("https://v.douyin.com/First/",""));
+            assertFalse(a.downloads.offer(url+"?test=1",""));
+            assertFalse(a.downloads.offer("https://invalid.example/video/123",""));
+            assertTrue(a.downloads.offer(other,""));
+            assertFalse(a.downloads.offer(other+"?share=2",""));
+            assertEquals("paused",a.db.p.getString("state",""));
+            a.downloads.remove(other);assertEquals(0,a.downloads.count());
+            assertTrue(a.pending());a.db.clearTask();
+        }
+    }
     @Test public void cacheControlsInHistory(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();a.show("最近保存");layout(a);
