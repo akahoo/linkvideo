@@ -144,7 +144,7 @@ public class Transfer extends Service {
                             if(!"yes".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)))throw new Problem("视频无效");
                             duration=Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                             mime=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);
-                            if(duration<=0||mime==null||!mime.startsWith("video/"))throw new Problem("视频格式不支持");
+                            if(duration<=0||mime==null||!mime.toLowerCase(Locale.ROOT).startsWith("video/"))throw new Problem("视频格式不支持");
                         }finally{r.release();}
                     }else{
                         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;

@@ -37,8 +37,9 @@ final class MediaCache {
     }
     // Some providers omit common entries in one direction of the MIME map.
     static String extension(String mime){
+        mime=mime.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
         return switch(mime){
-            case "video/mp4" -> "mp4";
+            case "video/mp4","video/x-mp4" -> "mp4";
             case "video/quicktime" -> "mov";
             case "image/jpeg" -> "jpg";
             case "image/webp" -> "webp";
@@ -48,6 +49,7 @@ final class MediaCache {
         };
     }
     static String mime(String ext){
+        ext=ext.toLowerCase(Locale.ROOT);
         return switch(ext){
             case "mp4" -> "video/mp4";
             case "mov" -> "video/quicktime";
@@ -57,6 +59,14 @@ final class MediaCache {
             case "gif" -> "image/gif";
             default -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
         };
+    }
+    String shareMime(Uri uri){
+        String name=uri.getLastPathSegment();
+        if((db.context.getPackageName()+".movies").equals(uri.getAuthority())&&name!=null&&name.contains(".")){
+            String type=mime(name.substring(name.lastIndexOf('.')+1));
+            if(type!=null)return type;
+        }
+        return db.context.getContentResolver().getType(uri);
     }
     private static boolean managed(String name){
         return name.matches("[a-f0-9-]{36}\\.[a-zA-Z0-9]{1,10}");

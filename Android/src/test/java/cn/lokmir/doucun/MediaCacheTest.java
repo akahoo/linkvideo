@@ -35,6 +35,8 @@ public class MediaCacheTest {
             public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String o){return null;}
             public Uri insert(Uri uri,android.content.ContentValues values){
                 assertEquals(Integer.valueOf(1),values.getAsInteger("is_pending"));
+                assertEquals("video/mp4",values.getAsString("mime_type"));
+                assertTrue(values.getAsString("_display_name").endsWith(".mp4"));
                 rows.add(new File(db.context.getCacheDir(),"export-"+rows.size()));
                 return android.content.ContentUris.withAppendedId(uri,rows.size()-1);
             }
@@ -63,6 +65,22 @@ public class MediaCacheTest {
             assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(0).toPath()));
             assertTrue(a.exists()&&b.exists());
         }
+    }
+    @Test public void mp4IsPreservedForSharingEvenWithoutSystemMimeMap()throws Exception{
+        assertEquals("mp4",MediaCache.extension("video/mp4"));
+        assertEquals("mp4",MediaCache.extension("VIDEO/MP4; codecs=avc1"));
+        assertEquals("video/mp4",MediaCache.mime("MP4"));
+        File source=album("video-content");
+        File copy=media.keep(source,MediaCache.extension("video/mp4"));
+        JSONObject item=new JSONObject().put("video",true);
+        MediaCache.attach(item,copy,now);
+        assertTrue(source.delete());
+        Uri uri=media.forShare(Uri.parse("doucun://recent/"+copy.getName()),item);
+        assertTrue(uri.getLastPathSegment().endsWith(".mp4"));
+        assertEquals("video/mp4",media.shareMime(uri));
+        media.sweep(true,false,now);
+        assertFalse(copy.exists());
+        assertArrayEquals("video-content".getBytes("UTF-8"),Files.readAllBytes(new File(media.outgoing,uri.getLastPathSegment()).toPath()));
     }
     @Test public void retentionAndStagingSurviveDeletion()throws Exception{
         File source=album("sample");

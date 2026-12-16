@@ -860,14 +860,14 @@ public class Main extends Activity {
             Intent i=new Intent(many?Intent.ACTION_SEND_MULTIPLE:Intent.ACTION_SEND);
             String type=null;ClipData clips=null;
             for(Uri u:list){
-                String mime=getContentResolver().getType(u);
+                String mime=media.shareMime(u);
                 if(mime==null)throw new FileNotFoundException();
                 String kind=mime.startsWith("video/")?"video/*":"image/*";
                 type=type==null?kind:type.equals(kind)?kind:"*/*";
-                if(clips==null)clips=ClipData.newUri(getContentResolver(),"DouCun",u);
+                if(clips==null)clips=new ClipData("DouCun",new String[]{mime},new ClipData.Item(u));
                 else clips.addItem(new ClipData.Item(u));
             }
-            i.setType(many?type:getContentResolver().getType(list.get(0)));
+            i.setType(many?type:media.shareMime(list.get(0)));
             i.setClipData(clips);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             if(many)i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,list);else i.putExtra(Intent.EXTRA_STREAM,list.get(0));
             if(wx)i.setPackage("com.tencent.mm");
