@@ -130,7 +130,16 @@ public class ScreenTest {
             assertNotNull(find(a.body,"缓存上限"));
             assertNotNull(find(a.body,"1 GB"));
             assertNotNull(find(a.body,"缓存占用"));
-            assertNotNull(find(a.body,"清除所有缓存"));
+            assertNull(find(a.body,"清除所有缓存"));
+            assertNull(find(a.body,"清空最近记录与缓存"));
+            View clear=find(a.body,"清除记录与缓存");
+            assertNotNull(clear);
+            assertTrue(((View)clear.getParent()).performClick());
+            android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(dialog.isShowing());
+            assertEquals("确认清除",dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).getText().toString());
+            dialog.cancel();
+            assertFalse(dialog.isShowing());
         }
     }
     @Test public void failuresKeepTheirOwnLinksThroughRetryAndExport(){

@@ -195,7 +195,7 @@ public class Main extends Activity {
         else{
             displayStatus(Transfer.status);
             if(refreshGallery!=null)refreshGallery.run();
-            if(usage!=null)measureCache(false,false);
+            if(usage!=null)measureCache(false);
         }
         host.post(this::drain);
     };
@@ -251,7 +251,7 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false,false);host.post(this::drain);}
+    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
     protected void onPause(){resumed=false;super.onPause();}
     protected void onStop(){
         if(Transfer.busy&&!Transfer.stop&&!db.on("background")&&!isChangingConfigurations())Transfer.halt(false);
@@ -446,26 +446,25 @@ public class Main extends Activity {
         }).show());
     }
     AlertDialog.Builder dialog(String s){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(s);}
-    void measureCache(boolean clear,boolean forget){
+    void measureCache(boolean clear){
         TextView label=usage;
         MediaCache.maintenance.execute(()->{
-            long bytes=media.sweep(clear,forget,System.currentTimeMillis());
+            long bytes=media.sweep(clear,clear,System.currentTimeMillis());
             runOnUiThread(()->{
                 if(isDestroyed())return;
                 if(label!=null&&label==usage)label.setText(String.format(Locale.CHINA,"缓存占用   %.2f MB",bytes/1_000_000.0));
                 if(clear){
-                    toast(bytes==0?"缓存已清除":"部分缓存未能清除，请重试");
+                    toast(bytes==0?"记录与缓存已清除":"记录已清除，部分缓存未能清除，请重试");
                     if(page.equals("最近保存")||page.equals("主页")&&!loading)show(page);
                 }
             });
         });
     }
-    void confirmCache(boolean forget){
-        String title=forget?"清空最近记录和缓存？":"清除所有缓存？";
-        dialog(title).setMessage("未导出到相册的作品可能只有这一份，清除后需重新下载。相册内容不受影响。")
+    void confirmCache(){
+        dialog("清除记录与缓存？").setMessage("将删除最近保存的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。")
             .setNegativeButton("取消",null).setPositiveButton("确认清除",(d,i)->{
                 if(loading||Transfer.busy||preparingShare||movieShare!=null){toast("请等保存或分享准备完成");return;}
-                measureCache(true,forget);
+                measureCache(true);
             }).show();
     }
     void cacheSettings(){
@@ -494,9 +493,8 @@ public class Main extends Activity {
             }).show();
         });
         usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
-        measureCache(false,false);
-        option("清除所有缓存","",()->confirmCache(false));
-        option("清空最近记录与缓存","",()->confirmCache(true));
+        measureCache(false);
+        option("清除记录与缓存","",this::confirmCache);
         note("下载的图片和视频只存入 App。要长期保留，请在分享页选中作品，点「保存到本地相册」。到期或清除后需重新下载。分享临时文件单独清理。");
         note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭显示只隐藏首页预览。");
     }
