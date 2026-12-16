@@ -153,6 +153,35 @@ private struct DownloadManagerHarness {
             try require(bytes == CDNProtocol.payload && CDNProtocol.visited[1].value(forHTTPHeaderField: "Cache-Control") == "no-cache",
                         "Could not recover using fresh signed delivery")
             cases += ["refuse-untrusted-and-report-domain", "same-source-fresh-delivery"]
+            var configurations = 0
+            let ahead = ImageAhead {
+                configurations += 1
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [CDNProtocol.self]
+                return config
+            }
+            defer { ahead.close() }
+            let image = VideoCandidate(url: URL(string: "https://p3.douyinpic.com/album/photo.jpg")!,
+                source: "test", kind: .image, imageIndex: 1)
+            CDNProtocol.mode = .valid
+            CDNProtocol.payload = Data([255,216,255,224] + Array(repeating: 0, count: 256))
+            let before = TransferFiles.fileCount
+            for i in [1,3] {
+                ahead.start(image, at: i)
+                guard let file = await ahead.take(at: i) else { throw HarnessFailure(message: "No staged image") }
+                let saved = try Data(contentsOf: file)
+                try require(saved == CDNProtocol.payload, "Image bytes changed")
+                TransferFiles.remove(file)
+            }
+            try require(configurations == 1, "Image session not reused")
+            ahead.start(image, at: 5)
+            let wrong = await ahead.take(at: 7)
+            try require(wrong == nil && TransferFiles.fileCount == before, "Wrong slot or leaked temporary")
+            ahead.close()
+            ahead.start(image, at: 9)
+            let closed = await ahead.take(at: 9)
+            try require(closed == nil, "Closed batch restarted")
+            cases += ["public-image-session-reuse","ordered-image-consumption","staged-file-cleanup","no-restart-after-close"]
             let result: [String: Any] = ["actualAppDownloadManagerUsed": true,
                 "mockedNetwork": true, "freshNetworkRun": false, "networkToPhotosRun": false,
                 "casesPassed": cases.count, "cases": cases, "downloadedBytes": CDNProtocol.payload.count]

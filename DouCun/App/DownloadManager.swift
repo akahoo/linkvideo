@@ -77,12 +77,14 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     private var redirectCount = 0
     private var freshRoute = false
     private(set) var upgradedRedirect = false
+    private let publicImagesOnly: Bool
     private let makeConfiguration: () -> URLSessionConfiguration
     #if DEBUG && targetEnvironment(simulator)
     private(set) var debugRedirectHosts: [String] = []
     #endif
 
-    init(makeConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral }) {
+    init(publicImagesOnly: Bool = false, makeConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral }) {
+        self.publicImagesOnly = publicImagesOnly
         self.makeConfiguration = makeConfiguration
         super.init()
     }
@@ -98,6 +100,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie], freshRoute: Bool = false) async throws -> URL {
         guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw DouCunError.unsafeURL }
+        if publicImagesOnly {
+            guard kind == .image, TransferMeter.directCDN(url, kind: .image), cookies.isEmpty,
+                  referer == nil, !freshRoute else { throw DouCunError.unsafeURL }
+        }
         guard continuation == nil else { throw URLError(.cannotLoadFromNetwork) }
         resetProgress()
         let transferID = UUID()
@@ -112,13 +118,24 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 #if DEBUG && targetEnvironment(simulator)
                 debugRedirectHosts = []
                 #endif
-                let config = makeConfiguration()
-                config.timeoutIntervalForRequest = 35
-                config.timeoutIntervalForResource = kind == .image ? 90 : 600
-                config.urlCache = nil
-                for cookie in cookies { config.httpCookieStorage?.setCookie(cookie) }
-                let active = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-                session = active
+                let active: URLSession
+                if publicImagesOnly, let existing = session {
+                    active = existing
+                } else {
+                    let config = makeConfiguration()
+                    config.timeoutIntervalForRequest = publicImagesOnly ? 10 : 35
+                    config.timeoutIntervalForResource = publicImagesOnly ? 20 : (kind == .image ? 90 : 600)
+                    config.urlCache = nil
+                    if publicImagesOnly {
+                        config.httpShouldSetCookies = false
+                        config.httpCookieStorage = nil
+                        config.urlCredentialStorage = nil
+                        config.allowsConstrainedNetworkAccess = false
+                    }
+                    for cookie in cookies { config.httpCookieStorage?.setCookie(cookie) }
+                    active = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+                    session = active
+                }
                 var request = URLRequest(url: url)
                 if freshRoute {
                     request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -137,6 +154,12 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
     }
 
+    func close() {
+        cancel()
+        session?.invalidateAndCancel()
+        session = nil
+    }
+
     func cancel() {
         if let transferID = activeTransferID { cancel(transferID: transferID) }
     }
@@ -147,8 +170,8 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         finish(.failure(CancellationError()))
     }
 
-    private func finish(_ result: Result<URL, Error>, from callbackSession: URLSession) {
-        guard session === callbackSession else {
+    private func finish(_ result: Result<URL, Error>, from callbackSession: URLSession, task callback: URLSessionTask) {
+        guard session === callbackSession, task === callback else {
             if case .success(let url) = result { TransferFiles.remove(url) }
             return
         }
@@ -163,8 +186,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         continuation = nil
         activeTransferID = nil
         task = nil
-        session?.invalidateAndCancel()
-        session = nil
+        if !publicImagesOnly {
+            session?.invalidateAndCancel()
+            session = nil
+        }
         pending.resume(with: result)
     }
 
@@ -178,7 +203,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                                completionHandler: @escaping (URLRequest?) -> Void) {
         let mediaKind = kind(of: task)
         Task { @MainActor in
-            guard self.session === session else {
+            guard self.session === session, self.task === task else {
                 completionHandler(nil)
                 return
             }
@@ -202,7 +227,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 let suffix = reason == .unsafeDestination ? ":" + MediaRedirectPolicy.UnsafeCategory.classify(request.url).rawValue : ""
                 let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)\(suffix)）。请重新解析后重试。"
                 let route = FailureLog.Redirect(from: response.url, to: request.url, hop: self.redirectCount, refreshed: self.freshRoute)
-                self.finish(.failure(MediaRedirectError(reason: reason, detail: detail, route: route)), from: session)
+                self.finish(.failure(MediaRedirectError(reason: reason, detail: detail, route: route)), from: session, task: task)
                 return
             }
             #if DEBUG && targetEnvironment(simulator)
@@ -222,12 +247,12 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         if totalBytesWritten > limit || totalBytesExpectedToWrite > limit {
             downloadTask.cancel()
             Task { @MainActor in
-                self.finish(.failure(image ? DouCunError.imageTooLarge : DouCunError.tooLarge), from: session)
+                self.finish(.failure(image ? DouCunError.imageTooLarge : DouCunError.tooLarge), from: session, task: downloadTask)
             }
             return
         }
         Task { @MainActor in
-            guard self.session === session else { return }
+            guard self.session === session, self.task === downloadTask else { return }
             self.record(bytes: totalBytesWritten, expected: totalBytesExpectedToWrite)
         }
     }
@@ -236,14 +261,14 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                                didFinishDownloadingTo location: URL) {
         do {
             let target = try Self.validatedCopy(downloadTask, location: location, image: kind(of: downloadTask) == .image)
-            Task { @MainActor in self.finish(.success(target), from: session) }
+            Task { @MainActor in self.finish(.success(target), from: session, task: downloadTask) }
         } catch {
-            Task { @MainActor in self.finish(.failure(error), from: session) }
+            Task { @MainActor in self.finish(.failure(error), from: session, task: downloadTask) }
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error { Task { @MainActor in self.finish(.failure(error), from: session) } }
+        if let error { Task { @MainActor in self.finish(.failure(error), from: session, task: task) } }
     }
 
     nonisolated static func validatedCopy(_ downloadTask: URLSessionDownloadTask, location: URL, image: Bool) throws -> URL {
@@ -274,7 +299,57 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             fileExtension = brand == "qt  " ? "mov" : "mp4"
         }
         let target = try TransferFiles.newURL(extension: fileExtension)
-        try FileManager.default.copyItem(at: location, to: target)
+        // A completed URLSession file is immutable and removed after this callback.
+        do { try FileManager.default.linkItem(at: location, to: target) }
+        catch { try FileManager.default.copyItem(at: location, to: target) }
         return target
+    }
+}
+
+// Exactly one unpublished image, owned by this batch. No checkpoint, cookie or UI writes.
+@MainActor
+final class ImageAhead {
+    private let network: DownloadManager
+    private var pending: Task<URL?, Never>?
+    private var slot: Int?
+    private var closed = false
+
+    init(makeConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral }) {
+        network = DownloadManager(publicImagesOnly: true, makeConfiguration: makeConfiguration)
+    }
+
+    func start(_ candidate: VideoCandidate, at index: Int) {
+        guard !closed, pending == nil, candidate.kind == .image, !candidate.hasPairedVideo,
+              TransferMeter.directCDN(candidate.url, kind: .image) else { return }
+        slot = index
+        pending = Task { [network] in
+            try? await network.download(candidate.url, kind: .image, referer: nil, cookies: [])
+        }
+    }
+
+    func take(at index: Int) async -> URL? {
+        guard let job = pending else { return nil }
+        let expected = slot
+        pending = nil
+        slot = nil
+        let result = await withTaskCancellationHandler {
+            await job.value
+        } onCancel: { job.cancel() }
+        guard let result else { close(); return nil }
+        guard expected == index, !Task.isCancelled, !closed else {
+            TransferFiles.remove(result)
+            return nil
+        }
+        return result
+    }
+
+    func close() {
+        closed = true
+        network.close()
+        if let job = pending {
+            pending = nil
+            job.cancel()
+            Task { if let unused = await job.value { TransferFiles.remove(unused) } }
+        }
     }
 }

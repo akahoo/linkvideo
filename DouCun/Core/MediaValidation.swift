@@ -204,6 +204,19 @@ struct TransferMeter {
             : String(format: "%.0f KB/s", rate / 1_000)
     }
 
+    // Select only from this candidate's existing mirrors. Never replay a rejected redirect.
+    static func requeue(_ url: URL, after error: Error, pending: inout [URL]) {
+        if let code = (error as? URLError)?.code,
+           [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut].contains(code),
+           let i = pending.firstIndex(where: { $0.host != url.host }) {
+            let alternative = pending.remove(at: i)
+            pending.insert(url, at: 0)
+            pending.insert(alternative, at: 0)
+        } else {
+            pending.insert(url, at: 0)
+        }
+    }
+
     static func retryDelay(_ error: Error, attempt: Int) -> UInt64? {
         guard (0..<2).contains(attempt) else { return nil }
         let network = (error as? URLError).map {

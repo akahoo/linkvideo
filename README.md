@@ -2,11 +2,11 @@
 
 复制抖音分享链接，回到 DouCun，将视频、图片和图集下载到 App。链接在本机解析，无需第三方解析服务。
 
-**3.5.2（Build 46）** · 支持 iOS / iPadOS 16 及以上
+**3.5.3（Build 47）** · 支持 iOS / iPadOS 16 及以上
 
-[下载 IPA](releases/v3.5.2-build46/DouCun-v46-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.5.2-build46)
+[下载 IPA](releases/v3.5.3-build47/DouCun-v47-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.5.3-build47)
 
-IPA 未签名，安装前请使用 Sideloadly 等工具签名。
+普通图集在前台可提前下载下一张，依次保存。IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
 **Android 1.5.3（Build 11）** · Android 10 及以上
 

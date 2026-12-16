@@ -151,6 +151,7 @@ final class VideoStore: ObservableObject {
         didSet { if oldValue != stage { SaveFeedback.shared.change(stage, item: batchProgress) } }
     }
     private var transferringKey: String?
+    private var imageAhead: ImageAhead?
     private var processingTransferEvents = false
     let journal = FailureJournal()
     @Published private(set) var userPaused = false
@@ -601,13 +602,20 @@ final class VideoStore: ObservableObject {
             pageURL = finalURL
             if attempt == 0 && finalURL.pathComponents.contains("slides") { originalSlidesPage = finalURL }
             guard http.statusCode == 200 else { throw DouCunError.http(http.statusCode) }
-            var data = Data()
-            for try await byte in stream {
-                if data.count >= 3 * 1024 * 1024 { throw DouCunError.unsupportedPage }
-                data.append(byte)
+            // Keep bounded response consumption and parsing off the UI actor.
+            let worker = Task.detached(priority: .userInitiated) {
+                var data = Data()
+                for try await byte in stream {
+                    if data.count >= 3 * 1024 * 1024 { throw DouCunError.unsupportedPage }
+                    data.append(byte)
+                }
+                try Task.checkCancellation()
+                return VideoParser.parse(html: String(decoding: data, as: UTF8.self), pageURL: finalURL)
             }
+            let parsed = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
             try Task.checkCancellation()
-            let parsed = VideoParser.parse(html: String(decoding: data, as: UTF8.self), pageURL: finalURL)
             diagnostics.append("HTTP 200 · \(finalURL.host ?? "")\(finalURL.path) · 媒体地址 \(parsed.candidates.count) 个" + (parsed.diagnostic.map { "\n" + $0 } ?? ""))
             if !parsed.candidates.isEmpty {
                 let photos = parsed.candidates.filter { $0.kind == .image }
@@ -824,6 +832,12 @@ final class VideoStore: ObservableObject {
         if applicationIsActive && (UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) {
             _ = await SaveFeedback.requestAlerts()
         }
+        let ahead = ImageAhead()
+        imageAhead = ahead
+        defer { ahead.close(); imageAhead = nil }
+        let canOverlap = selected.count > 1 && selected.allSatisfy { $0.kind == .image && !$0.hasPairedVideo }
+            && !scheduledBackgroundWork && !processingTransferEvents
+            && ((try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0) > 256 * 1024 * 1024
         for (index, candidate) in selected.enumerated() {
             try Task.checkCancellation()
             let key = itemKey(candidate)
@@ -844,7 +858,13 @@ final class VideoStore: ObservableObject {
                     throw MediaOperationError(message: "模拟器验收注入的单项失败。")
                 }
                 #endif
-                let (outcome, copy) = try await downloadAndSave(candidate, key: key, preserveExistingStatic: !force && cached(key) != nil)
+                // Pair adjacent ordinary images only. Always finish the current slot first.
+                if canOverlap, index.isMultiple(of: 2), index+1 < selected.count, applicationIsActive,
+                   !ProcessInfo.processInfo.isLowPowerModeEnabled, ProcessInfo.processInfo.thermalState.rawValue < 2,
+                   force || !isFullySaved(selected[index+1]) {
+                    ahead.start(selected[index+1], at: index+1)
+                }
+                let (outcome, copy) = try await downloadAndSave(candidate, key: key, index: index, preserveExistingStatic: !force && cached(key) != nil)
                 if outcome != .existingStatic {
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
@@ -900,8 +920,24 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, RecentMediaCache.Copy?) {
-        let file = try await downloadValidated(candidate)
+    private func downloadAndSave(_ candidate: VideoCandidate, key: String, index: Int, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, RecentMediaCache.Copy?) {
+        let staged = index.isMultiple(of: 2) ? nil : await imageAhead?.take(at: index)
+        let file: TemporaryMedia
+        if let staged {
+            do {
+                try await Task.detached(priority: .utility) { try ImageSupport.validate(staged) }.value
+                try Task.checkCancellation()
+                let size = try staged.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                file = TemporaryMedia(url: staged, kind: .image, bytes: Int64(size))
+            } catch {
+                TransferFiles.remove(staged)
+                imageAhead?.close()
+                try Task.checkCancellation()
+                file = try await downloadValidated(candidate)
+            }
+        } else {
+            file = try await downloadValidated(candidate)
+        }
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
             let thumbnail = await Task.detached(priority: .utility) { ImageSupport.thumbnail(file.url, maximumPixels: 360) }.value
@@ -1110,10 +1146,11 @@ final class VideoStore: ObservableObject {
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
                 if let delay = TransferMeter.retryDelay(error, attempt: retries) {
+                    imageAhead?.close()
                     retries += 1
                     diagnostics.append("网络暂时中断，自动重试第 \(retries) 次。")
                     try await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                    pending.insert(url, at: 0)
+                    TransferMeter.requeue(url, after: error, pending: &pending)
                     continue
                 }
                 if let refusal = error as? MediaRedirectError {
@@ -1220,7 +1257,7 @@ final class VideoStore: ObservableObject {
         }
         pauseRequested = true
         persistPendingSave()
-        operation?.cancel(); downloader.cancel()
+        operation?.cancel(); imageAhead?.close(); downloader.cancel()
         // Expiration handlers must release the assertion promptly, even when Photos is still committing.
         endBackgroundExecution()
         BackgroundSaveScheduler.shared.scheduleIfNeeded(store: self)
@@ -1229,6 +1266,7 @@ final class VideoStore: ObservableObject {
 
     func enteredBackground() {
         applicationIsActive = false
+        imageAhead?.close()
         BackgroundSaveScheduler.shared.scheduleIfNeeded(store: self)
         writeDebugReport()
         guard busy else { return }
@@ -1323,7 +1361,7 @@ final class VideoStore: ObservableObject {
         userPaused = false; operationCancelled = true
         resolutionRetry = nil
         pendingSave = nil; persistPendingSave()
-        operation?.cancel(); downloader.cancel()
+        operation?.cancel(); imageAhead?.close(); downloader.cancel()
         if !busy {
             notify("已放弃未完成的保存，已下载的项目会保留。")
             completeScheduledWorkIfIdle()
@@ -1336,7 +1374,7 @@ final class VideoStore: ObservableObject {
         guard busy else { return }
         userPaused = true; pauseRequested = true
         pendingSave?.setUserPaused(true)
-        persistPendingSave(); operation?.cancel(); downloader.cancel(); SystemTransfers.shared.cancel()
+        persistPendingSave(); operation?.cancel(); imageAhead?.close(); downloader.cancel(); SystemTransfers.shared.cancel()
     }
 
     private var sharedContainer: URL? {

@@ -12,6 +12,17 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(meter.sample(bytes: 806_000, now: 14), "0 KB/s")
     }
 
+    func testTimeoutUsesAnotherExistingMirrorWithoutLosingOriginal() {
+        let a = URL(string: "https://a.douyinvod.com/1")!
+        let b = URL(string: "https://a.douyinvod.com/2")!
+        let c = URL(string: "https://b.douyinvod.com/1")!
+        var pending = [b,c]
+        TransferMeter.requeue(a, after: URLError(.timedOut), pending: &pending)
+        XCTAssertEqual(pending, [c,a,b])
+        pending = [b,c]
+        TransferMeter.requeue(a, after: URLError(.networkConnectionLost), pending: &pending)
+        XCTAssertEqual(pending, [a,b,c])
+    }
     func testRetryBackoffAndCap() {
         XCTAssertEqual(TransferMeter.retryDelay(URLError(.networkConnectionLost), attempt: 0), 1)
         XCTAssertEqual(TransferMeter.retryDelay(DouCunError.http(503), attempt: 1), 3)
