@@ -35,6 +35,29 @@ final class MediaCache {
         int value=db.p.getInt("cacheGB",1);
         return value==5||value==10?value:1;
     }
+    // Some providers omit common entries in one direction of the MIME map.
+    static String extension(String mime){
+        return switch(mime){
+            case "video/mp4" -> "mp4";
+            case "video/quicktime" -> "mov";
+            case "image/jpeg" -> "jpg";
+            case "image/webp" -> "webp";
+            case "image/png" -> "png";
+            case "image/gif" -> "gif";
+            default -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+        };
+    }
+    static String mime(String ext){
+        return switch(ext){
+            case "mp4" -> "video/mp4";
+            case "mov" -> "video/quicktime";
+            case "jpg","jpeg" -> "image/jpeg";
+            case "webp" -> "image/webp";
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            default -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        };
+    }
     private static boolean managed(String name){
         return name.matches("[a-f0-9-]{36}\\.[a-zA-Z0-9]{1,10}");
     }
@@ -91,7 +114,7 @@ final class MediaCache {
                 File file=sources.get(i);
                 boolean video=selection.get(i).optBoolean("video");
                 String ext=file.getName().substring(file.getName().lastIndexOf('.')+1);
-                String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                String mime=mime(ext);
                 if(mime==null||!mime.startsWith(video?"video/":"image/"))throw new IOException();
                 ContentValues v=new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME,"DouCun_"+System.currentTimeMillis()+"_"+(i+1)+"."+ext);

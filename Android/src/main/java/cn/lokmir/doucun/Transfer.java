@@ -210,7 +210,7 @@ public class Transfer extends Service {
     }
     File cacheDownload(File tmp,String mime)throws Exception{
         if(stop)throw new InterruptedIOException();
-        String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+        String ext=MediaCache.extension(mime);
         if(ext==null)throw new Problem("不支持的媒体格式");
         MediaCache media=new MediaCache(db);
         if(tmp.length()>media.limitGB()*MediaCache.GB)throw new CacheProblem("文件超过缓存上限，请调高上限后重试");
