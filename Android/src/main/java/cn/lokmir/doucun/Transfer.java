@@ -14,14 +14,14 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
-    static volatile HttpURLConnection active;
+    static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    ImageAhead ahead;
     static JSONArray all;
     File cached;
     String cachedId;
     static void halt(boolean cancel){
         discard=cancel;stop=true;
-        HttpURLConnection h=active;
-        if(h!=null)new Thread(h::disconnect).start();
+        for(HttpURLConnection h:connections)new Thread(h::disconnect).start();
         status=cancel?"正在取消":"正在暂停";refresh();
     }
     static volatile String status="";
@@ -77,24 +77,36 @@ public class Transfer extends Service {
             int ok=0,bad=0;
             String error="";
             sample=SystemClock.elapsedRealtime();
+            ahead=new ImageAhead();
             for(number=1;number<=total&&!stop;number++){
                 JSONObject task=pending.optJSONObject(number-1);
                 try{
+                    sample=SystemClock.elapsedRealtime();bytes=0;
                     status="正在保存 "+number+"/"+total;refresh();
                     redirectIssue=false;
-                    save(task);
+                    File staged=ahead.take(number);
+                    try{
+                        if(!stop&&number<total&&plain(task)&&plain(pending.optJSONObject(number))
+                            &&(number+1>=total||!pending.optJSONObject(number+1).optString("id").endsWith("m"))
+                            &&getCacheDir().getUsableSpace()>256L*1024*1024){
+                            String url=pending.optJSONObject(number).optJSONArray("urls").optString(0);
+                            ahead.start(number+1,getCacheDir(),file->download(url,file,false,true,null));
+                        }
+                        save(task,staged);
+                    }finally{if(staged!=null)staged.delete();}
                     done.add(task.getString("id"));
                     db.checkpoint(Tasks.remaining(all,done),work,referer,"running");
                     ok++;
                 }catch(Exception e){
                     if(stop)break;
-                    bad++;
+                    ahead.slowDown();bad++;
                     refreshVideo=redirectIssue&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     db.fail(Tasks.label(task.optString("id"))+" · "+error);
                 }
             }
+            ahead.close();
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
@@ -102,7 +114,7 @@ public class Transfer extends Service {
             new Handler(Looper.getMainLooper()).post(()->{
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
                 try{if(db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
-                status=result;all=null;pending=null;referer=null;active=null;busy=false;
+                status=result;all=null;pending=null;referer=null;busy=false;
                 MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                 stopSelf(id);refresh();
             });
@@ -112,7 +124,12 @@ public class Transfer extends Service {
     public void onTimeout(int startId,int fgsType){halt(false);stopSelf();}
     static class CacheProblem extends Problem {CacheProblem(String message){super(message);}}
     static class Problem extends IOException {Problem(String s){super(s);}}
-    void save(JSONObject task)throws Exception{
+    static boolean plain(JSONObject task){
+        return task!=null&&!task.optBoolean("video",true)&&task.optString("id").endsWith("p")
+            &&task.optJSONArray("urls")!=null&&task.optJSONArray("urls").length()>0;
+    }
+    void save(JSONObject task)throws Exception{save(task,null);}
+    void save(JSONObject task,File staged)throws Exception{
         boolean video=task.getBoolean("video");
         JSONArray urls=task.getJSONArray("urls");
         // Recheck pending downloads persisted by earlier versions as well.
@@ -122,16 +139,18 @@ public class Transfer extends Service {
         }
         if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
         Exception error=new Problem("没有可用地址");
-        File tmp=File.createTempFile("media",".part",getCacheDir());
+        File tmp=staged!=null?staged:File.createTempFile("media",".part",getCacheDir());
         String id=task.getString("id");
         boolean reuse=cached!=null&&cached.isFile()&&id.equals(cachedId);
         if(reuse){tmp.delete();tmp=cached;cached=null;}
         try{
             for(int i=0;i<urls.length()&&!stop;i++){
                 try{
+                    PartialVideo partial=video?new PartialVideo():null;
                     for(int attempt=0;;attempt++){
-                        try{if(!reuse||i>0)download(urls.getString(i),tmp,video);break;}
+                        try{if((!reuse&&staged==null)||i>0)download(urls.getString(i),tmp,video,false,partial);break;}
                         catch(IOException e){
+                            if(ahead!=null)ahead.slowDown();
                             if(e instanceof Problem||attempt>=2||stop)throw e;
                             Thread.sleep(400L<<attempt);
                         }
@@ -158,7 +177,14 @@ public class Transfer extends Service {
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
                 }catch(CacheProblem e){throw e;}
-                catch(IOException|RuntimeException e){error=e;}
+                catch(IOException|RuntimeException e){
+                    error=e;
+                    if(staged!=null&&i==0){
+                        staged=null;
+                        if(ahead!=null)ahead.slowDown();
+                        i--; // Invalid speculative response. Retry via the ordinary path once.
+                    }
+                }
             }
             throw error;
         }finally{tmp.delete();}
@@ -214,11 +240,16 @@ public class Transfer extends Service {
         if(ext==null)throw new Problem("不支持的媒体格式");
         MediaCache media=new MediaCache(db);
         if(tmp.length()>media.limitGB()*MediaCache.GB)throw new CacheProblem("文件超过缓存上限，请调高上限后重试");
-        File copy=media.keep(tmp,ext);
+        File copy=media.keep(tmp,ext,tmp.getName().endsWith(".part")&&getCacheDir().equals(tmp.getParentFile()));
         if(copy==null)throw new CacheProblem("无法保存到 App，请检查可用空间");
         return copy;
     }
     void download(String raw,File file,boolean video)throws IOException{
+        download(raw,file,video,false,null);
+    }
+    HttpURLConnection open(URL url)throws IOException{return (HttpURLConnection)url.openConnection();}
+    void download(String raw,File file,boolean video,boolean speculative,PartialVideo partial)throws IOException{
+        long started=SystemClock.elapsedRealtime();
         boolean upgraded=false;
         // Only Parser.redirect can supply subsequent, validated delivery URLs.
         if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
@@ -226,20 +257,32 @@ public class Transfer extends Service {
             if(video && Parser.watermarked(java.net.URI.create(raw)))
                 throw new Problem("跳转到了带水印的视频地址，请刷新作品重试");
             URL url=new URL(raw);
-            HttpURLConnection h=(HttpURLConnection)url.openConnection();
-            active=h;h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setInstanceFollowRedirects(false);
+            HttpURLConnection h=open(url);
+            h.setConnectTimeout(speculative?6000:12000);h.setReadTimeout(speculative?10000:20000);h.setInstanceFollowRedirects(false);
             h.setUseCaches(false);
             if(video)h.setRequestProperty("Cache-Control","no-cache");
             h.setRequestProperty("User-Agent",agent);
             h.setRequestProperty("Referer","https://"+Uri.parse(referer).getHost()+"/");
             h.setRequestProperty("Accept-Encoding","identity");
+            long offset=file.length();
+            boolean resume=partial!=null&&hop==0&&partial.validator(offset)!=null;
+            if(resume){
+                h.setRequestProperty("Range","bytes="+offset+"-");
+                h.setRequestProperty("If-Range",partial.validator(offset));
+            }
+            connections.add(h);
             try{
+                if(stop)throw new InterruptedIOException();
                 int code=h.getResponseCode();
+                if(resume&&code!=206&&code!=200){
+                    partial.reset();
+                    if(code==416||code==412||code==400)throw new IOException("Range rejected");
+                }
                 if(code>=300&&code<400){
                     String location=h.getHeaderField("Location");
                     String next=Parser.redirect(raw,location,video,upgraded);
                     if(next==null){
-                        redirectIssue=video;
+                        if(!speculative)redirectIssue=video;
                         String host="";
                         try{
                             String to=new URL(url,location).getHost().toLowerCase(Locale.ROOT);
@@ -248,20 +291,36 @@ public class Transfer extends Service {
                         throw new Problem("下载跳转未通过安全检查（第 "+(hop+1)+" 跳"+host+"），请刷新作品地址");
                     }
                     if(location.trim().regionMatches(true,0,"http:",0,5)){
-                        upgraded=true;redirectIssue=true;
+                        upgraded=true;if(!speculative)redirectIssue=true;
                     }
                     raw=next;continue;
                 }
                 if(code==429||code>=500)throw new IOException("服务暂不可用");
-                if(code!=200)throw new Problem("HTTP "+code);
-                long count=0,len=h.getContentLengthLong();
-                try(InputStream in=h.getInputStream();OutputStream out=new FileOutputStream(file)){
+                boolean append=resume&&code==206;
+                long len=h.getContentLengthLong();
+                String etag=h.getHeaderField("ETag"),encoding=h.getContentEncoding();
+                if(append){
+                    if(!partial.matches(offset,etag,h.getHeaderField("Content-Range"),len,encoding)){
+                        partial.reset();
+                        throw new IOException("Invalid partial response");
+                    }
+                    len+=offset;
+                }else if(code!=200)throw new Problem("HTTP "+code);
+                long count=append?offset:0;
+                if(!append&&partial!=null)partial.reset();
+                try(InputStream in=h.getInputStream();OutputStream out=new FileOutputStream(file,append)){
+                    if(!append&&partial!=null&&hop==0)partial.begin(etag,len,encoding);
                     byte[] data=new byte[65536];int n;
                     while((n=in.read(data))!=-1){
                         if(stop)throw new InterruptedIOException();
-                        count+=n;bytes+=n;
+                        count+=n;
                         if(count>(video?500L:30L)*1024*1024)throw new Problem("媒体过大");
                         out.write(data,0,n);
+                        if(speculative){
+                            if(SystemClock.elapsedRealtime()-started>20000)throw new SocketTimeoutException();
+                            continue;
+                        }
+                        bytes+=n;
                         long now=SystemClock.elapsedRealtime();
                         if(now-sample>600){
                             status=String.format(Locale.CHINA,"正在保存 %d/%d · %.1f MB/s",number,total,bytes*1000.0/(now-sample)/1048576)
@@ -274,7 +333,7 @@ public class Transfer extends Service {
                     if(count<1||(len>0&&len!=count))throw new IOException("下载不完整");
                 }
                 return;
-            }finally{active=null;h.disconnect();}
+            }finally{connections.remove(h);h.disconnect();}
         }
         throw new Problem("重定向次数过多");
     }

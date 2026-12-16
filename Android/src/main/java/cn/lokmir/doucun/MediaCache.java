@@ -74,13 +74,18 @@ final class MediaCache {
         return name.matches("[a-f0-9-]{36}\\.[a-zA-Z0-9]{1,10}");
     }
     // Called on the download thread while the final (possibly converted) file still exists.
-    File keep(File source,String ext){
+    File keep(File source,String ext){return keep(source,ext,false);}
+    File keep(File source,String ext,boolean ownedTemporary){
         if(!ext.matches("[a-zA-Z0-9]{1,10}"))return null;
         File file=new File(root,UUID.randomUUID()+"."+ext);
         try{
             if(!root.isDirectory()&&!root.mkdirs()||source.length()<=0||source.length()>limitGB()*GB||
                 root.getUsableSpace()-source.length()<128L*1024*1024)throw new IOException();
-            Files.copy(source.toPath(),file.toPath());
+            if(ownedTemporary){
+                // The caller owns this closed, immutable temporary and unlinks it after commit.
+                try{Files.createLink(file.toPath(),source.toPath());}
+                catch(IOException|UnsupportedOperationException unavailable){Files.copy(source.toPath(),file.toPath());}
+            }else Files.copy(source.toPath(),file.toPath());
             if(file.length()!=source.length())throw new IOException();
             return file;
         }catch(Exception e){
