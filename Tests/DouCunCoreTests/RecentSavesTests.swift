@@ -1,14 +1,91 @@
 import XCTest
+import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
-    func testWeChatConvertsOnlyMoviesAndPreservesSelectionOrder() {
-        XCTAssertEqual(ShareSelection.representation(media: true, video: true), .compatibleMovie)
+    func testWeChatKeepsOriginalMoviesUnlessCompatibilityIsRequested() {
         let selection = [true, false, true]
-        XCTAssertEqual(selection.map { ShareSelection.representation(media: true, video: $0) },
-                       [.compatibleMovie, .image, .compatibleMovie])
-        XCTAssertEqual(selection.map { ShareSelection.representation(media: false, video: $0) },
-                       [.original, .original, .original])
+        XCTAssertEqual(selection.map { ShareSelection.Route.media.representation(video: $0) },
+                       [.movie, .image, .movie])
+        XCTAssertEqual(selection.map { ShareSelection.Route.compatible.representation(video: $0) },
+                       [.compatibleMovie, .original, .compatibleMovie])
+        for route in [ShareSelection.Route.files, .singleFile] {
+            XCTAssertEqual(selection.map { route.representation(video: $0) }, [.original, .original, .original])
+            XCTAssertFalse(route.isWeChat)
+        }
+    }
+
+    func testWeChatOneMovieLoadsSameURLByGenericAndSpecificType() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let payload = Data("test movie bytes".utf8)
+        try payload.write(to: url)
+        let movie = ShareSelection.ExportedFile(url: url, type: UTType.mpeg4Movie.identifier,
+                                                representation: ShareSelection.Route.media.representation(video: true))
+        guard case .providers(let items) = ShareSelection.activityItems(for: [movie]) else {
+            return XCTFail("Movie sent as a document")
+        }
+        XCTAssertEqual(items.count, 1)
+        let provider = try XCTUnwrap(items.first)
+        XCTAssertEqual(provider.suggestedName, url.lastPathComponent)
+        XCTAssertEqual(provider.registeredTypeIdentifiers, [UTType.mpeg4Movie.identifier, UTType.movie.identifier])
+        for type in [UTType.movie, .mpeg4Movie] {
+            let item = try await provider.loadItem(forTypeIdentifier: type.identifier, options: nil)
+            let received = try XCTUnwrap(item as? URL)
+            XCTAssertEqual(received, url)
+            XCTAssertEqual(try Data(contentsOf: received), payload)
+        }
+    }
+
+    func testWeChatMixedMediaPreservesOrderAndOneProviderPerAsset() {
+        let files = [
+            ShareSelection.ExportedFile(url: URL(fileURLWithPath: "/batch/3.mov"),
+                                        type: "com.apple.quicktime-movie", representation: .movie),
+            .init(url: URL(fileURLWithPath: "/batch/1.jpg"), type: "public.jpeg", representation: .image),
+            .init(url: URL(fileURLWithPath: "/batch/2.mp4"), type: "public.movie", representation: .movie)
+        ]
+        guard case .providers(let providers) = ShareSelection.activityItems(for: files) else {
+            return XCTFail("Missing media providers")
+        }
+        XCTAssertEqual(providers.compactMap(\.suggestedName), ["3.mov", "1.jpg", "2.mp4"])
+        XCTAssertEqual(providers.map(\.registeredTypeIdentifiers),
+                       [["com.apple.quicktime-movie", "public.movie"], ["public.jpeg"], ["public.movie"]])
+    }
+
+    func testCompatibleRetryHandsUIKitOnlyTheConvertedFileURL() {
+        let movie = ShareSelection.ExportedFile(url: URL(fileURLWithPath: "/batch/DouCun-video-001.mp4"),
+                                                type: "public.mpeg-4", representation: .compatibleMovie)
+        guard case .fileURLs(let urls) = ShareSelection.activityItems(for: [movie]) else {
+            return XCTFail("A custom file provider cannot substitute for the native movie URL")
+        }
+        XCTAssertEqual(urls, [movie.url])
+    }
+
+    func testCompatibleRetryBatchesUseFileURLsInSelectionOrder() {
+        let image = ShareSelection.ExportedFile(url: URL(fileURLWithPath: "/batch/1.jpg"),
+                                                type: "public.jpeg", representation: .original)
+        let first = ShareSelection.ExportedFile(url: URL(fileURLWithPath: "/batch/2.mp4"),
+                                                type: "public.mpeg-4", representation: .compatibleMovie)
+        let last = ShareSelection.ExportedFile(url: URL(fileURLWithPath: "/batch/3.mp4"),
+                                               type: "public.mpeg-4", representation: .compatibleMovie)
+        for files in [[image, first], [last, image, first], [last, first]] {
+            guard case .fileURLs(let urls) = ShareSelection.activityItems(for: files) else {
+                return XCTFail("Use native URLs for every item when a movie is present")
+            }
+            XCTAssertEqual(urls, files.map(\.url))
+        }
+    }
+
+    func testImageOnlyMediaAndOriginalFilesKeepTheirOwnRoutes() {
+        let url = URL(fileURLWithPath: "/batch/1.jpg")
+        let image = ShareSelection.ExportedFile(url: url, type: "public.jpeg", representation: .image)
+        let original = ShareSelection.ExportedFile(url: url, type: "public.jpeg", representation: .original)
+        guard case .providers(let providers) = ShareSelection.activityItems(for: [image]),
+              case .fileURLs(let urls) = ShareSelection.activityItems(for: [original]) else {
+            return XCTFail("Changed image sharing")
+        }
+        XCTAssertEqual(providers.map(\.registeredTypeIdentifiers), [["public.jpeg"]])
+        XCTAssertEqual(urls, [url])
     }
 
     func testHomeSummarizesSixWorksWithoutChangingSelectionItems() {
@@ -150,6 +227,28 @@ final class RefreshedVideoTests: XCTestCase {
 }
 
 final class ShareContinuationTests: XCTestCase {
+    func testWeChatFallbackOnlyAfterDismissalWithoutSuccess() {
+        for (completed, failed) in [(false, false), (false, true), (true, true), (true, false)] {
+            var state = ShareContinuation(id: URL(fileURLWithPath: "/batch"), weChat: true)
+            state.finish(completed: completed, failed: failed, index: nil, count: 1)
+            XCTAssertFalse(state.offerWeChatFallback)
+            state.sheetClosed()
+            XCTAssertEqual(state.offerWeChatFallback, !completed || failed)
+        }
+    }
+
+    func testWeChatFallbackHandlesNoCallbackLateSuccessAndOriginalShare() {
+        let id = URL(fileURLWithPath: "/batch")
+        var state = ShareContinuation(id: id, weChat: true)
+        state.sheetClosed()
+        XCTAssertTrue(state.offerWeChatFallback)
+        state.finish(completed: true, failed: false, index: nil, count: 1)
+        XCTAssertFalse(state.offerWeChatFallback)
+        var original = ShareContinuation(id: id)
+        original.sheetClosed()
+        XCTAssertFalse(original.offerWeChatFallback)
+    }
+
     func testPromptOnceAfterForegroundAndDismissal() {
         var state = ShareContinuation(id: URL(fileURLWithPath: "/batch"))
         state.finish(completed: true, failed: false, index: 0, count: 2)

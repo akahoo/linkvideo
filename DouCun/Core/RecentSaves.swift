@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// A disposable, bounded index. Never used to decide whether to write to Photos.
 struct RecentSaves: Codable {
@@ -102,13 +103,72 @@ struct RecentSaves: Codable {
 
 /// Resolve the whole selection before handing anything to another app.
 enum ShareSelection {
-    enum Representation {
-        case original, image, compatibleMovie
+    enum Route {
+        case files, singleFile, media, compatible
+
+        var isWeChat: Bool { self == .media || self == .compatible }
+
+        func representation(video: Bool) -> Representation {
+            switch self {
+            case .files, .singleFile: return .original
+            case .media: return video ? .movie : .image
+            case .compatible: return video ? .compatibleMovie : .original
+            }
+        }
     }
 
-    static func representation(media: Bool, video: Bool) -> Representation {
-        guard media else { return .original }
-        return video ? .compatibleMovie : .image
+    enum Representation {
+        case original, image, movie, compatibleMovie
+    }
+
+    struct ExportedFile {
+        let url: URL
+        let type: String
+        let representation: Representation
+    }
+
+    enum ActivityItems {
+        case fileURLs([URL])
+        case providers([NSItemProvider])
+    }
+
+    static func activityItems(for files: [ExportedFile]) -> ActivityItems {
+        // Original files and the explicit MP4 retry use UIKit's native file URL path.
+        if files.contains(where: { $0.representation == .original || $0.representation == .compatibleMovie }) {
+            return .fileURLs(files.map(\.url))
+        }
+        return .providers(files.map(mediaProvider))
+    }
+
+    private static func mediaProvider(_ file: ExportedFile) -> NSItemProvider {
+        if file.representation == .movie {
+            // One attachment, two ways to request its URL. Don't advertise a generic document.
+            let url = file.url
+            let provider = NSItemProvider(item: url as NSURL, typeIdentifier: file.type)
+            provider.suggestedName = url.lastPathComponent
+            if file.type != UTType.movie.identifier {
+                provider.registerItem(forTypeIdentifier: UTType.movie.identifier) { completion, _, _ in
+                    completion?(url as NSURL, nil)
+                }
+            }
+            return provider
+        }
+        let provider = NSItemProvider()
+        provider.suggestedName = file.url.lastPathComponent
+        // Supply original bytes without decoding a whole gallery into UIImages.
+        provider.registerDataRepresentation(forTypeIdentifier: file.type, visibility: .all) { callback in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Result { try Data(contentsOf: file.url, options: .mappedIfSafe) }
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let data): callback(data, nil)
+                    case .failure(let error): callback(nil, error)
+                    }
+                }
+            }
+            return nil
+        }
+        return provider
     }
 
     static func toggle(_ entry: RecentSaves.Entry, in selection: inout [String]) {
@@ -135,9 +195,17 @@ struct ShareContinuation {
     private var next: Int?
     private var dismissed = false
 
-    init(id: URL) { self.id = id }
+    private var pendingWeChatShare: Bool
+
+    init(id: URL, weChat: Bool = false) {
+        self.id = id
+        pendingWeChatShare = weChat
+    }
+
+    var offerWeChatFallback: Bool { dismissed && pendingWeChatShare }
 
     mutating func finish(completed: Bool, failed: Bool, index: Int?, count: Int) {
+        if completed && !failed { pendingWeChatShare = false }
         guard completed, !failed, let index, index >= 0, index + 1 < count else {
             next = nil
             return

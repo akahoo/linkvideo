@@ -387,8 +387,14 @@ struct RecentSharing: View {
                             sequenceActions(index, vertical: true)
                         }
                     } else {
-                        Text(notice ?? "轻点选择，长按预览 · 实况仅分享静态图")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
+                        if continuation?.offerWeChatFallback == true {
+                            Text(notice ?? "微信没弹出联系人？可在聊天中点「＋」→「相册」选择原件。")
+                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Button("打开微信，从相册选取", action: openWeChat)
+                        } else {
+                            Text(notice ?? "轻点选择，长按预览 · 实况仅分享静态图")
+                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
+                        }
                         Button { showShareOptions = true } label: {
                             Label("分享", systemImage: "square.and.arrow.up")
                         }
@@ -399,6 +405,10 @@ struct RecentSharing: View {
                                 else { prepare(.files) }
                             }
                             Button("分享到微信") { prepare(.media) }
+                            if continuation?.offerWeChatFallback == true,
+                               entries.contains(where: { $0.isVideo && selected.contains($0.id) }) {
+                                Button("改用兼容 MP4 分享") { prepare(.compatible) }
+                            }
                             Button("取消", role: .cancel) {}
                         }
                         .alert("分享原文件", isPresented: $chooseFileMode) {
@@ -465,6 +475,17 @@ struct RecentSharing: View {
         .frame(maxWidth: .infinity)
     }
 
+    // Only an explicit tap launches WeChat. Opening the app doesn't send an attachment.
+    private func openWeChat() {
+        guard let url = URL(string: "weixin://"), let id = continuation?.id else { return }
+        Task { @MainActor in
+            let opened = await UIApplication.shared.open(url)
+            if !opened, continuation?.id == id {
+                notice = "无法打开微信，请确认已安装，或手动打开微信从相册选取。"
+            }
+        }
+    }
+
     private func offerNext() {
         if let next = continuation?.takeNext(active: scenePhase == .active) {
             promptNext = next
@@ -478,9 +499,7 @@ struct RecentSharing: View {
         notice = nil
     }
 
-    private enum Route { case files, media, singleFile }
-
-    private func prepare(_ route: Route, index: Int = 0) {
+    private func prepare(_ route: ShareSelection.Route, index: Int = 0) {
         guard task == nil, !selected.isEmpty else { return }
         guard let ids = ShareSelection.assetIDs(selected, in: entries) else {
             failure = "部分项目已变化或缺少原件，请重新选择。"; return
@@ -488,16 +507,16 @@ struct RecentSharing: View {
         guard ids.indices.contains(index) else { return }
         let items = route == .singleFile ? [ids[index]] : ids
         continuation = nil
-        progress = route == .media ? "正在准备微信分享…" : "准备原件…"
+        progress = route.isWeChat ? "正在准备微信分享…" : "准备原件…"
         notice = nil
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
             do {
-                let files = try await OriginalBatch.export(items, media: route == .media, offset: index) {
+                let files = try await OriginalBatch.export(items, route: route, offset: index) {
                     progress = $0 == 0 ? "正在转换微信视频…" : "正在读取 \($0 + index) / \(ids.count)"
                 }
                 if route == .singleFile && ids.count > 1 { fileIndex = index }
-                continuation = ShareContinuation(id: files.id)
+                continuation = ShareContinuation(id: files.id, weChat: route.isWeChat)
                 activeFolder = files.id
                 batch = files
             } catch {
@@ -543,17 +562,41 @@ private final class CompatibleMovieJob {
 
 private struct OriginalBatch: Identifiable {
     let id: URL
-    struct File {
-        let url: URL
-        let type: String
-        let isImage: Bool
-    }
-    let files: [File]
-    let media: Bool
+    let items: ShareSelection.ActivityItems
 
     @MainActor private static func makeCompatibleMovie(from source: URL, to output: URL) async throws {
         let asset = AVURLAsset(url: source)
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720),
+        do {
+            try await exportMovie(asset, to: output, preset: AVAssetExportPreset1280x720)
+        } catch {
+            try Task.checkCancellation()
+            // If the encoder is unavailable, rewrap only tracks that are already compatible.
+            guard (try? await canRemux(asset)) == true else { throw error }
+            try Task.checkCancellation()
+            if FileManager.default.fileExists(atPath: output.path) {
+                try FileManager.default.removeItem(at: output)
+            }
+            try await exportMovie(asset, to: output, preset: AVAssetExportPresetPassthrough)
+        }
+    }
+
+    @MainActor private static func canRemux(_ asset: AVAsset) async throws -> Bool {
+        let videos = try await asset.loadTracks(withMediaType: .video)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        guard videos.count == 1, audio.count <= 1 else { return false }
+        for track in videos + audio {
+            let formats = try await track.load(.formatDescriptions)
+            let codec = track.mediaType == .video ? kCMVideoCodecType_H264 : kAudioFormatMPEG4AAC
+            guard !formats.isEmpty, formats.allSatisfy({ CMFormatDescriptionGetMediaSubType($0) == codec }) else {
+                return false
+            }
+        }
+        return true
+    }
+
+    @MainActor private static func exportMovie(_ asset: AVAsset, to output: URL, preset: String) async throws {
+        try Task.checkCancellation()
+        guard let session = AVAssetExportSession(asset: asset, presetName: preset),
               session.supportedFileTypes.contains(.mp4) else {
             throw MediaOperationError(message: "此视频无法生成兼容 MP4，请尝试分享原文件。")
         }
@@ -600,12 +643,12 @@ private struct OriginalBatch: Identifiable {
         }
     }
 
-    @MainActor static func export(_ ids: [String], media: Bool, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
+    @MainActor static func export(_ ids: [String], route: ShareSelection.Route, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
         let ordered = try await assets(ids)
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var files: [File] = []
+        var files: [ShareSelection.ExportedFile] = []
         do {
             for (index, asset) in ordered.enumerated() {
                 try Task.checkCancellation()
@@ -615,7 +658,10 @@ private struct OriginalBatch: Identifiable {
                       }) else {
                     throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
                 }
-                let suffix = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? "dat"
+                let sourceType = UTType(resource.uniformTypeIdentifier)
+                let ext = (resource.originalFilename as NSString).pathExtension
+                let fallback = UTType(filenameExtension: ext, conformingTo: asset.mediaType == .video ? .movie : .image)
+                let suffix = sourceType?.preferredFilenameExtension ?? fallback?.preferredFilenameExtension ?? "dat"
                 let url = folder.appendingPathComponent(String(format: "DouCun-%03d", offset + index + 1)).appendingPathExtension(suffix)
                 let options = PHAssetResourceRequestOptions()
                 options.isNetworkAccessAllowed = true
@@ -623,18 +669,19 @@ private struct OriginalBatch: Identifiable {
                 try Task.checkCancellation()
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size > 0 else { throw MediaOperationError(message: "原件读取失败，请重新选择。") }
-                if ShareSelection.representation(media: media, video: asset.mediaType == .video) == .compatibleMovie {
+                let representation = route.representation(video: asset.mediaType == .video)
+                if representation == .compatibleMovie {
                     progress(0)
                     let copy = folder.appendingPathComponent(String(format: "DouCun-video-%03d.mp4", offset + index + 1))
                     try await makeCompatibleMovie(from: url, to: copy)
                     try Task.checkCancellation()
                     try? FileManager.default.removeItem(at: url)
-                    files.append(File(url: copy, type: UTType.mpeg4Movie.identifier, isImage: false))
+                    files.append(.init(url: copy, type: UTType.mpeg4Movie.identifier, representation: representation))
                 } else {
-                    files.append(File(url: url, type: resource.uniformTypeIdentifier, isImage: asset.mediaType == .image))
+                    files.append(.init(url: url, type: resource.uniformTypeIdentifier, representation: representation))
                 }
             }
-            return OriginalBatch(id: folder, files: files, media: media)
+            return OriginalBatch(id: folder, items: ShareSelection.activityItems(for: files))
         } catch {
             try? FileManager.default.removeItem(at: folder)
             throw error
@@ -649,11 +696,11 @@ private struct OriginalActivity: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller: UIActivityViewController
-        if !batch.media {
-            // Let UIKit vend a native file URL. Some extensions reject file-only custom providers.
-            controller = UIActivityViewController(activityItems: batch.files.map(\.url), applicationActivities: nil)
-        } else {
-            let config = UIActivityItemsConfiguration(itemProviders: Self.providers(for: batch))
+        switch batch.items {
+        case .fileURLs(let urls):
+            controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        case .providers(let providers):
+            let config = UIActivityItemsConfiguration(itemProviders: providers)
             controller = UIActivityViewController(activityItemsConfiguration: config)
         }
         controller.completionWithItemsHandler = { _, completed, _, error in
@@ -663,36 +710,4 @@ private struct OriginalActivity: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
-
-private extension OriginalActivity {
-    nonisolated static func providers(for batch: OriginalBatch) -> [NSItemProvider] {
-        let providers = batch.files.map { file in
-            let provider = NSItemProvider()
-            provider.suggestedName = file.url.lastPathComponent
-            if file.isImage {
-                // Offer original image bytes, without decoding or re-encoding a batch of UIImages.
-                provider.registerDataRepresentation(forTypeIdentifier: file.type, visibility: .all) { callback in
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        let result = Result { try Data(contentsOf: file.url, options: .mappedIfSafe) }
-                        DispatchQueue.main.async {
-                            switch result {
-                            case .success(let data): callback(data, nil)
-                            case .failure(let error): callback(nil, error)
-                            }
-                        }
-                    }
-                    return nil
-                }
-            } else {
-                // Publish a movie representation only, never a generic file URL or raw attachment.
-                provider.registerFileRepresentation(forTypeIdentifier: file.type, fileOptions: [], visibility: .all) { callback in
-                    callback(file.url, false, nil)
-                    return nil
-                }
-            }
-            return provider
-        }
-        return providers
-    }
 }
