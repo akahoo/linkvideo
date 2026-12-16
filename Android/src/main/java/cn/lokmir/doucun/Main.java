@@ -329,7 +329,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.5.1  ·  Build 9\n版权所有@lokmir");break;
+                centered("DouCun Android "+BuildConfig.VERSION_NAME+"  ·  Build "+BuildConfig.VERSION_CODE+"\n版权所有@lokmir");break;
             default: settings(name);
         }
     }

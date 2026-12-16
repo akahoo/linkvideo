@@ -2,6 +2,7 @@ plugins { id 'com.android.application' version '8.9.2' }
 android {
     namespace 'cn.lokmir.doucun'
     compileSdk 35
+    buildFeatures { buildConfig true }
     testOptions.unitTests.includeAndroidResources = true
     defaultConfig {
         applicationId 'cn.lokmir.doucun'
