@@ -119,7 +119,7 @@ final class ShareViewController: UIViewController {
         do {
             if let container {
                 _ = try ShareInbox.write(SharedLinkBatch(pages: pages), in: container)
-                message.text = "已发送。返回 DouCun 后开始保存。"
+                message.text = "已发送。返回 DouCun 后按顺序下载。"
             } else {
                 // An explicit user action; never read the clipboard in the extension.
                 UIPasteboard.general.string = pages.first?.absoluteString

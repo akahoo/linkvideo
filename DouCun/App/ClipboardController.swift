@@ -2,7 +2,7 @@ import Foundation
 import Combine
 @preconcurrency import UIKit
 
-/// Foreground activation checks only: no pasteboard observers, polling, persistence or writes.
+/// Foreground activation checks only: no pasteboard observers, polling or writes.
 @MainActor
 final class ClipboardController: ObservableObject {
     @Published private(set) var checking = false
@@ -47,7 +47,7 @@ final class ClipboardController: ObservableObject {
             suspendAutomaticCheck()
             return
         }
-        guard allowed, !store.busy else {
+        guard allowed else {
             // An activation was requested, but its changeCount has not been consumed for a read.
             pendingActivation = true
             suspendAutomaticCheck()
@@ -70,7 +70,7 @@ final class ClipboardController: ObservableObject {
             hint = "自动下载已关闭，可点下载按钮手动处理。"
             return
         }
-        if !allowed || store.busy {
+        if !allowed {
             if inspection != nil { pendingActivation = true }
             suspendAutomaticCheck()
             return
@@ -96,7 +96,7 @@ final class ClipboardController: ObservableObject {
     }
 
     private func startAutomaticInspection(store: VideoStore, browser: BrowserModel) {
-        guard latestEnabled, latestAllowed, !store.busy,
+        guard latestEnabled, latestAllowed,
               UIApplication.shared.applicationState == .active else { return }
         let board = UIPasteboard.general
         let count = board.changeCount
@@ -157,12 +157,11 @@ final class ClipboardController: ObservableObject {
                     }
                     let normalized = url.absoluteString
                     self.lastInsertedLink = normalized
-                    store.input = normalized
                     self.pendingActivation = false
                     self.hint = "已识别抖音链接，交由自动下载流程处理。"
                     store.noteClipboardInspection(outcome: "automatic-douyin-link", didRead: true)
                     self.finishInspection(token)
-                    store.saveLink(normalized, using: browser, automatic: true)
+                    store.receiveSingleLink(normalized, using: browser)
                 case .unavailable:
                     self.hint = "未取得剪贴板文本；可能需要系统粘贴授权，也可能内容已不可用。可点下载按钮手动继续。"
                     store.noteClipboardInspection(outcome: "content-unavailable", didRead: true)
@@ -182,9 +181,9 @@ final class ClipboardController: ObservableObject {
 
     private func readyToRead(token: UUID, count: Int, store: VideoStore) -> Bool {
         guard tickets.isCurrent(token), !Task.isCancelled else { return false }
-        guard latestEnabled, latestAllowed, !store.busy,
+        guard latestEnabled, latestAllowed,
               UIApplication.shared.applicationState == .active else {
-            if latestEnabled && (!latestAllowed || store.busy) { pendingActivation = true }
+            if latestEnabled && !latestAllowed { pendingActivation = true }
             finishInspection(token, retryUnread: true)
             return false
         }

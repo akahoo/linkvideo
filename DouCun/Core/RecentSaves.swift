@@ -1,5 +1,42 @@
 import Foundation
 import UniformTypeIdentifiers
+import CryptoKit
+
+/// Content identity survives a fresh download. A paired movie is part of a Live Photo.
+enum AlbumExport {
+    struct Plan: Equatable {
+        var missing = [Int]()
+        var existing = 0
+        var unverified = 0
+    }
+    static func fingerprint(_ item: RecentMediaCache.AlbumItem) throws -> String {
+        func digest(_ url: URL) throws -> String {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            var hash = SHA256()
+            while let data = try handle.read(upToCount: 512 * 1024), !data.isEmpty {
+                try Task.checkCancellation()
+                hash.update(data: data)
+            }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        }
+        let primary = try digest(item.primary)
+        if let motion = item.motion { return primary + "-" + (try digest(motion)) }
+        return primary
+    }
+    static func plan(keys: [String], receipts: [String:String], present: Set<String>, fullAccess: Bool) -> Plan {
+        var result = Plan()
+        var seen = Set<String>()
+        for (i,key) in keys.enumerated() {
+            if let identifier = receipts[key] {
+                if present.contains(identifier) { result.existing += 1; continue }
+                if !fullAccess { result.unverified += 1; continue }
+            }
+            if seen.insert(key).inserted { result.missing.append(i) }
+        }
+        return result
+    }
+}
 
 /// Private downloads managed separately from Photos and temporary sharing files.
 struct RecentMediaCache: Sendable {

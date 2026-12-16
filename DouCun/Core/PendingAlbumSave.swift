@@ -1,5 +1,58 @@
 import Foundation
 
+/// The active page has its own PendingAlbumSave checkpoint. Only trusted work
+/// links wait here, never downloaded media URLs or the rest of the clipboard.
+struct DownloadQueue: Equatable {
+    private(set) var waiting: [URL] = []
+    private(set) var failed: [URL] = []
+    private struct Pages: Codable {
+        let waiting: [URL]
+        let failed: [URL]
+    }
+    static func key(_ url: URL) -> String {
+        if let id = AlbumSavePolicy.workID(from: url) { return "work:" + id }
+        if url.host?.lowercased() == "v.douyin.com" { return "short:" + url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        return url.absoluteString
+    }
+    @discardableResult mutating func offer(_ page: URL, active: [URL] = []) -> Bool {
+        guard ShareLink.isAllowedPage(page), page.absoluteString.utf8.count <= 16_384 else { return false }
+        let id = Self.key(page)
+        guard !active.contains(where: { Self.key($0) == id }),
+              !waiting.contains(where: { Self.key($0) == id }) else { return false }
+        failed.removeAll { Self.key($0) == id }
+        waiting.append(page)
+        return true
+    }
+    mutating func remove(_ url: URL) {
+        let id = Self.key(url)
+        waiting.removeAll { Self.key($0) == id }
+        failed.removeAll { Self.key($0) == id }
+    }
+    mutating func record(_ url: URL, failure: Bool) {
+        guard ShareLink.isAllowedPage(url), url.absoluteString.utf8.count <= 16_384 else { return }
+        remove(url)
+        if failure { failed.append(url) }
+    }
+    mutating func retryFailures() {
+        for url in failed { offer(url) }
+    }
+    mutating func clearWaiting() { waiting.removeAll() }
+    func write(to file: URL) throws {
+        let data = try JSONEncoder().encode(Pages(waiting: waiting, failed: failed))
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    static func load(from file: URL, active: [URL]) throws -> Self {
+        guard FileManager.default.fileExists(atPath: file.path) else { return Self() }
+        let pages = try JSONDecoder().decode(Pages.self, from: Data(contentsOf: file))
+        var result = Self()
+        for url in pages.failed where ShareLink.isAllowedPage(url) && url.absoluteString.utf8.count <= 16_384 {
+            result.record(url, failure: true)
+        }
+        for url in pages.waiting { result.offer(url, active: active) }
+        return result
+    }
+}
+
 /// A short-lived recovery intent, not downloaded media or a persistent cookie jar.
 /// nil keys means resolution is unfinished; an empty selection means all items were processed.
 public struct PendingAlbumSave: Codable, Equatable, Sendable {

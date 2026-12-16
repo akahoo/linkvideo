@@ -14,13 +14,15 @@ final class SingleShareTests: XCTestCase {
         XCTAssertThrowsError(try SharedLinkBatch(pages: [page(1), page(2)]))
     }
 
-    func testInboxAllowsOnlyOneOutstandingShare() throws {
+    func testInboxKeepsConsecutiveSharesInOrder() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = try ShareInbox.write(SharedLinkBatch(pages: [page(1)]), in: folder)
-        XCTAssertThrowsError(try ShareInbox.write(SharedLinkBatch(pages: [page(2)]), in: folder))
-        XCTAssertEqual(try ShareInbox.pending(in: folder).first?.1.pages, [page(1)])
+        let second = try ShareInbox.write(SharedLinkBatch(pages: [page(2)], now: Date().addingTimeInterval(1)), in: folder)
+        XCTAssertEqual(try ShareInbox.pending(in: folder).flatMap { $0.1.pages }, [page(1),page(2)])
         try ShareInbox.acknowledge(file, in: folder)
+        XCTAssertEqual(try ShareInbox.pending(in: folder).first?.1.pages, [page(2)])
+        try ShareInbox.acknowledge(second, in: folder)
         XCTAssertTrue(try ShareInbox.pending(in: folder).isEmpty)
         _ = try ShareInbox.write(SharedLinkBatch(pages: [page(2)]), in: folder)
     }

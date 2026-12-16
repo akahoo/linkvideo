@@ -54,7 +54,7 @@ struct ContentView: View {
     private var success: Bool {
         store.inputWarning == nil && !inputChanged && !store.busy && !store.isError && store.stage == .completed && store.savedThisOperation > 0
     }
-    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && videoPreview == nil && sharingSession == nil && !showBrowser && !store.userPaused && store.resavePrompt == nil }
+    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && videoPreview == nil && sharingSession == nil && !showBrowser && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
@@ -68,6 +68,9 @@ struct ContentView: View {
                 }
                 List {
                     inputSection
+                    if !store.downloads.waiting.isEmpty || !store.downloads.failed.isEmpty || !store.queueWarning.isEmpty {
+                        downloadQueueSection
+                    }
                     if store.busy || store.waitingToResume || !store.backgroundSchedulingNotice.isEmpty || (store.inputWarning == nil && !inputChanged && (store.isError || store.stage != .ready || (showTechnicalDetails && !store.diagnostics.isEmpty))) {
                         statusSection
                     }
@@ -233,7 +236,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.4.0 · Build 43")
+                            Text("DouCun 3.5.0 · Build 44")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -273,7 +276,7 @@ struct ContentView: View {
                         }
                     }
                 } header: { Text("下载与提醒") } footer: {
-                    Text("支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
+                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
                 }.disabled(store.busy)
             case .live:
                 Section {
@@ -324,6 +327,43 @@ struct ContentView: View {
     private func openSharing(_ cover: RecentSaves.Entry? = nil) {
         clipboard.suspendAutomaticCheck()
         sharingSession = store.recent.sharingSession(for: cover)
+    }
+
+    @State private var clearWaiting = false
+
+    private var downloadQueueSection: some View {
+        Section {
+            if !store.queueWarning.isEmpty { Text(store.queueWarning).font(.footnote) }
+            DisclosureGroup {
+                ForEach(store.downloads.waiting, id: \.self) { queueItem($0, failed: false) }
+                ForEach(store.downloads.failed, id: \.self) { queueItem($0, failed: true) }
+                if !store.downloads.failed.isEmpty {
+                    Button("重试失败项") { store.retryDownloads(using: browser) }
+                }
+                if !store.downloads.waiting.isEmpty {
+                    Button("清空等待项", role: .destructive) { clearWaiting = true }
+                        .confirmationDialog("清空所有等待项？当前下载和缓存不受影响。", isPresented: $clearWaiting, titleVisibility: .visible) {
+                            Button("清空等待项", role: .destructive) { store.clearWaitingDownloads() }
+                        }
+                }
+            } label: {
+                HStack {
+                    Label("下载队列", systemImage: "list.number")
+                    Spacer()
+                    Text("等待 \(store.downloads.waiting.count) 条")
+                    if !store.downloads.failed.isEmpty { Text("失败 \(store.downloads.failed.count) 条").foregroundStyle(.orange) }
+                }.font(.subheadline)
+            }
+        }
+    }
+
+    private func queueItem(_ url: URL, failed: Bool) -> some View {
+        HStack {
+            Text(failed ? "失败" : "等待").foregroundStyle(.secondary)
+            Text(AlbumSavePolicy.workID(from: url) ?? url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Button("移除", role: .destructive) { store.removeDownload(url) }.buttonStyle(.borderless)
+        }.font(.footnote)
     }
 
     private var cacheSettings: some View {
@@ -544,13 +584,13 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("下载的完整媒体、封面与记录保存在本机。仅在主动保存到本地相册时申请添加权限。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
+                Text("下载的完整媒体、封面与记录保存在本机。主动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("已缓存的项目会自动跳过，过期或清除后可以重新下载。")
                     .font(.caption).foregroundStyle(.secondary)
                 Button { browserAfterSettings = true; showSettings = false } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
                 Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
-                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载到 App。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，系统后台下载会暂存媒体请求，完成或主动取消后清理任务；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
+                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载到 App。系统要求暂停时保留进度，返回后自动继续。等待和失败的作品链接仅保存在本机，可以从首页下载队列移除。当前未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，系统后台下载会暂存媒体请求，完成或主动取消后清理任务；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("一次保存一个作品，图集中的图片与视频会一起处理。手动暂停后需要手动继续。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -566,7 +606,7 @@ struct ContentView: View {
         if store.enteredForeground(using: browser) {
             if !debugHasManualStart {
                 clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving,
-                                                allowed: automaticContextAllowed && !store.hasPendingSave)
+                                                allowed: automaticContextAllowed)
             }
             return
         }
@@ -575,7 +615,8 @@ struct ContentView: View {
     }
 
     private func resumePendingClipboard() {
-        guard scenePhase == .active, !debugHasManualStart, !store.hasPendingSave else { return }
+        guard scenePhase == .active, !debugHasManualStart else { return }
+        if automaticContextAllowed { store.runNextDownload(using: browser) }
         clipboard.resumePendingAutomaticSave(store: store, browser: browser, enabled: automaticSaving, allowed: automaticContextAllowed)
     }
 

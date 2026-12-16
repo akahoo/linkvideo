@@ -163,6 +163,9 @@ final class VideoStore: ObservableObject {
     private var pauseRequested = false
     private var applicationIsActive = UIApplication.shared.applicationState == .active
     private var pendingSave: PendingAlbumSave?
+    @Published private(set) var downloads = DownloadQueue()
+    @Published private(set) var queueWarning = ""
+    private var queueLoaded = false
     private weak var recoveryBrowser: BrowserModel?
     #if DEBUG && targetEnvironment(simulator)
     private var debugBackgroundEvent: Task<Void, Never>?
@@ -315,6 +318,7 @@ final class VideoStore: ObservableObject {
         TransferFiles.cleanupAbandoned()
         loadLedger()
         loadPendingSave()
+        loadQueue()
         // Retire old multi-work lists. Keep the independent checkpoint for the current work.
         if let old = try? pendingSaveURL().deletingLastPathComponent().appendingPathComponent("SaveQueue.json") {
             try? FileManager.default.removeItem(at: old)
@@ -343,7 +347,7 @@ final class VideoStore: ObservableObject {
         } catch { try? FileManager.default.removeItem(at: url) }
     }
 
-    private func persistPendingSave() {
+    @discardableResult private func persistPendingSave() -> Bool {
         do {
             let url = try pendingSaveURL()
             if let pendingSave {
@@ -351,9 +355,11 @@ final class VideoStore: ObservableObject {
             } else if FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.removeItem(at: url)
             }
+            return true
         } catch {
             let message = "未完成项目的恢复记录暂时无法写入；本次会话内仍可继续，请勿强制退出。"
             if !diagnostics.contains(message) { diagnostics.append(message) }
+            return false
         }
     }
 
@@ -466,7 +472,12 @@ final class VideoStore: ObservableObject {
         if automatic { debugAutomaticRequests += 1 }
         recoveryBrowser = browser
         pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false)
-        persistPendingSave()
+        // Establish the active checkpoint before dropping a page from the waiting list.
+        let durable = persistPendingSave()
+        if downloads.waiting.contains(url) || downloads.failed.contains(url) {
+            downloads.remove(url)
+            if durable { persistQueue() }
+        }
         beginOperation()
         operation = Task {
             defer { finishOperation() }
@@ -755,6 +766,10 @@ final class VideoStore: ObservableObject {
         #endif
         let failedStage = itemFailureStage ?? stage
         let interrupted = pauseRequested && pendingSave != nil && pendingSave?.isComplete != true
+        if !interrupted, !operationCancelled, let page = inputPage ?? pendingSave?.page {
+            downloads.record(page, failure: isError)
+            persistQueue()
+        }
         waitingToResume = interrupted
         if interrupted {
             stage = .paused
@@ -790,6 +805,7 @@ final class VideoStore: ObservableObject {
                     if !self.userPaused { _ = self.resumePendingSave(using: browser) }
                 }
                 self.completeScheduledWorkIfIdle()
+                self.runNextDownload(using: browser)
             }
         }
     }
@@ -1238,10 +1254,13 @@ final class VideoStore: ObservableObject {
         debugBackgroundEvent?.cancel(); debugBackgroundEvent = nil
         #endif
         writeDebugReport()
+        if !queueLoaded { loadQueue() }
+        importShares()
         if busy { beginBackgroundExecution(); SaveFeedback.shared.publish(); return true }
         if userPaused { return true }
         if resumePendingSave(using: browser) { return true }
-        return importSingleShare(using: browser)
+        runNextDownload(using: browser)
+        return busy
     }
 
     @discardableResult
@@ -1300,6 +1319,7 @@ final class VideoStore: ObservableObject {
         if !busy {
             notify("已放弃未完成的保存，已下载的项目会保留。")
             completeScheduledWorkIfIdle()
+            if let recoveryBrowser { runNextDownload(using: recoveryBrowser) }
         }
         writeDebugReport()
     }
@@ -1316,28 +1336,79 @@ final class VideoStore: ObservableObject {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
     }
 
-    func receiveSingleLink(_ text: String, using browser: BrowserModel) {
-        guard !busy, !hasPendingSave, resavePrompt == nil else {
-            inputWarning = "请先完成或取消当前保存，再打开新链接。"
-            return
-        }
-        saveLink(text, using: browser, automatic: true)
+    private func queueURL() throws -> URL {
+        try pendingSaveURL().deletingLastPathComponent().appendingPathComponent("download-pages.json")
     }
 
-    private func importSingleShare(using browser: BrowserModel) -> Bool {
-        guard resavePrompt == nil, let container = sharedContainer else { return false }
+    private func loadQueue() {
         do {
-            let items = try ShareInbox.pending(in: container)
-            guard let (file, item) = items.last, let page = item.pages.first else { return false }
-            // Never run an old backlog. The newest explicit share wins.
-            for (old, _) in items.dropLast() { try ShareInbox.acknowledge(old, in: container) }
-            receiveSingleLink(page.absoluteString, using: browser)
-            if busy { try ShareInbox.acknowledge(file, in: container) }
+            downloads = try DownloadQueue.load(from: queueURL(), active: [pendingSave?.page].compactMap { $0 })
+            queueLoaded = true
+            queueWarning = ""
+        } catch { queueWarning = "下载队列暂时无法读取，请解锁后重试。" }
+    }
+
+    @discardableResult private func persistQueue() -> Bool {
+        guard queueLoaded else { return false }
+        do {
+            try downloads.write(to: queueURL())
+            queueWarning = ""
             return true
         } catch {
-            inputWarning = "无法读取或清理分享链接，请返回后重试。"
-            return true
+            queueWarning = "队列暂时只保留在本次会话中，请检查剩余空间。"
+            return false
         }
+    }
+
+    private var activePages: [URL] {
+        guard busy || hasPendingSave || resavePrompt != nil else { return [] }
+        return [pendingSave?.page, inputPage, pageURL].compactMap { $0 }
+    }
+
+    func receiveSingleLink(_ text: String, using browser: BrowserModel) {
+        guard let page = try? ShareLink.extract(from: text) else {
+            inputWarning = "请粘贴一条有效的抖音作品链接。"
+            return
+        }
+        if !queueLoaded { loadQueue() }
+        guard queueLoaded else { return }
+        if downloads.offer(page, active: activePages) { persistQueue() }
+        runNextDownload(using: browser)
+    }
+
+    func runNextDownload(using browser: BrowserModel) {
+        guard applicationIsActive, UIApplication.shared.applicationState == .active,
+              !busy, !hasPendingSave, !userPaused, resavePrompt == nil, !scheduledBackgroundWork,
+              let page = downloads.waiting.first else { return }
+        saveLink(page.absoluteString, using: browser, automatic: true)
+    }
+
+    func removeDownload(_ url: URL) {
+        downloads.remove(url)
+        persistQueue()
+    }
+
+    func clearWaitingDownloads() {
+        downloads.clearWaiting()
+        persistQueue()
+    }
+
+    func retryDownloads(using browser: BrowserModel) {
+        downloads.retryFailures()
+        persistQueue()
+        runNextDownload(using: browser)
+    }
+
+    private func importShares() {
+        guard queueLoaded, let container = sharedContainer else { return }
+        do {
+            for (file, item) in try ShareInbox.pending(in: container) {
+                guard let page = item.pages.first else { continue }
+                downloads.offer(page, active: activePages)
+                guard persistQueue() else { return }
+                try ShareInbox.acknowledge(file, in: container)
+            }
+        } catch { inputWarning = "无法读取或清理分享链接，请返回后重试。" }
     }
 
     var hasWorkForBackground: Bool { !userPaused && hasPendingSave }

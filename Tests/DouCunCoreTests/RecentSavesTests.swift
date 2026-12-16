@@ -247,6 +247,38 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(recent.entries.compactMap(\.assetID).count, 3)
     }
 
+    func testAlbumChecksExistenceBeforeSkippingAndOnlyRestoresDeletedItems() throws {
+        let keys = ["photo","movie","live"]
+        let receipts = ["photo":"p","movie":"v","live":"pair"]
+        let all = AlbumExport.plan(keys: keys, receipts: receipts, present: ["p","v","pair"], fullAccess: true)
+        XCTAssertEqual(all.existing, 3)
+        XCTAssertTrue(all.missing.isEmpty)
+        let partial = AlbumExport.plan(keys: keys, receipts: receipts, present: ["p","pair"], fullAccess: true)
+        XCTAssertEqual(partial.existing, 2)
+        XCTAssertEqual(partial.missing, [1])
+        let limited = AlbumExport.plan(keys: keys, receipts: receipts, present: ["p","pair"], fullAccess: false)
+        XCTAssertEqual(limited.unverified, 1)
+        XCTAssertTrue(limited.missing.isEmpty)
+        let first = AlbumExport.plan(keys: keys + ["movie"], receipts: [:], present: [], fullAccess: true)
+        XCTAssertEqual(first.missing, [0,1,2])
+    }
+
+    func testAlbumFingerprintUsesFileContentAndBothLiveResources() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("a.jpg"), b = dir.appendingPathComponent("b.jpg")
+        try Data([1,2,3]).write(to: a)
+        try Data([1,2,3]).write(to: b)
+        let key = try AlbumExport.fingerprint(.init(primary: a, video: false, motion: nil))
+        XCTAssertEqual(try AlbumExport.fingerprint(.init(primary: b, video: false, motion: nil)), key)
+        let pair = try AlbumExport.fingerprint(.init(primary: a, video: false, motion: b))
+        XCTAssertNotEqual(pair, key)
+        try Data([1,2,4]).write(to: b)
+        XCTAssertNotEqual(try AlbumExport.fingerprint(.init(primary: b, video: false, motion: nil)), key)
+        XCTAssertNotEqual(try AlbumExport.fingerprint(.init(primary: a, video: false, motion: b)), pair)
+    }
+
     func testLegacyCoverHasNoGuessedPhotoIdentifier() throws {
         let old: [String: Any] = ["entries": [["id":"42", "keys":["a","b"], "date":Date(), "live":false, "video":false]]]
         let data = try PropertyListSerialization.data(fromPropertyList: old, format: .binary, options: 0)

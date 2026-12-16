@@ -2,6 +2,43 @@ import XCTest
 @testable import DouCunCore
 
 final class PendingAlbumSaveTests: XCTestCase {
+    func testRepeatedForegroundCopiesQueueInOrderAndCanRetryFailedPage() throws {
+        let a = URL(string: "https://v.douyin.com/First/")!
+        let b = URL(string: "https://v.douyin.com/Second/")!
+        let c = URL(string: "https://www.douyin.com/video/1234567890123456789")!
+        var q = DownloadQueue()
+        XCTAssertFalse(q.offer(a, active: [a]))
+        XCTAssertTrue(q.offer(b, active: [a]))
+        XCTAssertFalse(q.offer(URL(string: "https://v.douyin.com/Second/?x=2")!))
+        XCTAssertTrue(q.offer(c))
+        XCTAssertFalse(q.offer(URL(string: "https://www.iesdouyin.com/share/video/1234567890123456789/")!))
+        XCTAssertFalse(q.offer(URL(string: "https://example.org/video/1234567890123456789")!))
+        XCTAssertEqual(q.waiting, [b,c])
+        q.record(a, failure: true)
+        q.retryFailures()
+        XCTAssertEqual(q.waiting, [b,c,a])
+        q.remove(c)
+        XCTAssertEqual(q.waiting, [b,a])
+        q.clearWaiting()
+        XCTAssertTrue(q.waiting.isEmpty && q.failed.isEmpty)
+    }
+
+    func testQueueRestartsWithoutReplayingCheckpointOrLosingPendingLinks() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let b = URL(string: "https://v.douyin.com/b/")!, c = URL(string: "https://v.douyin.com/c/")!
+        var q = DownloadQueue()
+        q.offer(page)
+        q.offer(b)
+        q.record(c, failure: true)
+        try q.write(to: file)
+        var restored = try DownloadQueue.load(from: file, active: [page])
+        XCTAssertEqual(restored.waiting, [b])
+        XCTAssertEqual(restored.failed, [c])
+        XCTAssertTrue(restored.offer(c))
+        XCTAssertEqual(restored.waiting, [b,c])
+        XCTAssertTrue(restored.failed.isEmpty)
+    }
     private let page = URL(string: "https://www.douyin.com/note/123456")!
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let first = "v1:123456:image:1"

@@ -38,7 +38,6 @@ public enum ShareInbox {
     @discardableResult
     public static func write(_ batch: SharedLinkBatch, in container: URL) throws -> URL {
         let root = try directory(container)
-        guard try pending(in: container).isEmpty else { throw DouCunError.tooManyLinks }
         let data = try JSONEncoder().encode(batch)
         _ = try SharedLinkBatch.decode(data)
         let file = root.appendingPathComponent(batch.id.uuidString).appendingPathExtension("json")

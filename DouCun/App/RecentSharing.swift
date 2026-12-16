@@ -369,6 +369,74 @@ struct RecentRow: View {
     }
 }
 
+/// Serialize checks and writes even if the picker is dismissed and immediately reopened.
+private actor AlbumWriter {
+    static let shared = AlbumWriter()
+    private let receiptsKey = "albumExportIDs.v1"
+
+    func save(_ entries: [RecentSaves.Entry], fullAccess: Bool) throws -> AlbumExport.Plan {
+        let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let files = try RecentMediaCache.local.albumItems(entries, in: folder)
+        let keys = try files.map(AlbumExport.fingerprint)
+        var receipts = UserDefaults.standard.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
+        var present = Set<String>()
+        let known = keys.compactMap { receipts[$0] }
+        if !known.isEmpty {
+            let assets = PHAsset.fetchAssets(withLocalIdentifiers: known, options: nil)
+            for i in 0..<assets.count { present.insert(assets.object(at: i).localIdentifier) }
+        }
+        // Build 43 exported the UUID cache filename. Recover its identifier without
+        // downloading any Photos resources or reading image pixels from the library.
+        var names = [String:String]()
+        for (i,item) in files.enumerated() where receipts[keys[i]] == nil {
+            names[item.primary.lastPathComponent.lowercased()] = keys[i]
+        }
+        if !names.isEmpty, let earliest = entries.compactMap({ $0.cache?.saved }).min() {
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: "modificationDate >= %@ OR creationDate >= %@", earliest as NSDate, earliest as NSDate)
+            let assets = PHAsset.fetchAssets(with: options)
+            for i in 0..<assets.count {
+                try Task.checkCancellation()
+                if names.isEmpty { break }
+                let asset = assets.object(at: i)
+                autoreleasepool {
+                    for resource in PHAssetResource.assetResources(for: asset) where resource.type == .photo || resource.type == .video {
+                        if let key = names.removeValue(forKey: resource.originalFilename.lowercased()) {
+                            receipts[key] = asset.localIdentifier
+                            present.insert(asset.localIdentifier)
+                        }
+                    }
+                }
+            }
+        }
+        let plan = AlbumExport.plan(keys: keys, receipts: receipts, present: present, fullAccess: fullAccess)
+        if plan.unverified > 0 {
+            throw MediaOperationError(message: "有 \(plan.unverified) 项曾保存过，但当前权限无法确认是否已删除。请在设置中允许访问这些照片，再试一次。")
+        }
+        try Task.checkCancellation()
+        if !plan.missing.isEmpty {
+            var created = [String:String]()
+            try PHPhotoLibrary.shared().performChangesAndWait {
+                for i in plan.missing {
+                    let item = files[i]
+                    let asset = PHAssetCreationRequest.forAsset()
+                    let options = PHAssetResourceCreationOptions()
+                    options.originalFilename = item.primary.lastPathComponent
+                    asset.addResource(with: item.video ? .video : .photo, fileURL: item.primary, options: options)
+                    if let motion = item.motion {
+                        asset.addResource(with: .pairedVideo, fileURL: motion, options: nil)
+                    }
+                    created[keys[i]] = asset.placeholderForCreatedAsset?.localIdentifier
+                }
+            }
+            receipts.merge(created) { _, latest in latest }
+        }
+        UserDefaults.standard.set(receipts, forKey: receiptsKey)
+        return plan
+    }
+}
+
 struct RecentSharing: View {
     let entries: [RecentSaves.Entry]
     @AppStorage("palette") private var palette = Palette.sea
@@ -386,6 +454,7 @@ struct RecentSharing: View {
     @State private var activeFolder: URL?
     @State private var progress: String?
     @State private var failure: String?
+    @State private var albumResult: AlbumExport.Plan?
     @State private var task: Task<Void, Never>?
 
     private let focusIndex: Int?
@@ -487,6 +556,14 @@ struct RecentSharing: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
             }
             .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
+            .alert(albumResult?.missing.isEmpty == true ? "保存失败" : "已补存到相册",
+                   isPresented: Binding(get: { albumResult != nil }, set: { if !$0 { albumResult = nil } }),
+                   presenting: albumResult) { _ in
+                Button("好", role: .cancel) {}
+            } message: { plan in
+                Text(plan.missing.isEmpty ? "系统相册里已有全部所选内容，无需重复保存。" :
+                        "系统相册里已有 \(plan.existing) 项，已补存缺少的 \(plan.missing.count) 项。")
+            }
             .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
@@ -567,37 +644,23 @@ struct RecentSharing: View {
 
     private func saveToAlbum() {
         guard task == nil, let items = ShareSelection.ordered(selected, in: entries) else { return }
-        progress = "正在准备保存到相册…"
+        progress = "正在检查系统相册…"
         notice = nil
         continuation = nil
         task = Task { @MainActor in
             defer { progress = nil; task = nil }
-            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             guard !Task.isCancelled else { return }
             guard access == .authorized || access == .limited else {
-                failure = "请在设置中允许 DouCun 添加照片。App 中的缓存不受影响。"
+                failure = "请在设置中允许 DouCun 读取和添加照片，以便确认相册中是否已有所选内容，避免重复保存。"
                 return
             }
-            let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            defer { try? FileManager.default.removeItem(at: folder) }
             do {
-                let resources = try await Task.detached(priority: .userInitiated) {
-                    try RecentMediaCache.local.albumItems(items, in: folder)
-                }.value
-                try Task.checkCancellation()
-                progress = "正在写入相册…"
-                try await PHPhotoLibrary.shared().performChanges {
-                    for item in resources {
-                        let asset = PHAssetCreationRequest.forAsset()
-                        asset.addResource(with: item.video ? .video : .photo, fileURL: item.primary, options: nil)
-                        if let motion = item.motion {
-                            asset.addResource(with: .pairedVideo, fileURL: motion, options: nil)
-                        }
-                    }
-                }
-                notice = "已保存到本地相册 \(resources.count) 项"
+                let result = try await AlbumWriter.shared.save(items, fullAccess: access == .authorized)
+                if !result.missing.isEmpty { notice = "已保存到本地相册 \(result.missing.count) 项" }
+                if result.existing > 0 { albumResult = result }
             } catch {
-                if !Task.isCancelled { failure = "保存失败，请检查缓存是否仍在及剩余空间。\n" + error.localizedDescription }
+                if !Task.isCancelled { failure = "保存失败。\n" + error.localizedDescription }
             }
         }
     }
