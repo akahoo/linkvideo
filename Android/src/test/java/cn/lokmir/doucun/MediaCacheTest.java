@@ -17,6 +17,12 @@ public class MediaCacheTest {
     long now;
     @Before public void setup(){
         db=new Store(RuntimeEnvironment.getApplication());
+        // Robolectric gives each test a new data root. Reattach the manifest provider
+        // so AndroidX resolves paths against this sandbox instead of the last test's.
+        String authority=db.context.getPackageName()+".movies";
+        android.content.pm.ProviderInfo provider=db.context.getPackageManager().resolveContentProvider(
+            authority,android.content.pm.PackageManager.GET_META_DATA);
+        new androidx.core.content.FileProvider().attachInfo(db.context,provider);
         db.p.edit().clear().commit();
         media=new MediaCache(db);now=System.currentTimeMillis();
         media.sweep(true,true,now);
