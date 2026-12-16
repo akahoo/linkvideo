@@ -1,4 +1,4 @@
-# 构建和验证 DouCun 3.5.1
+# 构建和验证 DouCun 3.5.2
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加及分享读取权限说明、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v45-unsigned.ipa`
-- `DouCun-iOS-source-v45.zip`
+- `DouCun-v46-unsigned.ipa`
+- `DouCun-iOS-source-v46.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -62,7 +62,7 @@ Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON
 
 ## 独立模拟器相册验收
 
-以下两组旧版模拟器脚本按下载后自动写入相册设计，相关相册数量断言不适用于 Build 45。
+以下两组旧版模拟器脚本按下载后自动写入相册设计，相关相册数量断言不适用于 Build 46。
 
 只验证 Debug 模拟器版能否编译，无需启动模拟器：
 
@@ -109,7 +109,7 @@ MediaRedirectPolicy 仅在已验证媒体响应的跳转中接受观察到的 ve
 ## 构建服务不可用时的后备方式
 
 ```sh
-python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v3.5.1-build45
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v3.5.2-build46
 ```
 
 直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 23 个 Swift 源文件，并以 -application-extension 编译实时活动和分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。

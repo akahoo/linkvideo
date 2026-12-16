@@ -131,6 +131,28 @@ private struct DownloadManagerHarness {
             }
             try await verifySuccess()
             cases.append("new-download-succeeds-after-rejection")
+            CDNProtocol.mode = .unknown
+            CDNProtocol.visited = []
+            let work = URL(string: "https://www.douyin.com/video/1234567890123456789")!
+            do {
+                let file = try await manager.download(CDNProtocol.start, referer: work, cookies: [])
+                TransferFiles.remove(file)
+                throw HarnessFailure(message: "Unexpected delivery accepted")
+            } catch let error as MediaRedirectError {
+                try require(error.route?.destination == "unknown.example", "Rejected domain missing")
+                try require(CDNProtocol.visited.count == 1, "Contacted rejected destination")
+            }
+            let urls = VideoDownloadPolicy.refreshedURLs(workID: "1234567890123456789", page: work,
+                candidates: [VideoCandidate(url: CDNProtocol.start, source: "confirmed")],
+                attempted: [CDNProtocol.start], redirected: [CDNProtocol.start])
+            try require(urls == [CDNProtocol.start], "Confirmed redirecting source was discarded")
+            CDNProtocol.mode = .valid
+            let renewed = try await manager.download(urls[0], referer: work, cookies: [], freshRoute: true)
+            defer { TransferFiles.remove(renewed) }
+            let bytes = try Data(contentsOf: renewed)
+            try require(bytes == CDNProtocol.payload && CDNProtocol.visited[1].value(forHTTPHeaderField: "Cache-Control") == "no-cache",
+                        "Could not recover using fresh signed delivery")
+            cases += ["refuse-untrusted-and-report-domain", "same-source-fresh-delivery"]
             let result: [String: Any] = ["actualAppDownloadManagerUsed": true,
                 "mockedNetwork": true, "freshNetworkRun": false, "networkToPhotosRun": false,
                 "casesPassed": cases.count, "cases": cases, "downloadedBytes": CDNProtocol.payload.count]

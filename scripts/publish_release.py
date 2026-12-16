@@ -1,5 +1,6 @@
 """Optional, project-local publication of verified unsigned DouCun builds."""
 import hashlib
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,43 @@ REMOTE = 'https://github.com/akahoo/linkvideo.git'
 
 def blob(data):
     return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+def review_errors():
+    """Summarize locally configured reports without printing paths or user links."""
+    config = STATE.with_name('report-folder.txt')
+    if not config.is_file():
+        return
+    try:
+        folder = Path(config.read_text(encoding='utf-8').strip()).expanduser()
+        paths = sorted(folder.iterdir())
+    except (OSError, ValueError, UnicodeError):
+        print('无法读取本机故障汇总文件夹，请检查同步状态与权限。')
+        return
+    counts, files, unread = Counter(), 0, 0
+    for path in paths:
+        if path.suffix.lower() != '.txt' or path.is_symlink():
+            continue
+        try:
+            if not path.is_file() or path.stat().st_size > 2_000_000:
+                unread += 1
+                continue
+            report = path.read_text(encoding='utf-8-sig')
+        except (OSError, UnicodeError):
+            unread += 1
+            continue
+        if not report.startswith('DouCun '):
+            continue
+        files += 1
+        for line in report.splitlines():
+            group = re.fullmatch(r'.{1,30} / ([\w :\u4e00-\u9fff-]{1,72}) × (\d{1,6}) · 网页回退 .*', line)
+            if group:
+                counts[group[1]] += int(group[2])
+            elif re.match(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ', line):
+                counts['Android'] += 1
+    print(f'已读取 {files} 份本机故障汇总，{unread} 份未能读取。', flush=True)
+    for reason, count in counts.most_common():
+        print(f'{reason} × {count}', flush=True)
 
 
 def prepare(output, version, build):
@@ -146,5 +184,7 @@ def push(plan, remote=REMOTE):
 
 if __name__ == '__main__':
     import sys
+    if sys.argv[1:] == ['--review-errors']:
+        review_errors()
     if sys.argv[1:] == ['--clean-desktop'] and STATE.is_file() and not PENDING.exists():
         cleanup_desktop()

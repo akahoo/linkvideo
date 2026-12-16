@@ -34,7 +34,10 @@ final class FailureJournal: ObservableObject {
     @Published private(set) var exportStatus = ""
     @Published private(set) var localWarning = ""
     @Published private(set) var connected = false
-    @Published private(set) var writing = false
+    @Published private var export = FailureExport()
+    var writing: Bool { export.writing }
+    private var retryTask: Task<Void, Never>?
+    private var backgroundID: UIBackgroundTaskIdentifier = .invalid
     @Published var enabled = UserDefaults.standard.object(forKey: "collectFailures") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(enabled, forKey: "collectFailures")
@@ -70,17 +73,40 @@ final class FailureJournal: ObservableObject {
     }
 
     func record(stage: SaveStage, permission: Bool, live: Bool, web: Bool,
-                images: Int, videos: Int, failed: Int, messages: [String], page: URL?, input: URL?) {
+                images: Int, videos: Int, failed: Int, messages: [String], page: URL?, input: URL?,
+                redirect: FailureLog.Redirect? = nil) {
+        append(stage: stage.rawValue, reason: FailureLog.classify(messages, permission: permission, live: live),
+               web: web, images: images, videos: videos, failed: failed, page: page, input: input, redirect: redirect)
+    }
+
+    enum MediaAction: String { case share = "分享", album = "存入相册" }
+
+    func recordFailure(_ action: MediaAction, items: [RecentSaves.Entry], permission: Bool = false) {
+        guard enabled, !items.isEmpty else { return }
+        let videos = items.filter(\.isVideo).count
+        var page: URL?
+        if let work = items.first?.workID, items.allSatisfy({ $0.workID == work }),
+           work.range(of: #"^[0-9]{10,32}$"#, options: .regularExpression) != nil {
+            let route = items.allSatisfy { $0.isVideo && $0.position == nil } ? "video" : "note"
+            page = URL(string: "https://www.douyin.com/\(route)/\(work)")
+        }
+        let reason = permission ? "相册权限" : (action == .album ? "相册导出未完成" : "分享未完成")
+        append(stage: action.rawValue, reason: reason, web: false, images: items.count - videos,
+               videos: videos, failed: 1, page: page, input: nil, redirect: nil)
+    }
+
+    private func append(stage: String, reason: String, web: Bool, images: Int, videos: Int, failed: Int,
+                        page: URL?, input: URL?, redirect: FailureLog.Redirect?) {
         guard enabled else { return }
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
-        let reason = FailureLog.classify(messages, permission: permission, live: live)
         log.record(.init(build: version + " (" + build + ")", system: UIDevice.current.systemVersion,
-                         stage: stage.rawValue, reason: reason, web: web, images: images, videos: videos, failed: failed),
+                         stage: stage, reason: reason, web: web, images: images, videos: videos, failed: failed, redirect: redirect),
                    page: page, input: input)
+        if connected { dirty = true }
         persist()
-        if connected { dirty = true; exportIfNeeded() }
+        if connected { retry() }
     }
 
     private func persist() {
@@ -91,8 +117,9 @@ final class FailureJournal: ObservableObject {
     }
 
     func clear() {
+        guard !writing else { return }
+        cancelPendingExport()
         log = FailureLog()
-        dirty = false
         persist()
         exportStatus = "已导出的文件需在“文件”中单独删除。"
     }
@@ -102,7 +129,7 @@ final class FailureJournal: ObservableObject {
         let previous = log
         log.prune()
         if previous != log { persist(); dirty = connected }
-        exportIfNeeded()
+        if dirty { retry() }
     }
 
     func connect(_ folder: URL) {
@@ -115,8 +142,7 @@ final class FailureJournal: ObservableObject {
             let data = try folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
             try data.write(to: bookmark, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             connected = true
-            dirty = true
-            exportIfNeeded()
+            retry()
         } catch { exportStatus = "无法保存文件夹授权，请重新选择。" }
     }
 
@@ -124,34 +150,67 @@ final class FailureJournal: ObservableObject {
         do {
             if FileManager.default.fileExists(atPath: bookmark.path) { try FileManager.default.removeItem(at: bookmark) }
             connected = false
-            dirty = false
+            cancelPendingExport()
             exportStatus = "已停止自动导出，原文件仍保留。"
         } catch { exportStatus = "移除文件夹授权失败，请重试。" }
     }
 
-    func retry() { dirty = true; exportIfNeeded() }
+    private func cancelPendingExport() {
+        retryTask?.cancel()
+        retryTask = nil
+        dirty = false
+        export = FailureExport()
+    }
+
+    func retry() {
+        guard enabled, connected else { return }
+        retryTask?.cancel()
+        retryTask = nil
+        dirty = true
+        export.request()
+        exportIfNeeded()
+    }
+
+    private func endBackgroundWrite() {
+        guard backgroundID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundID)
+        backgroundID = .invalid
+    }
 
     private func exportIfNeeded() {
-        guard enabled, connected, dirty, !writing else { return }
-        writing = true
+        guard enabled, connected, dirty, export.begin() else { return }
         let url = bookmark, name = filename, content = log.report
-        let snapshot = log
-        exportStatus = "正在写入汇总…"
+        exportStatus = "正在更新故障汇总…"
+        backgroundID = UIApplication.shared.beginBackgroundTask(withName: "DouCun report") { [weak self] in
+            Task { @MainActor in self?.endBackgroundWrite() }
+        }
         Task {
+            let success: Bool
             do {
                 try await Task.detached(priority: .utility) {
                     try Self.write(content, using: url, filename: name)
                 }.value
-                dirty = snapshot != log
-                exportStatus = "已写入所选文件夹，云端同步由文件服务提供商处理。"
-            } catch {
-                dirty = true
-                exportStatus = "写入失败，将在下次打开时重试。若授权失效，请重新选择文件夹。"
-                writing = false
-                return
+                success = true
+            } catch { success = false }
+            endBackgroundWrite()
+            guard enabled, connected else { return }
+            let next = export.finish(success: success)
+            dirty = export.pending
+            switch next {
+            case .idle:
+                exportStatus = "已更新所选文件夹中的汇总。iCloud 云盘由系统同步。"
+            case .now:
+                exportIfNeeded()
+            case .after(let delay):
+                exportStatus = "暂时无法写入，\(delay) 秒后自动重试。"
+                retryTask = Task { [weak self] in
+                    do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self?.exportIfNeeded()
+                }
+            case .foreground:
+                exportStatus = "待自动更新，回到 App 时重试。若授权失效，请重新选择文件夹。"
             }
-            writing = false
-            exportIfNeeded()
         }
     }
 
@@ -159,8 +218,12 @@ final class FailureJournal: ObservableObject {
         var stale = false
         let folder = try URL(resolvingBookmarkData: Data(contentsOf: bookmark), options: [.withoutUI],
                              relativeTo: nil, bookmarkDataIsStale: &stale)
-        guard !stale, folder.startAccessingSecurityScopedResource() else { throw CocoaError(.fileWriteNoPermission) }
+        guard folder.startAccessingSecurityScopedResource() else { throw CocoaError(.fileWriteNoPermission) }
         defer { folder.stopAccessingSecurityScopedResource() }
+        if stale {
+            let renewed = try folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+            try renewed.write(to: bookmark, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
         let target = folder.appendingPathComponent(filename)
         var coordinationError: NSError?
         var writeError: Error?
@@ -201,6 +264,8 @@ struct DiagnosticsSection: View {
                         }
                     }
                 if journal.connected {
+                    Label("出现故障时自动更新汇总", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button("立即更新汇总") { journal.retry() }
                     Button("停止自动导出", role: .destructive) { journal.disconnect() }
                 }
@@ -209,7 +274,7 @@ struct DiagnosticsSection: View {
             if !journal.exportStatus.isEmpty { Text(journal.exportStatus).font(.caption) }
             if !journal.localWarning.isEmpty { Text(journal.localWarning).font(.caption) }
         } header: { Text("故障记录") } footer: {
-            Text("本机保留最近 30 天内的 50 组故障。新记录包含对应的作品链接和可识别的分享短链，长按可复制。分享和自动导出的汇总也包含这些链接，请留意文件夹的访问权限。")
+            Text("本机保留最近 30 天内的 50 组故障。新记录包含对应的作品链接和可识别的分享短链，长按可复制。选择 iCloud 云盘中的文件夹后，每次记录故障都会更新同一份汇总。汇总含作品链接和被拒绝的跳转域名，不含媒体请求路径和签名。")
         }.disabled(journal.writing)
     }
 }

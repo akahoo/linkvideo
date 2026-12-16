@@ -157,6 +157,7 @@ final class VideoStore: ObservableObject {
     @Published private(set) var backgroundSchedulingNotice = ""
     let downloader = DownloadManager()
     private var itemFailureStage: SaveStage?
+    private var failedRoute: FailureLog.Redirect?
     private var operation: Task<Void, Never>?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var backgroundToken: UUID?
@@ -752,7 +753,7 @@ final class VideoStore: ObservableObject {
         pauseRequested = false; waitingToResume = false; userPaused = false; operationCancelled = false
         stage = .ready
         beginBackgroundExecution()
-        itemFailureStage = nil
+        itemFailureStage = nil; failedRoute = nil
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
         livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
@@ -767,7 +768,7 @@ final class VideoStore: ObservableObject {
         let failedStage = itemFailureStage ?? stage
         let interrupted = pauseRequested && pendingSave != nil && pendingSave?.isComplete != true
         if !interrupted, !operationCancelled, let page = inputPage ?? pendingSave?.page {
-            downloads.record(page, failure: isError)
+            downloads.record(page, failure: isError, resolved: currentWorkID == nil ? nil : pageURL)
             persistQueue()
         }
         waitingToResume = interrupted
@@ -784,7 +785,7 @@ final class VideoStore: ObservableObject {
                            live: staticFallbackCount > 0 || motionInspectionIncomplete,
                            web: usedAutomaticWeb, images: imageCandidates.count, videos: videoCandidates.count,
                            failed: failedThisOperation, messages: [status] + diagnostics.suffix(16).reversed(),
-                           page: pageURL, input: inputPage)
+                           page: pageURL, input: inputPage, redirect: failedRoute)
         }
         if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active &&
             (UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true) {
@@ -1059,6 +1060,8 @@ final class VideoStore: ObservableObject {
         }
         var pending = Array(urls.prefix(8))
         var refreshReason: String?
+        var redirected = Set<URL>()
+        var rejectedRoute: FailureLog.Redirect?
         var refreshed = false
         var referer = pageURL
         var transferCookies = cookies
@@ -1070,7 +1073,7 @@ final class VideoStore: ObservableObject {
             var usedForeground = false
             do {
                 let file: URL
-                if let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
+                if !refreshed, let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
                    TransferMeter.directCDN(url, kind: candidate.kind),
                    UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
                     do {
@@ -1088,7 +1091,7 @@ final class VideoStore: ObservableObject {
                     }
                 } else {
                     usedForeground = true
-                    file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
+                    file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies, freshRoute: refreshed)
                 }
                 temporary = file
                 if candidate.kind == .image {
@@ -1114,6 +1117,10 @@ final class VideoStore: ObservableObject {
                     continue
                 }
                 if let refusal = error as? MediaRedirectError {
+                    if refusal.reason == .untrustedDestination {
+                        redirected.insert(url)
+                        rejectedRoute = refusal.route
+                    }
                     if refusal.reason.canRefreshVideo { refreshReason = refusal.detail }
                 } else if usedForeground && downloader.upgradedRedirect {
                     refreshReason = "视频跳转升级为 HTTPS 后下载或校验失败"
@@ -1134,7 +1141,7 @@ final class VideoStore: ObservableObject {
                 let snapshot = try await browser.resolveAutomatically(Self.canonicalWorkURL(from: page) ?? page, revision: cookieRevision)
                 try Task.checkCancellation()
                 pending = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
-                    candidates: snapshot.candidates, attempted: Array(urls.prefix(8)))
+                    candidates: snapshot.candidates, attempted: Array(urls.prefix(8)), redirected: redirected)
                 if !pending.isEmpty {
                     referer = snapshot.page
                     transferCookies = snapshot.cookies
@@ -1146,6 +1153,7 @@ final class VideoStore: ObservableObject {
         }
         try Task.checkCancellation()
         if refreshed { needsManualWeb = true }
+        if let rejectedRoute { failedRoute = rejectedRoute }
         throw lastError
     }
 
@@ -1342,7 +1350,7 @@ final class VideoStore: ObservableObject {
 
     private func loadQueue() {
         do {
-            downloads = try DownloadQueue.load(from: queueURL(), active: [pendingSave?.page].compactMap { $0 })
+            downloads = try DownloadQueue.load(from: queueURL(), active: [pendingSave?.page].compactMap { $0 }, history: journal.log)
             queueLoaded = true
             queueWarning = ""
         } catch { queueWarning = "下载队列暂时无法读取，请解锁后重试。" }

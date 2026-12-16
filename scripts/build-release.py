@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '3.5.1'
-BUILD = 45
+VERSION = '3.5.2'
+BUILD = 46
 APP_NAME = 'DouCun'
 
 
@@ -222,6 +222,8 @@ def main():
     args = parser.parse_args()
     if args.direct_swiftc and not args.bundle_icons:
         parser.error('--direct-swiftc requires --bundle-icons')
+    import publish_release
+    publish_release.review_errors()
     os.environ.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
     LOGS.mkdir(exist_ok=True)
     mode = 'direct-swiftc' if args.direct_swiftc else ('bundle-icons' if args.bundle_icons else 'catalog')
@@ -263,7 +265,6 @@ def main():
         verified = verify_app(app)
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     output = args.output_dir.resolve()
-    import publish_release
     automatic = publish_release.STATE.exists() and not args.local_only
     output.mkdir(parents=True, exist_ok=True)
     ipa = output / f'{APP_NAME}-v{BUILD}-unsigned.ipa'

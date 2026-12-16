@@ -1,7 +1,28 @@
 import Foundation
 
-/// Only public work identifiers and short links are retained, never raw input or media requests.
+/// Store work links and bounded redirect metadata, never credentials or media request URLs.
 struct FailureLog: Codable, Equatable {
+    struct Redirect: Codable, Equatable, Sendable {
+        let source: String
+        let destination: String
+        let hop: Int
+        let refreshed: Bool
+
+        init?(from: URL?, to: URL?, hop: Int, refreshed: Bool) {
+            func domain(_ url: URL?) -> String? {
+                guard let url, ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased(),
+                      host.utf8.count <= 253, host.range(of: #"^[a-z0-9.-]+\.[a-z]{2,63}$"#, options: .regularExpression) != nil else { return nil }
+                return host
+            }
+            guard (1...MediaRedirectPolicy.maximumRedirects).contains(hop),
+                  let source = domain(from), let destination = domain(to) else { return nil }
+            self.source = source
+            self.destination = destination
+            self.hop = hop
+            self.refreshed = refreshed
+        }
+    }
+
     struct Signature: Codable, Equatable {
         let build: String
         let system: String
@@ -13,6 +34,7 @@ struct FailureLog: Codable, Equatable {
         let failed: Int
         var link: String?
         var shortLink: String?
+        var redirect: Redirect?
     }
     struct Group: Codable, Equatable {
         let issue: Signature
@@ -47,7 +69,15 @@ struct FailureLog: Codable, Equatable {
         groups = Array(groups.prefix(50))
     }
 
-    private static func publicLink(_ url: URL?) -> String? {
+    func confirmedPage(for short: URL) -> URL? {
+        guard let link = Self.publicLink(short), short.host?.lowercased() == "v.douyin.com" else { return nil }
+        let pages = Set(groups.compactMap { $0.issue.shortLink == link ? $0.issue.link : nil })
+        guard pages.count == 1, let value = pages.first, let url = URL(string: value),
+              AlbumSavePolicy.workID(from: url) != nil else { return nil }
+        return url
+    }
+
+    static func publicLink(_ url: URL?) -> String? {
         guard let url, ShareLink.isAllowedPage(url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = parts.percentEncodedPath
@@ -85,7 +115,39 @@ struct FailureLog: Codable, Equatable {
             var entry = "\(formatter.string(from: group.last)) · \(s.build) · iOS \(s.system)\n\(s.stage) / \(s.reason) × \(group.count) · 网页回退 \(s.web ? "是" : "否") · 图 \(s.images) / 视频 \(s.videos) / 失败项 \(s.failed)"
             if let link = s.link { entry += "\n作品链接 " + link }
             if let shortLink = s.shortLink { entry += "\n分享短链 " + shortLink }
+            if let route = s.redirect {
+                entry += "\n\(route.refreshed ? "刷新后" : "首次请求")第 \(route.hop) 次跳转 \(route.source) → \(route.destination)"
+            }
             return entry
         }).joined(separator: "\n\n")
+    }
+}
+
+/// One outstanding folder write. A new error supersedes any delayed retry.
+struct FailureExport {
+    enum Next: Equatable { case idle, now, after(UInt64), foreground }
+    private(set) var pending = false
+    private(set) var writing = false
+    private var attempts = 0
+
+    mutating func request() {
+        pending = true
+        attempts = 0
+    }
+    mutating func begin() -> Bool {
+        guard pending, !writing else { return false }
+        pending = false
+        writing = true
+        return true
+    }
+    mutating func finish(success: Bool) -> Next {
+        writing = false
+        if pending { return .now }
+        if success { return .idle }
+        pending = true
+        let delays: [UInt64] = [3, 15, 60]
+        guard attempts < delays.count else { return .foreground }
+        defer { attempts += 1 }
+        return .after(delays[attempts])
     }
 }

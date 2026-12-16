@@ -23,6 +23,20 @@ final class PendingAlbumSaveTests: XCTestCase {
         XCTAssertTrue(q.waiting.isEmpty && q.failed.isEmpty)
     }
 
+    func testDifferentSharesOfSameConfirmedWorkUseOneFailureAndSuccessClearsIt() throws {
+        let work = URL(string: "https://www.douyin.com/video/1234567890123456789")!
+        let a = URL(string: "https://v.douyin.com/Alpha/")!
+        let b = URL(string: "https://v.douyin.com/Beta/")!
+        let other = URL(string: "https://v.douyin.com/Other/")!
+        var q = DownloadQueue()
+        q.record(other, failure: true)
+        q.record(a, failure: true, resolved: work)
+        q.record(b, failure: true, resolved: work)
+        XCTAssertEqual(q.failed, [other, work])
+        q.record(a, failure: false, resolved: work)
+        XCTAssertEqual(q.failed, [other])
+    }
+
     func testQueueRestartsWithoutReplayingCheckpointOrLosingPendingLinks() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

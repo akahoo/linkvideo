@@ -2,6 +2,58 @@ import XCTest
 @testable import DouCunCore
 
 final class FailureLogTests: XCTestCase {
+    func testOneWriterCoalescesConcurrentErrorsAndRetriesWithoutAnotherTap() {
+        var export = FailureExport()
+        export.request()
+        XCTAssertTrue(export.begin())
+        export.request()
+        export.request()
+        XCTAssertFalse(export.begin())
+        XCTAssertEqual(export.finish(success: true), .now)
+        for seconds: UInt64 in [3, 15, 60] {
+            XCTAssertTrue(export.begin())
+            XCTAssertEqual(export.finish(success: false), .after(seconds))
+        }
+        XCTAssertTrue(export.begin())
+        XCTAssertEqual(export.finish(success: false), .foreground)
+        XCTAssertTrue(export.pending)
+        export.request()
+        XCTAssertTrue(export.begin())
+        XCTAssertEqual(export.finish(success: true), .idle)
+        XCTAssertFalse(export.pending)
+        XCTAssertFalse(export.begin())
+    }
+
+    func testRedirectFieldsDoNotIncludeRequestPathsOrCredentials() throws {
+        let origin = URL(string: "https://v3.douyinvod.com/file?token=SECRET")
+        let target = URL(string: "https://edge.example/path?signature=SECRET")
+        let route = try XCTUnwrap(FailureLog.Redirect(from: origin, to: target, hop: 2, refreshed: true))
+        var issue = sample(0)
+        issue.redirect = route
+        var log = FailureLog()
+        log.record(issue)
+        XCTAssertTrue(log.report.contains("刷新后第 2 次跳转 v3.douyinvod.com → edge.example"))
+        XCTAssertFalse(log.report.contains("SECRET"))
+        XCTAssertNil(FailureLog.Redirect(from: origin, to: URL(string: "https://user:secret@edge.example/x"), hop: 1, refreshed: false))
+        XCTAssertNil(FailureLog.Redirect(from: origin, to: URL(string: "https://127.0.0.1/"), hop: 1, refreshed: false))
+    }
+
+    func testOldQueueCollapsesOnlyConfirmedSharesUsingLocalJournal() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let work = URL(string: "https://www.douyin.com/video/1234567890123456789")!
+        var log = FailureLog(), queue = DownloadQueue()
+        for code in ["First", "Second", "Third", "Fourth"] {
+            let short = URL(string: "https://v.douyin.com/\(code)/")!
+            log.record(sample(0), page: work, input: short)
+            queue.record(short, failure: true)
+        }
+        queue.record(work, failure: true)
+        try queue.write(to: file)
+        XCTAssertEqual(try DownloadQueue.load(from: file, active: [], history: log).failed, [work])
+        XCTAssertEqual(try DownloadQueue.load(from: file, active: []).failed.count, 5)
+    }
+
     func testWorkLinksKeepFailuresSeparateAndPersist() throws {
         var log = FailureLog()
         let original = URL(string: "https://v.douyin.com/Mock-X_3/?trace=PRIVATE")

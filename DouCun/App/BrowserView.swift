@@ -108,7 +108,12 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if loadedURL == nil || (loadedURL != url && webView.url != url) { load(url) }
     }
 
-    private func load(_ url: URL) { loadedURL = url; webView.load(URLRequest(url: url)) }
+    private func load(_ url: URL) {
+        loadedURL = url
+        var request = URLRequest(url: url)
+        if isAutomaticallyResolving { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        webView.load(request)
+    }
 
     func openWorkPage() {
         if let current = webView.url, current.pathComponents.contains("slides"), ShareLink.isAllowedPage(current) {

@@ -28,10 +28,16 @@ struct DownloadQueue: Equatable {
         waiting.removeAll { Self.key($0) == id }
         failed.removeAll { Self.key($0) == id }
     }
-    mutating func record(_ url: URL, failure: Bool) {
+    mutating func record(_ url: URL, failure: Bool, resolved: URL? = nil) {
         guard ShareLink.isAllowedPage(url), url.absoluteString.utf8.count <= 16_384 else { return }
         remove(url)
-        if failure { failed.append(url) }
+        if let resolved, let id = AlbumSavePolicy.workID(from: resolved),
+           (url.host?.lowercased() == "v.douyin.com" || AlbumSavePolicy.workID(from: url) == id),
+           let link = FailureLog.publicLink(resolved), let work = URL(string: link),
+           AlbumSavePolicy.workID(from: work) == id {
+            failed.removeAll { Self.key($0) == Self.key(work) }
+            if failure { failed.append(work) }
+        } else if failure { failed.append(url) }
     }
     mutating func retryFailures() {
         for url in failed { offer(url) }
@@ -41,12 +47,12 @@ struct DownloadQueue: Equatable {
         let data = try JSONEncoder().encode(Pages(waiting: waiting, failed: failed))
         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
-    static func load(from file: URL, active: [URL]) throws -> Self {
+    static func load(from file: URL, active: [URL], history: FailureLog = FailureLog()) throws -> Self {
         guard FileManager.default.fileExists(atPath: file.path) else { return Self() }
         let pages = try JSONDecoder().decode(Pages.self, from: Data(contentsOf: file))
         var result = Self()
         for url in pages.failed where ShareLink.isAllowedPage(url) && url.absoluteString.utf8.count <= 16_384 {
-            result.record(url, failure: true)
+            result.record(url, failure: true, resolved: history.confirmedPage(for: url))
         }
         for url in pages.waiting { result.offer(url, active: active) }
         return result

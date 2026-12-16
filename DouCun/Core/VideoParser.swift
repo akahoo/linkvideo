@@ -449,26 +449,45 @@ public enum VideoParser {
 /// same-ID `play` endpoint is tried after any playback URLs supplied by the page.
 public enum VideoDownloadPolicy {
     /// A fresh web lookup must resolve to exactly the requested standalone work.
-    static func refreshedURLs(workID: String, page: URL, candidates: [VideoCandidate], attempted: [URL]) -> [URL] {
+    static func refreshedURLs(workID: String, page: URL, candidates: [VideoCandidate], attempted: [URL],
+                              redirected: Set<URL> = []) -> [URL] {
         guard AlbumSavePolicy.workID(from: page) == workID else { return [] }
         let items = AlbumSavePolicy.preferredCandidates(candidates)
         guard items.count == 1, let only = items.first, only.kind == .video, only.albumIndex == nil else { return [] }
         let seen = Set(attempted.map(\.absoluteString))
-        return Array(downloadURLs(only.urls).filter { !seen.contains($0.absoluteString) }.prefix(8))
+        let confirmed = downloadURLs(only.urls)
+        var next = Array(confirmed.filter { !seen.contains($0.absoluteString) }.prefix(8))
+        // The playback API can return a new signed route for the same URL.
+        // Only reuse an entry independently confirmed by this work's fresh page.
+        if next.count < 8, let entry = confirmed.first(where: {
+            guard seen.contains($0.absoluteString), let parts = playbackComponents($0) else { return false }
+            return ["/aweme/v1/play", "/aweme/v1/play/"].contains(parts.percentEncodedPath)
+        }) { next.append(entry) }
+        // A trusted CDN URL can itself be a redirector. Retry just one such
+        // origin after re-confirmation. Never queue the rejected destination.
+        if next.isEmpty, let origin = confirmed.first(where: {
+            seen.contains($0.absoluteString) && redirected.contains($0) && TransferMeter.directCDN($0, kind: .video)
+        }) { next.append(origin) }
+        return next
     }
 
     public static func isWatermarkedEndpoint(_ url: URL) -> Bool {
         ["/aweme/v1/playwm", "/aweme/v1/playwm/"].contains(url.path.lowercased())
     }
 
-    public static func playbackEquivalent(of url: URL) -> URL? {
+    private static func playbackComponents(_ url: URL) -> URLComponents? {
         guard VideoParser.mediaURL(url.absoluteString) != nil,
-              url.host?.lowercased() == "aweme.snssdk.com", isWatermarkedEndpoint(url),
-              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+              url.host?.lowercased() == "aweme.snssdk.com",
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let ids = (parts.queryItems ?? []).filter { $0.name == "video_id" }
         guard ids.count == 1, let id = ids[0].value, !id.isEmpty, id.utf8.count <= 128,
               id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
                   (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        return parts
+    }
+
+    public static func playbackEquivalent(of url: URL) -> URL? {
+        guard isWatermarkedEndpoint(url), var parts = playbackComponents(url) else { return nil }
         // Keep the host, video ID, all query bytes, signatures and quality exactly.
         parts.percentEncodedPath = parts.percentEncodedPath.hasSuffix("/") ? "/aweme/v1/play/" : "/aweme/v1/play"
         return parts.url.flatMap { VideoParser.mediaURL($0.absoluteString) }

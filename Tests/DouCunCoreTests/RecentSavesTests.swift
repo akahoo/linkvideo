@@ -342,6 +342,25 @@ extension RecentSavesTests {
 }
 
 final class RefreshedVideoTests: XCTestCase {
+    func testConfirmedPlaybackEntryCanIssueAnotherRouteWithoutChangingQuery() {
+        let page = URL(string: "https://www.douyin.com/video/123456789")!
+        let play = URL(string: "https://aweme.snssdk.com/aweme/v1/play/?video_id=sample_1&sig=a%2Fb")!
+        let fresh = URL(string: "https://v3.douyinvod.com/new.mp4")!
+        func refresh(_ urls: [URL], attempted: [URL]) -> [URL] {
+            VideoDownloadPolicy.refreshedURLs(workID: "123456789", page: page,
+                candidates: urls.map { VideoCandidate(url: $0, source: "test") }, attempted: attempted)
+        }
+        XCTAssertEqual(refresh([play], attempted: [play]), [play])
+        XCTAssertEqual(refresh([play, fresh], attempted: [play]), [fresh, play])
+        for raw in ["https://aweme.snssdk.com/aweme/v1/play/?video_id=a&video_id=b",
+                    "https://aweme.snssdk.com/aweme/v1/play/?video_id=bad%2Fid",
+                    "https://other.snssdk.com/aweme/v1/play/?video_id=a",
+                    "https://aweme.snssdk.com/aweme/v1/play/?other=a"] {
+            let address = URL(string: raw)!
+            XCTAssertTrue(refresh([address], attempted: [address]).isEmpty)
+        }
+    }
+
     func testRefreshKeepsOnlyUntriedTrustedAddressesOfSameVideo() throws {
         let old = URL(string: "https://v3.douyinvod.com/a.mp4?sig=1")!
         let new = URL(string: "https://v5.douyinvod.com/b.mp4?sig=2")!

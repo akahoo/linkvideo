@@ -608,6 +608,9 @@ struct RecentSharing: View {
                     guard continuation?.id == files.id else { return }
                     continuation?.finish(completed: completed, failed: error != nil, index: fileIndex, count: selected.count)
                     if let error {
+                        if let items = ShareSelection.ordered(selected, in: entries) {
+                            store.journal.recordFailure(.share, items: items)
+                        }
                         notice = "分享未完成：" + error.localizedDescription
                     }
                     batch = nil
@@ -671,6 +674,7 @@ struct RecentSharing: View {
             let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             guard !Task.isCancelled else { return }
             guard access == .authorized || access == .limited else {
+                store.journal.recordFailure(.album, items: items, permission: true)
                 failure = "请在设置中允许 DouCun 读取和添加照片，以便确认相册中是否已有所选内容，避免重复保存。"
                 return
             }
@@ -679,7 +683,10 @@ struct RecentSharing: View {
                 if !result.missing.isEmpty { notice = "已保存到本地相册 \(result.missing.count) 项" }
                 if result.existing > 0 { albumResult = result }
             } catch {
-                if !Task.isCancelled { failure = "保存失败。\n" + error.localizedDescription }
+                if !Task.isCancelled {
+                    store.journal.recordFailure(.album, items: items)
+                    failure = "保存失败。\n" + error.localizedDescription
+                }
             }
         }
     }
@@ -705,7 +712,10 @@ struct RecentSharing: View {
                 activeFolder = files.id
                 batch = files
             } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                if !Task.isCancelled {
+                    store.journal.recordFailure(.share, items: items)
+                    failure = error.localizedDescription
+                }
             }
         }
     }

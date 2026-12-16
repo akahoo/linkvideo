@@ -45,6 +45,7 @@ enum TransferFiles {
 struct MediaRedirectError: LocalizedError {
     let reason: MediaRedirectPolicy.RejectionReason
     let detail: String
+    let route: FailureLog.Redirect?
     var errorDescription: String? { detail }
 }
 
@@ -74,6 +75,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     private var task: URLSessionDownloadTask?
     private var activeTransferID: UUID?
     private var redirectCount = 0
+    private var freshRoute = false
     private(set) var upgradedRedirect = false
     private let makeConfiguration: () -> URLSessionConfiguration
     #if DEBUG && targetEnvironment(simulator)
@@ -94,7 +96,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         transferred = 0
     }
 
-    func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie]) async throws -> URL {
+    func download(_ url: URL, kind: MediaKind = .video, referer: URL?, cookies: [HTTPCookie], freshRoute: Bool = false) async throws -> URL {
         guard VideoParser.allowedURL(url.absoluteString, kind: kind) != nil else { throw DouCunError.unsafeURL }
         guard continuation == nil else { throw URLError(.cannotLoadFromNetwork) }
         resetProgress()
@@ -105,6 +107,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 continuation = pending
                 activeTransferID = transferID
                 redirectCount = 0
+                self.freshRoute = freshRoute
                 upgradedRedirect = false
                 #if DEBUG && targetEnvironment(simulator)
                 debugRedirectHosts = []
@@ -117,6 +120,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 let active = URLSession(configuration: config, delegate: self, delegateQueue: nil)
                 session = active
                 var request = URLRequest(url: url)
+                if freshRoute {
+                    request.cachePolicy = .reloadIgnoringLocalCacheData
+                    request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                }
                 request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
                 if let referer, ShareLink.isAllowedPage(referer) {
                     request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
@@ -194,7 +201,8 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 let destinationHost = request.url?.host ?? "未知目标"
                 let suffix = reason == .unsafeDestination ? ":" + MediaRedirectPolicy.UnsafeCategory.classify(request.url).rawValue : ""
                 let detail = "下载第 \(self.redirectCount) 次跳转被拒绝：\(sourceHost) → \(destinationHost)（\(reason.message)，\(reason.rawValue)\(suffix)）。请重新解析后重试。"
-                self.finish(.failure(MediaRedirectError(reason: reason, detail: detail)), from: session)
+                let route = FailureLog.Redirect(from: response.url, to: request.url, hop: self.redirectCount, refreshed: self.freshRoute)
+                self.finish(.failure(MediaRedirectError(reason: reason, detail: detail, route: route)), from: session)
                 return
             }
             #if DEBUG && targetEnvironment(simulator)
