@@ -2,6 +2,8 @@ package cn.lokmir.doucun;
 
 import android.view.*;
 import android.widget.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
@@ -24,6 +26,30 @@ public class ScreenTest {
         a.root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(a.dp(800),View.MeasureSpec.EXACTLY));
         a.root.layout(0,0,w,a.dp(800));
+    }
+    @Test public void failedVideoRefreshExplainsDownloadStage()throws Exception{
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            String id="1234567890123456789",page="https://www.douyin.com/video/"+id;
+            JSONObject response=new JSONObject()
+                .put("page",page).put("candidates",new JSONArray().put(new JSONObject()
+                    .put("kind","video").put("url","https://v3.douyinvod.com/clip.mp4")));
+            JSONArray tasks=Parser.plan(response,true);
+            assertEquals(1,tasks.length());
+            a.db.checkpoint(tasks,id,page,"failed");
+            a.autoRenew=true;a.refreshing=true;a.loading=true;
+            a.route="作品页";a.httpStatus=200;
+            a.accept(response,tasks);
+            assertTrue(a.progress.getText().toString().contains("视频下载失败"));
+            assertTrue(a.progress.getText().toString().contains("新播放地址"));
+            assertFalse(a.progress.getText().toString().contains("WebView"));
+            assertTrue(a.db.array("errors").optString(0).contains("自动刷新"));
+            assertFalse(a.autoRenew||a.refreshing||a.loading);
+            assertTrue(a.pending());
+            a.db.clearTask();
+            a.failure("作品编号发生变化");
+            assertTrue(a.progress.getText().toString().startsWith("作品编号发生变化"));
+        }
     }
     @Test public void settingsAndHome(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){

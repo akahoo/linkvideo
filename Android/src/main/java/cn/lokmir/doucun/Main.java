@@ -227,7 +227,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.2.0  ·  Build 4\n版权所有@lokmir");break;
+                centered("DouCun Android 1.2.1  ·  Build 5\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -462,9 +462,9 @@ public class Main extends Activity {
         warning=r.optString("diagnostic","");
         closeWeb();
         if(autoRenew){
-            autoRenew=false;refreshing=false;
             JSONArray newer=replacement(r,tasks);
             if(newer.length()==0){failure("未找到同一作品的新播放地址");return;}
+            autoRenew=false;refreshing=false;
             start(newer,key,PublicPage.MOBILE,url);return;
         }
         if(refreshing){
@@ -495,7 +495,7 @@ public class Main extends Activity {
         if(token!=epoch)return;
         web.evaluateJavascript(script,s->{
             if(token!=epoch)return;
-            String message="未取得公开媒体，请检查作品或更新系统 WebView";
+            String message="网页解析未返回有效结果，请重试";
             try{
                 JSONObject r=new JSONObject(s);
                 String url=r.getString("page"),key=Parser.work(url);
@@ -503,7 +503,9 @@ public class Main extends Activity {
                 JSONArray tasks=Parser.plan(r,db.on("motion"));
                 String hint=r.optString("diagnostic","");
                 if(!hint.isEmpty()&&hint.length()<400)message=hint;
-                if(tasks.length()>0 && (!autoRenew||replacement(r,tasks).length()>0) && round>=2 && (round>=9||(!r.optBoolean("workResponsePending")&&hint.isEmpty()))){
+                boolean usable=tasks.length()>0 && (!autoRenew||replacement(r,tasks).length()>0);
+                if(autoRenew&&tasks.length()>0&&!usable)message="未取得同一作品的新播放地址";
+                if(usable && round>=2 && (round>=9||(!r.optBoolean("workResponsePending")&&hint.isEmpty()))){
                     if(snapshot!=null && !r.optBoolean("hasStructuredImages"))accept(snapshot,Parser.plan(snapshot,db.on("motion")));
                     else accept(r,tasks);
                     return;
@@ -520,10 +522,12 @@ public class Main extends Activity {
         if(web!=null){host.removeView(web);web.stopLoading();web.destroy();web=null;}
     }
     void failure(String reason){
+        boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
-        db.fail(route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason);
+        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason);
         progress.setTextSize(14);
-        progress.setText((reason.length()>36?"暂未取得媒体地址":reason)+" · 点击重试");
+        String message=renewing?"视频下载失败，未取得新播放地址":reason.length()>36?"暂未取得媒体地址":reason;
+        progress.setText(message+" · 点击重试");
     }
     void prepare(JSONArray tasks,String key,String ua,String url){
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("saved"),fresh=new JSONArray();

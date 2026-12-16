@@ -12,22 +12,56 @@ final class Parser {
         Matcher m=WORK.matcher(url);
         return m.find()?m.group(1):"";
     }
-    static boolean allowed(String raw,boolean media) {
+    private static URI https(String raw) {
         try {
-            if(raw.length()>16384 || raw.contains("\\")) return false;
+            if(raw.length()>16384 || raw.contains("\\")) return null;
             URI uri=new URI(raw);
-            if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawUserInfo()!=null ||
-                (uri.getPort()!=-1 && uri.getPort()!=443)) return false;
-            String host=uri.getHost().toLowerCase(Locale.ROOT);
-            String domains="douyin.com iesdouyin.com";
-            if(media) domains+=" douyinvod.com bytecdn.com ibytedtos.com ixigua.com snssdk.com amemv.com pstatp.com toutiaovod.com volccdn.com bytedance.com zcidclink.com 365yg.com douyinpic.com douyincdn.com byteimg.com";
-            for(String d:domains.split(" ")) if(host.equals(d)||host.endsWith("."+d))return true;
-        } catch(Exception ignored){}
+            if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getRawUserInfo()!=null ||
+                (uri.getPort()!=-1 && uri.getPort()!=443)) return null;
+            return uri;
+        } catch(Exception invalid){return null;}
+    }
+    static boolean allowed(String raw,boolean media) {
+        URI uri=https(raw);
+        if(uri==null)return false;
+        String host=uri.getHost().toLowerCase(Locale.ROOT);
+        String domains="douyin.com iesdouyin.com";
+        if(media) domains+=" douyinvod.com bytecdn.com ibytedtos.com ixigua.com snssdk.com amemv.com pstatp.com toutiaovod.com volccdn.com bytedance.com zcidclink.com 365yg.com douyinpic.com douyincdn.com byteimg.com";
+        for(String d:domains.split(" ")) if(host.equals(d)||host.endsWith("."+d))return true;
         return false;
+    }
+    // Delivery nodes wrap /<original CDN host>/<resource>. Never accept one as a page or initial media URL.
+    private static boolean redirectEndpoint(String raw,boolean video){
+        if(allowed(raw,true))return true;
+        if(!video)return false;
+        URI uri=https(raw);
+        if(uri==null)return false;
+        String host=uri.getHost().toLowerCase(Locale.ROOT);
+        if(!host.endsWith(".vegslb.com")&&!host.endsWith(".bdcgslb.com"))return false;
+        try{
+            URI asset=URI.create("https:/"+uri.getRawPath());
+            String origin=asset.getHost();
+            if(origin==null||!origin.equals(asset.getRawAuthority())||
+                !origin.toLowerCase(Locale.ROOT).endsWith(".douyinvod.com")||
+                asset.getRawPath().length()<2||watermarked(asset))return false;
+            if(uri.getRawQuery()==null)return true;
+            boolean seen=false;
+            for(String pair:uri.getRawQuery().split("&")){
+                int eq=pair.indexOf('=');
+                String key=java.net.URLDecoder.decode(eq<0?pair:pair.substring(0,eq),"UTF-8");
+                if(!"real_host".equals(key))continue;
+                if(seen||eq<0)return false;
+                seen=true;
+                String value=java.net.URLDecoder.decode(pair.substring(eq+1),"UTF-8");
+                if(!origin.equalsIgnoreCase(value) &&
+                    !origin.equalsIgnoreCase(new String(Base64.getDecoder().decode(value),"US-ASCII")))return false;
+            }
+            return true;
+        }catch(Exception invalid){return false;}
     }
     // Resolve a Location without ever sending a cleartext request.
     static String redirect(String source,String location,boolean video,boolean upgraded){
-        if(!allowed(source,true)||location==null||location.trim().isEmpty())return null;
+        if(!redirectEndpoint(source,video)||location==null||location.trim().isEmpty())return null;
         try{
             String next=new java.net.URL(new java.net.URL(source),location).toString();
             URI target=new URI(next);
@@ -37,7 +71,7 @@ final class Parser {
                 next="https://"+target.getHost()+target.getRawPath()+
                     (target.getRawQuery()==null?"":"?"+target.getRawQuery());
             }
-            if(!allowed(next,true)||next.equals(source)||video&&watermarked(target))return null;
+            if(!redirectEndpoint(next,video)||next.equals(source)||video&&watermarked(target))return null;
             return next;
         }catch(Exception bad){return null;}
     }

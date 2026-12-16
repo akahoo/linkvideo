@@ -228,8 +228,9 @@ public class Transfer extends Service {
     }
     void download(String raw,File file,boolean video)throws IOException{
         boolean upgraded=false;
+        // Only Parser.redirect can supply subsequent, validated delivery URLs.
+        if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
         for(int hop=0;hop<=8;hop++){
-            if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
             if(video && Parser.watermarked(java.net.URI.create(raw)))
                 throw new Problem("跳转到了带水印的视频地址，请刷新作品重试");
             URL url=new URL(raw);

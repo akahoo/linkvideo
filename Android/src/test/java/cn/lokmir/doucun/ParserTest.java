@@ -54,6 +54,41 @@ public class ParserTest {
             assertNull(Parser.redirect(start,bad,true,false));
         assertEquals("https://v1.douyinvod.com/b",Parser.redirect(start,"/b",true,false));
     }
+    @Test public void routedVideoKeepsSignedURLs(){
+        String start="https://v5-ex-wha.douyinvod.com/video/clip";
+        String path="/v5-ex-wha.douyinvod.com/new/clip.mp4?signature=s%2Ft+u";
+        String first="https://route.vegslb.com"+path+"&real_host=djUtZXgtd2hhLmRvdXlpbnZvZC5jb20=";
+        String second="https://route.bdcgslb.com"+path+"&real_host=djUtZXgtd2hhLmRvdXlpbnZvZC5jb20%3D";
+        assertEquals(first,Parser.redirect(start,first,true,false));
+        assertEquals(second,Parser.redirect(first,second,true,false));
+        assertEquals(start,Parser.redirect(second,start,true,false));
+        String directRoute="https://route.bdcgslb.com"+path;
+        assertEquals(directRoute,Parser.redirect(start,directRoute,true,false));
+        for(String raw:new String[]{first,second,directRoute}){
+            assertFalse(Parser.allowed(raw,true));
+            assertFalse(Parser.allowed(raw,false));
+            assertNull(Parser.redirect(start,raw,false,false));
+            assertEquals(0,Parser.videoURLs(new JSONArray().put(raw)).length());
+        }
+    }
+    @Test public void routedVideoRejectsWrongOrigin(){
+        String start="https://v3.douyinvod.com/clip.mp4";
+        String route="https://route.vegslb.com/v3.douyinvod.com/clip.mp4?real_host=v3.douyinvod.com";
+        assertEquals(route,Parser.redirect(start,route,true,false));
+        for(String bad:new String[]{
+            route.replace("route.vegslb.com","route.vegslb.com.example.org"),
+            route.replace("route.vegslb.com","route.vegslb.com:8443"),
+            route.replace("route.vegslb.com","user@route.vegslb.com"),
+            route.replace("/v3.","/v4."),route.replace("/v3.","/user@v3."),
+            route.replace("v3.douyinvod.com","evil.example.org"),
+            route.replace("clip.mp4","aweme/v1/playwm/"),
+            route+"&real%5Fhost=v3.douyinvod.com",route+"x",route.replace("=v3.douyinvod.com","=***"),
+            "https://route.vegslb.com/no-resource","https://route.bdcgslb.com/127.0.0.1/clip"
+        }){
+            assertNull(bad,Parser.redirect(start,bad,true,false));
+            assertNull(bad,Parser.redirect(bad,start,true,false));
+        }
+    }
     @Test public void refreshOnceAndOnlySameWork()throws Exception{
         String id="12345678901",page="https://www.douyin.com/video/"+id;
         String v="https://v1.douyinvod.com/";
