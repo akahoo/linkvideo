@@ -31,7 +31,21 @@ struct ContentView: View {
     // Reversible presentation flags. Keep both workflows and their data intact.
     @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
     @AppStorage("showHomeWorkDetails") private var showWorkDetails = false
-    @State private var confirmClear = false
+    @AppStorage("cacheDays") private var cacheDays = 15
+    @AppStorage("cacheGB") private var cacheGB = 1
+    @State private var cacheChange: CacheChange?
+    private enum CacheChange: Identifiable {
+        case days(Int), limit(Int), clear, forget
+        var id: String { title }
+        var title: String {
+            switch self {
+            case .days(let value): return "清理已保存满 \(value) 天的缓存？"
+            case .limit(let value): return "降低上限至 \(value) GB 并清理最早的缓存？"
+            case .clear: return "清除所有缓存，保留记录？"
+            case .forget: return "清空全部记录和缓存？"
+            }
+        }
+    }
     @State private var inputChanged = false
     @FocusState private var editing: Bool
 
@@ -111,9 +125,9 @@ struct ContentView: View {
                 if store.resavePrompt != nil { clipboard.suspendAutomaticCheck() }
                 else { resumePendingClipboard() }
             }
-            .alert("再次保存到相册？", isPresented: Binding(get: { store.resavePrompt != nil }, set: { if !$0 { store.resavePrompt = nil } }), presenting: store.resavePrompt) { prompt in
+            .alert("重新下载到 App？", isPresented: Binding(get: { store.resavePrompt != nil }, set: { if !$0 { store.resavePrompt = nil } }), presenting: store.resavePrompt) { prompt in
                 Button("取消", role: .cancel) { store.resavePrompt = nil }
-                Button("再保存一份") { store.confirmResave(prompt) }
+                Button("重新下载") { store.confirmResave(prompt) }
             } message: { prompt in Text(prompt.message) }
             .task { if scenePhase == .active { becameActive() } }
             .onOpenURL { url in
@@ -155,20 +169,20 @@ struct ContentView: View {
                 if let warning = store.inputWarning {
                     Label(warning, systemImage: "exclamationmark.circle").font(.footnote)
                 }
-                FeatureGrid(single: !historyEnabled) {
+                FeatureGrid(single: false) {
                     Button {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
                     } label: {
-                        FeatureCard(symbol: "square.and.arrow.down", title: "保存到相册",
-                                    detail: "保存视频、图集和实况照片")
+                        FeatureCard(symbol: "square.and.arrow.down", title: "下载到 App",
+                                    detail: "仅存入最近保存，按需导出到相册")
                     }
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
-                    if historyEnabled {
+                    Group {
                         Button { editing = false; openSharing() } label: {
                             FeatureCard(symbol: "paperplane", title: "分享",
-                                        detail: store.recent.entries.isEmpty ? "保存作品后即可分享" : "选择原文件或发送到微信")
+                                        detail: store.recent.entries.isEmpty ? "保存作品后即可分享" : "保存到本地相册或分享原文件")
                         }
                         .disabled(store.recent.entries.isEmpty)
                         .accessibilityHint("打开全部保存项目，自由选择")
@@ -219,7 +233,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.3.0 · Build 42")
+                            Text("DouCun 3.4.0 · Build 43")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -239,7 +253,7 @@ struct ContentView: View {
             switch topic {
             case .saving:
                 Section {
-                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动保存", "arrow.down.to.line") }
+                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动下载", "arrow.down.to.line") }
                     Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
                     Text("关闭重复提醒后，已保存的项目将直接跳过。")
@@ -259,7 +273,7 @@ struct ContentView: View {
                         }
                     }
                 } header: { Text("下载与提醒") } footer: {
-                    Text("支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。保存到相册后发送通知。")
+                    Text("支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
                 }.disabled(store.busy)
             case .live:
                 Section {
@@ -273,18 +287,7 @@ struct ContentView: View {
                     Toggle(isOn: $haptics) { SettingLabel("保存与选择触感反馈", "waveform") }
                 }
             case .history:
-                Section {
-                    Toggle(isOn: $historyEnabled) { SettingLabel("显示最近保存", "photo.on.rectangle") }
-                        .onChange(of: historyEnabled) { enabled in if !enabled { store.clearHistory() } }
-                    Button(role: .destructive) { confirmClear = true } label: { Label("清空最近记录与封面", systemImage: "trash") }
-                        .disabled(store.recent.entries.isEmpty && store.historyWarning.isEmpty)
-                        .confirmationDialog("清空最近保存？", isPresented: $confirmClear, titleVisibility: .visible) {
-                            Button("清空记录", role: .destructive) { store.clearHistory() }
-                        } message: { Text("相册内容和防重复记录会保留。") }
-                    if !store.historyWarning.isEmpty { Text(store.historyWarning).foregroundStyle(.secondary) }
-                } header: { Text("本机缓存") } footer: {
-                    Text("仅在本机缓存最近 20 个作品的缩略图与保存信息。关闭后清空缓存，不影响相册和防重复记录。")
-                }.disabled(store.busy)
+                cacheSettings
             case .diagnostics:
                 DiagnosticsSection(journal: store.journal)
             case .privacy:
@@ -321,6 +324,44 @@ struct ContentView: View {
     private func openSharing(_ cover: RecentSaves.Entry? = nil) {
         clipboard.suspendAutomaticCheck()
         sharingSession = store.recent.sharingSession(for: cover)
+    }
+
+    private var cacheSettings: some View {
+        Section {
+            Toggle(isOn: $historyEnabled) { SettingLabel("首页显示最近保存", "photo.on.rectangle") }
+            Picker("缓存保留时间", selection: Binding(get: { cacheDays }, set: { value in
+                if value < cacheDays { cacheChange = .days(value) }
+                else { cacheDays = value; store.refreshCache() }
+            })) {
+                ForEach([30, 15, 7], id: \.self) { Text("\($0) 天").tag($0) }
+            }
+            Picker("缓存上限", selection: Binding(get: { cacheGB }, set: { value in
+                if value < cacheGB { cacheChange = .limit(value) }
+                else { cacheGB = value; store.refreshCache() }
+            })) {
+                ForEach([1, 5, 10], id: \.self) { Text("\($0) GB").tag($0) }
+            }
+            LabeledContent("缓存占用", value: String(format: "%.2f MB", Double(store.cacheBytes) / 1_000_000))
+            Button("清除所有缓存", role: .destructive) { cacheChange = .clear }
+            Button("清空记录与缓存", role: .destructive) { cacheChange = .forget }
+            if !store.historyWarning.isEmpty { Text(store.historyWarning).foregroundStyle(.secondary) }
+        } header: { Text("本机缓存") } footer: {
+            Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。下载只存入 App，到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点「保存到本地相册」。分享临时文件单独清理。")
+        }
+        .disabled(store.busy)
+        .onAppear { store.refreshCache() }
+        .alert(item: $cacheChange) { change in
+            Alert(title: Text(change.title), message: Text("未导出的作品可能只有这一份，清除后需重新下载。系统相册内容不受影响。"),
+                  primaryButton: .destructive(Text("确认清理")) {
+                guard !store.busy else { return }
+                switch change {
+                case .days(let days): cacheDays = days; store.refreshCache()
+                case .limit(let size): cacheGB = size; store.refreshCache()
+                case .clear: store.refreshCache(clear: true)
+                case .forget: store.clearHistory()
+                }
+            }, secondaryButton: .cancel(Text("取消")))
+        }
     }
 
     private var recentSection: some View {
@@ -436,10 +477,10 @@ struct ContentView: View {
                         store.saveLink(store.input, using: browser, automatic: false)
                     } else { store.saveCurrentToAlbum(using: browser) }
                 } label: {
-                    CenteredSaveLabel(title: !store.failedItems.isEmpty || !store.liveFallbackKeys.isEmpty ? "重试未完成项目" : "保存到我的 iPhone 相册", systemImage: "photo.on.rectangle")
+                    CenteredSaveLabel(title: !store.failedItems.isEmpty || !store.liveFallbackKeys.isEmpty ? "重试未完成项目" : "下载到 App", systemImage: "photo.on.rectangle")
                         .padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity).disabled(store.busy)
-                Text(store.allCurrentItemsSaved ? "已保存的项目会自动跳过。开启重复保存提醒后可确认再存一份。" : "保存未完成时，可点上方按钮重试；只补完未完成的项目。")
+                Text(store.allCurrentItemsSaved ? "已保存的项目会自动跳过。开启重复保存提醒后可确认重新下载。" : "保存未完成时，可点上方按钮重试；只补完未完成的项目。")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(store.albumCandidates) { candidate in
                     albumRow(candidate)
@@ -450,7 +491,7 @@ struct ContentView: View {
                  (store.videoCandidates.isEmpty ? "图集 · \(store.imageCandidates.count) 张" :
                   "混合作品 · \(store.imageCandidates.count) 张图 / \(store.videoCandidates.count) 段视频"))
         } footer: {
-            Text("已保存的项目保留在系统相册，临时媒体文件会自动清理。")
+            Text("下载内容保留在 App，需长期保留时请在分享页存入相册。")
         }
     }
 
@@ -476,12 +517,12 @@ struct ContentView: View {
                 }
                 if store.failedItems[key] != nil {
                     Label("本项未保存", systemImage: "exclamationmark.circle").font(.caption)
-                } else if preferLive && (store.liveFallbackKeys.contains(key) || (candidate.hasPairedVideo && store.savedKeys.contains(key) && !store.liveSavedKeys.contains(key))) {
+                } else if preferLive && (store.liveFallbackKeys.contains(key) || (candidate.hasPairedVideo && store.cached(key) != nil && store.cached(key)?.live != true)) {
                     Label("已保留静态图，实况可重试", systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
-                } else if store.liveSavedKeys.contains(key) {
-                    Label("实况配对已写入相册", systemImage: "livephoto").font(.caption).foregroundStyle(accent)
-                } else if store.savedKeys.contains(key) {
-                    Label("已保存到相册", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
+                } else if store.cached(key)?.live == true {
+                    Label("实况配对已缓存", systemImage: "livephoto").font(.caption).foregroundStyle(accent)
+                } else if store.cached(key) != nil {
+                    Label("已下载到 App", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
                 } else {
                     Text("等待保存 / 可手动重试").font(.caption).foregroundStyle(.secondary)
                 }
@@ -490,7 +531,7 @@ struct ContentView: View {
                     store.saveCandidateToAlbum(candidate, using: browser)
                 } label: {
                     Label(store.failedItems[key] != nil || store.liveFallbackKeys.contains(key) ? "重试这一项" :
-                          (candidate.kind == .image ? "保存这张到相册" : "保存到我的 iPhone 相册"), systemImage: "photo.badge.plus")
+                          (candidate.kind == .image ? "下载这张到 App" : "下载到 App"), systemImage: "photo.badge.plus")
                 }
                     .font(.caption).buttonStyle(.bordered).disabled(store.busy)
             }
@@ -503,13 +544,13 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("原始下载文件在处理后清理。最近保存仅缓存缩略图、相册标识、作品与项目编号、媒体类型、时长和保存时间。仅在长按预览视频或分享时申请读取相应原件。可在设置中关闭并清空。")
+                Text("下载的完整媒体、封面与记录保存在本机。仅在主动保存到本地相册时申请添加权限。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("防重只依据本 App 最近 5000 项保存成功记录，不读取相册；不能判断你是否后来删除了照片。旧版本保存过的内容不在新记录中，首次使用可能再次保存。")
+                Text("已缓存的项目会自动跳过，过期或清除后可以重新下载。")
                     .font(.caption).foregroundStyle(.secondary)
                 Button { browserAfterSettings = true; showSettings = false } label: { Label("手动网页处理（仅在需要时）", systemImage: "safari") }.disabled(store.busy)
                 Button("清空网页会话") { clipboard.suspendAutomaticCheck(); store.clearSession(); browser.clearSession() }.disabled(store.busy)
-                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载并写入相册。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，系统后台下载会暂存媒体请求，完成或主动取消后清理任务；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
+                Text("保存期间可以切换 App；iOS 允许的后台时间内会继续下载到 App。系统要求暂停时保留进度，返回后自动继续。未完成任务仅在本机临时记录作品链接和项目编号，不保存登录 Cookie，系统后台下载会暂存媒体请求，完成或主动取消后清理任务；过期记录会在下次打开时清理。强制退出或系统限制可能中断后台执行。")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("一次保存一个作品，图集中的图片与视频会一起处理。手动暂停后需要手动继续。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -521,6 +562,7 @@ struct ContentView: View {
     }
 
     private func becameActive() {
+        store.refreshCache()
         if store.enteredForeground(using: browser) {
             if !debugHasManualStart {
                 clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving,

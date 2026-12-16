@@ -227,6 +227,6 @@ struct TransferMeter {
 enum SaveAlertPolicy {
     static func message(saved: Int, failed: Int, finished: Bool, enabled: Bool) -> String? {
         guard finished, enabled, saved > 0 else { return nil }
-        return "已存入相册 \(saved) 项" + (failed > 0 ? "，\(failed) 项失败。" : "。")
+        return "已存入 App \(saved) 项" + (failed > 0 ? "，\(failed) 项失败。" : "。")
     }
 }

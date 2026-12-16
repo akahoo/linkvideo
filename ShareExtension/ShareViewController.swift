@@ -123,7 +123,7 @@ final class ShareViewController: UIViewController {
             } else {
                 // An explicit user action; never read the clipboard in the extension.
                 UIPasteboard.general.string = pages.first?.absoluteString
-                message.text = "已复制。返回 DouCun 后点“保存到相册”即可。"
+                message.text = "已复制。返回 DouCun 后点“下载到 App”即可。"
             }
             finished = true; action.setTitle("完成", for: .normal)
             cancelButton.isHidden = true

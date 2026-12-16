@@ -37,6 +37,6 @@ final class TransferTests: XCTestCase {
         XCTAssertNil(SaveAlertPolicy.message(saved: 0, failed: 1, finished: true, enabled: true))
         XCTAssertNil(SaveAlertPolicy.message(saved: 2, failed: 0, finished: false, enabled: true))
         XCTAssertNil(SaveAlertPolicy.message(saved: 1, failed: 0, finished: true, enabled: false))
-        XCTAssertEqual(SaveAlertPolicy.message(saved: 2, failed: 1, finished: true, enabled: true), "已存入相册 2 项，1 项失败。")
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 2, failed: 1, finished: true, enabled: true), "已存入 App 2 项，1 项失败。")
     }
 }

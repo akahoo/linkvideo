@@ -135,7 +135,7 @@ struct RecentVideoPreview: View {
     private func retryOriginal() {
         releasePlayer()
         if useOriginal {
-            error = "视频未能开始播放，请重新加载或在系统相册中检查原件。"
+            error = "视频未能开始播放，请重新加载或重新下载。"
         } else {
             useOriginal = true
             generation = UUID()
@@ -145,6 +145,25 @@ struct RecentVideoPreview: View {
     @MainActor private func load(_ token: UUID) async {
         error = nil
         needsAccess = false
+        if let copy = entry.cache {
+            let staged = await Task.detached(priority: .userInitiated) { () -> URL? in
+                let file = entry.live ? copy.motion : copy.primary
+                guard let file, let target = try? TransferFiles.newURL(extension: file.ext) else { return nil }
+                do {
+                    try RecentMediaCache.local.stage(copy, motion: entry.live, to: target)
+                    return target
+                } catch { TransferFiles.remove(target); return nil }
+            }.value
+            guard !Task.isCancelled, token == generation else {
+                if let staged { TransferFiles.remove(staged) }
+                return
+            }
+            guard let staged else { error = "视频缓存不可用，请重新下载。"; return }
+            resourceURL = staged
+            useOriginal = true
+            player = AVPlayer(url: staged)
+            return
+        }
         guard let id = entry.assetID, !id.isEmpty else {
             error = "这条旧记录只有封面，请到系统相册播放视频。"
             return
@@ -225,6 +244,25 @@ struct CoverPreview: View {
     }
 }
 
+private struct CachedPoster: View {
+    let copy: RecentMediaCache.Copy
+    let video: Bool
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else { Image(systemName: video ? "film" : "photo").foregroundStyle(.secondary) }
+        }
+        .task(id: copy.primary.token) {
+            image = nil
+            let file = copy
+            let bytes = await Task.detached(priority: .utility) { RecentMediaCache.local.poster(file) }.value
+            if !Task.isCancelled, let bytes { image = UIImage(data: bytes) }
+        }
+        .onDisappear { image = nil }
+    }
+}
+
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
@@ -234,6 +272,7 @@ struct RecentRow: View {
     @AppStorage("haptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewID: String?
+    @State private var previewData: Data?
     private var spacing: CGFloat { selected == nil ? 5 : 3 }
 
     var body: some View {
@@ -242,7 +281,16 @@ struct RecentRow: View {
                 tile(entry, number: selected?.firstIndex(of: entry.id).map { $0 + 1 })
             }
         }
-        .preference(key: CoverPreviewKey.self, value: entries.first { $0.id == previewID }?.cover)
+        .preference(key: CoverPreviewKey.self, value: previewID == nil ? nil : previewData ?? entries.first { $0.id == previewID }?.cover)
+        .task(id: previewID) {
+            guard let previewID, let copy = entries.first(where: { $0.id == previewID })?.cache else { return }
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                guard let url = RecentMediaCache.local.resolve(copy),
+                      let image = ImageSupport.thumbnail(url, maximumPixels: 2560) else { return nil }
+                return UIImage(cgImage: image).jpegData(compressionQuality: 0.94)
+            }.value
+            if !Task.isCancelled && self.previewID == previewID { previewData = data }
+        }
     }
 
     private func tile(_ entry: RecentSaves.Entry, number: Int?) -> some View {
@@ -250,7 +298,11 @@ struct RecentRow: View {
         let shape = RoundedRectangle(cornerRadius: selected == nil ? 13 : 8, style: .continuous)
         return shape.fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
             .overlay {
-                if let data = entry.cover, let image = UIImage(data: data) {
+                if entry.expired {
+                    Text("缓存已过期").font(.caption).foregroundStyle(.secondary)
+                } else if let copy = entry.cache {
+                    CachedPoster(copy: copy, video: entry.isVideo)
+                } else if let data = entry.cover, let image = UIImage(data: data) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Image(systemName: entry.isVideo ? "film" : "photo").foregroundStyle(.secondary)
@@ -285,8 +337,9 @@ struct RecentRow: View {
                     if selectable { activate(entry) }
                 } hold: { down in
                     if down {
+                        if entry.expired { return }
                         if entry.isVideo || entry.live { play(entry) }
-                        else { previewID = entry.id }
+                        else { previewData = nil; previewID = entry.id }
                     } else if previewID == entry.id {
                         previewID = nil
                     }
@@ -309,7 +362,7 @@ struct RecentRow: View {
 
     private func badge(_ item: RecentSaves.Entry) -> String {
         if item.keys.count > 1 { return (item.isVideo ? "▶ " : "") + "\(item.keys.count) 项" }
-        if !item.hasOriginalID { return item.workID == nil ? "旧版封面" : "仅预览" }
+        if !item.hasOriginalID { return item.expired ? "需重新下载" : "仅预览" }
         if item.live { return "实况" }
         if let seconds = item.duration { return String(format: "▶ %d:%02d", seconds / 60, seconds % 60) }
         return item.isVideo ? "视频" : "图片"
@@ -349,7 +402,7 @@ struct RecentSharing: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
                         if entries.contains(where: { !$0.hasOriginalID }) {
-                            Text("旧版封面和仅预览项目没有相册标识，请到“照片”中选择原件分享。")
+                            Text("已过期的作品需重新下载。旧版相册记录可以分享，重新下载后可导出。")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                         }
                         ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
@@ -392,13 +445,21 @@ struct RecentSharing: View {
                                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             Button("打开微信，从相册选取", action: openWeChat)
                         } else {
-                            Text(notice ?? "轻点选择，长按预览 · 实况仅分享静态图")
+                            Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "轻点选择，长按预览 · 实况仅分享静态图"))
                                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                         }
-                        Button { showShareOptions = true } label: {
+                        HStack(spacing: 10) {
+                            Button(action: saveToAlbum) {
+                                Text("保存到本地相册").font(.headline).lineLimit(1).minimumScaleFactor(0.72)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .background(Capsule().fill(palette.button.opacity(0.14)))
+                            }
+                            .disabled(!canSaveToAlbum)
+                            Button { showShareOptions = true } label: {
                             Label("分享", systemImage: "square.and.arrow.up")
                         }
-                        .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
+                            .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
+                        }
                         .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
                             Button("分享原文件") {
                                 if selected.count > 1 { chooseFileMode = true }
@@ -426,7 +487,7 @@ struct RecentSharing: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
             }
             .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
-            .alert("无法分享原件", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("好", role: .cancel) {}
                 Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
             } message: { Text(failure ?? "") }
@@ -499,9 +560,51 @@ struct RecentSharing: View {
         notice = nil
     }
 
+    private var canSaveToAlbum: Bool {
+        guard let items = ShareSelection.ordered(selected, in: entries) else { return false }
+        return items.allSatisfy { $0.cache != nil }
+    }
+
+    private func saveToAlbum() {
+        guard task == nil, let items = ShareSelection.ordered(selected, in: entries) else { return }
+        progress = "正在准备保存到相册…"
+        notice = nil
+        continuation = nil
+        task = Task { @MainActor in
+            defer { progress = nil; task = nil }
+            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard !Task.isCancelled else { return }
+            guard access == .authorized || access == .limited else {
+                failure = "请在设置中允许 DouCun 添加照片。App 中的缓存不受影响。"
+                return
+            }
+            let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                let resources = try await Task.detached(priority: .userInitiated) {
+                    try RecentMediaCache.local.albumItems(items, in: folder)
+                }.value
+                try Task.checkCancellation()
+                progress = "正在写入相册…"
+                try await PHPhotoLibrary.shared().performChanges {
+                    for item in resources {
+                        let asset = PHAssetCreationRequest.forAsset()
+                        asset.addResource(with: item.video ? .video : .photo, fileURL: item.primary, options: nil)
+                        if let motion = item.motion {
+                            asset.addResource(with: .pairedVideo, fileURL: motion, options: nil)
+                        }
+                    }
+                }
+                notice = "已保存到本地相册 \(resources.count) 项"
+            } catch {
+                if !Task.isCancelled { failure = "保存失败，请检查缓存是否仍在及剩余空间。\n" + error.localizedDescription }
+            }
+        }
+    }
+
     private func prepare(_ route: ShareSelection.Route, index: Int = 0) {
         guard task == nil, !selected.isEmpty else { return }
-        guard let ids = ShareSelection.assetIDs(selected, in: entries) else {
+        guard let ids = ShareSelection.ordered(selected, in: entries) else {
             failure = "部分项目已变化或缺少原件，请重新选择。"; return
         }
         guard ids.indices.contains(index) else { return }
@@ -623,53 +726,48 @@ private struct OriginalBatch: Identifiable {
         }
     }
 
-    @MainActor static func assets(_ ids: [String]) async throws -> [PHAsset] {
-        let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        guard access == .authorized || access == .limited else {
-            throw MediaOperationError(message: "请允许 DouCun 读取要分享的照片或视频。仅添加权限仍可正常保存。")
-        }
-        try Task.checkCancellation()
-        let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-        var byID: [String: PHAsset] = [:]
-        for i in 0..<result.count {
-            let asset = result.object(at: i)
-            byID[asset.localIdentifier] = asset
-        }
-        return try ids.enumerated().map { index, id in
-            guard let asset = byID[id] else {
-                throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
+    @MainActor private static func source(_ entry: RecentSaves.Entry, base: URL, number: Int) async throws -> (URL,String) {
+        if let copy = entry.cache {
+            let url = base.appendingPathExtension(copy.primary.ext)
+            do {
+                try await Task.detached(priority: .userInitiated) { try RecentMediaCache.local.stage(copy, to: url) }.value
+            } catch {
+                throw MediaOperationError(message: "第 \(number) 项缓存不可用，请重新下载或取消选择此项。")
             }
-            return asset
+            let type = UTType(filenameExtension: copy.primary.ext) ?? (entry.isVideo ? .movie : .image)
+            return (url, type.identifier)
         }
+        // Older releases retained only the Photos identifier.
+        guard let id = entry.assetID else { throw MediaOperationError(message: "第 \(number) 项已过期，请重新下载。") }
+        let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        try Task.checkCancellation()
+        guard access == .authorized || access == .limited,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == (asset.mediaType == .video ? .video : .photo) })
+        else { throw MediaOperationError(message: "第 \(number) 项为旧版记录，请允许读取相册原件或重新下载。") }
+        let suffix = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? (resource.originalFilename as NSString).pathExtension
+        let url = base.appendingPathExtension(suffix)
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = true
+        try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+        return (url, resource.uniformTypeIdentifier)
     }
 
-    @MainActor static func export(_ ids: [String], route: ShareSelection.Route, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
-        let ordered = try await assets(ids)
+    @MainActor static func export(_ ordered: [RecentSaves.Entry], route: ShareSelection.Route, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var files: [ShareSelection.ExportedFile] = []
         do {
-            for (index, asset) in ordered.enumerated() {
+            for (index, entry) in ordered.enumerated() {
                 try Task.checkCancellation()
                 progress(index + 1)
-                guard let resource = PHAssetResource.assetResources(for: asset).first(where: {
-                          $0.type == (asset.mediaType == .video ? .video : .photo)
-                      }) else {
-                    throw MediaOperationError(message: "第 \(index + 1) 项不可用。请确认原件仍在相册且已授权读取，或取消选择此项。")
-                }
-                let sourceType = UTType(resource.uniformTypeIdentifier)
-                let ext = (resource.originalFilename as NSString).pathExtension
-                let fallback = UTType(filenameExtension: ext, conformingTo: asset.mediaType == .video ? .movie : .image)
-                let suffix = sourceType?.preferredFilenameExtension ?? fallback?.preferredFilenameExtension ?? "dat"
-                let url = folder.appendingPathComponent(String(format: "DouCun-%03d", offset + index + 1)).appendingPathExtension(suffix)
-                let options = PHAssetResourceRequestOptions()
-                options.isNetworkAccessAllowed = true
-                try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+                let base = folder.appendingPathComponent(String(format: "DouCun-%03d", offset + index + 1))
+                let (url, type) = try await source(entry, base: base, number: offset + index + 1)
                 try Task.checkCancellation()
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size > 0 else { throw MediaOperationError(message: "原件读取失败，请重新选择。") }
-                let representation = route.representation(video: asset.mediaType == .video)
+                let representation = route.representation(video: entry.isVideo)
                 if representation == .compatibleMovie {
                     progress(0)
                     let copy = folder.appendingPathComponent(String(format: "DouCun-video-%03d.mp4", offset + index + 1))
@@ -678,7 +776,7 @@ private struct OriginalBatch: Identifiable {
                     try? FileManager.default.removeItem(at: url)
                     files.append(.init(url: copy, type: UTType.mpeg4Movie.identifier, representation: representation))
                 } else {
-                    files.append(.init(url: url, type: resource.uniformTypeIdentifier, representation: representation))
+                    files.append(.init(url: url, type: type, representation: representation))
                 }
             }
             return OriginalBatch(id: folder, items: ShareSelection.activityItems(for: files))

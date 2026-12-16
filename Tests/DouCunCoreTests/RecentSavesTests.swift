@@ -88,7 +88,7 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(urls, [url])
     }
 
-    func testHomeSummarizesSixWorksWithoutChangingSelectionItems() {
+    func testHomeGroupsWorksWithoutChangingSelectionItems() {
         var index = RecentSaves()
         for work in ["old", "c", "d", "e", "a", "b"] {
             index.add(work: work, key: "1", cover: nil, video: true, duration: 5, live: false)
@@ -97,7 +97,7 @@ final class RecentSavesTests: XCTestCase {
             index.add(work: "gallery", key: String(n), cover: n == 1 ? nil : Data([UInt8(n)]),
                       video: false, duration: nil, live: false, assetID: String(n), position: n)
         }
-        XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a", "e", "d", "c"])
+        XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a", "e", "d", "c", "old"])
         XCTAssertEqual(index.homeCovers.first?.cover, Data([2]))
         XCTAssertEqual(index.homeCovers.first?.keys.count, 50)
         XCTAssertEqual(index.entries.count, 56)
@@ -130,13 +130,15 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(index.sharingSession(for: index.homeCovers.first).selection, ["work|2"])
     }
 
-    func testMergeAndLimit() {
+    func testMergeAndHomeLimit() {
         var index = RecentSaves()
         for n in 0...20 {
             index.add(work: String(n), key: "a", cover: nil, video: false, duration: nil, live: false)
         }
-        XCTAssertEqual(index.entries.count, 20)
-        XCTAssertFalse(index.entries.contains { $0.workID == "0" })
+        XCTAssertEqual(index.entries.count, 21)
+        XCTAssertEqual(index.homeCovers.count, 12)
+        XCTAssertEqual(index.homeCovers.last?.workID, "9")
+        XCTAssertTrue(index.entries.contains { $0.workID == "0" })
         for key in ["b","b"] {
             index.add(work: "1", key: key, cover: Data([3]), video: false, duration: nil, live: true)
         }
@@ -162,7 +164,87 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(items.dropFirst(3).first?.duration, 6)
         XCTAssertEqual(items.last?.cover, Data([50]))
         for i in 1...20 { index.add(work: String(i), key: "1", cover: nil, video: false, duration: nil, live: false) }
-        XCTAssertFalse(index.entries.contains { $0.workID == "w" })
+        try index.write(to: file)
+        XCTAssertEqual(RecentSaves.load(from: file).entries.count, 70)
+    }
+
+    func testCachePairSurvivesAlbumDeletionAndStagedShareSurvivesClear() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = RecentMediaCache(root: folder.appendingPathComponent("cache"))
+        let source = folder.appendingPathComponent("p.jpg"), video = folder.appendingPathComponent("v.mov")
+        let share = folder.appendingPathComponent("share.jpg"), index = folder.appendingPathComponent("i.plist")
+        try Data([1,2]).write(to: source)
+        try Data([3,4,5]).write(to: video)
+        let copy = try cache.store(source, motion: video, cover: Data([9]))
+        var recent = RecentSaves()
+        recent.add(work: "p", key: "1", cover: Data([0]), video: false, duration: nil, live: true, cache: copy)
+        try recent.write(to: index)
+        recent = RecentSaves.load(from: index)
+        try FileManager.default.removeItem(at: source)
+        try FileManager.default.removeItem(at: video)
+        let selected = try XCTUnwrap(ShareSelection.ordered(["p|1"], in: recent.entries)?.first?.cache)
+        XCTAssertEqual(try cache.sweep(keeping: Set(selected.names)), 6)
+        XCTAssertEqual(cache.poster(selected), Data([9]))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(cache.resolve(selected, motion: true))), Data([3,4,5]))
+        try cache.stage(selected, to: share)
+        recent.expire(days: 15, clear: true)
+        XCTAssertNil(recent.entries.first?.cache)
+        XCTAssertNil(recent.entries.first?.cover)
+        XCTAssertEqual(try cache.sweep(keeping: []), 0)
+        XCTAssertNil(cache.resolve(selected))
+        XCTAssertThrowsError(try cache.stage(selected, to: source))
+        XCTAssertEqual(try Data(contentsOf: share), Data([1,2]))
+    }
+
+    func testAlbumExportStagesOrderedMixedSelectionAndCleansUpMissingFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = RecentMediaCache(root: dir.appendingPathComponent("media"))
+        let photo = dir.appendingPathComponent("p.jpg"), video = dir.appendingPathComponent("v.mov")
+        try Data([1]).write(to: photo)
+        try Data([2, 3]).write(to: video)
+        let pair = try cache.store(photo, motion: video), movie = try cache.store(video)
+        var history = RecentSaves()
+        history.add(work: "a", key: "p", cover: nil, video: false, duration: nil, live: true, cache: pair)
+        history.add(work: "b", key: "v", cover: nil, video: true, duration: 4, live: false, cache: movie)
+        let selected = try XCTUnwrap(ShareSelection.ordered(["a|p", "b|v"], in: history.entries))
+        let ready = try cache.albumItems(selected, in: dir.appendingPathComponent("ready"))
+        XCTAssertEqual(ready.map(\.video), [false,true])
+        XCTAssertNil(ready[1].motion)
+        try FileManager.default.removeItem(at: XCTUnwrap(cache.resolve(movie)))
+        let failed = dir.appendingPathComponent("failed")
+        XCTAssertThrowsError(try cache.albumItems(selected, in: failed))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: failed.path))
+        XCTAssertEqual(try cache.sweep(keeping: []), 0)
+        XCTAssertEqual(try Data(contentsOf: ready[0].primary), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(ready[0].motion)), Data([2,3]))
+        XCTAssertEqual(try Data(contentsOf: ready[1].primary), Data([2,3]))
+    }
+
+    func testExpiryAndSizeUseSaveTimeAndPreserveAlbumIDs() {
+        let now = Date()
+        var recent = RecentSaves()
+        for age in [0, 2, 1] {
+            let date = now.addingTimeInterval(-Double(age)*86400)
+            let file = RecentMediaCache.File(token: UUID(), ext: "jpg", bytes: 4)
+            recent.add(work: String(age), key: "1", cover: Data([0]), video: false, duration: nil, live: false,
+                       assetID: "a\(age)", now: date, cache: .init(primary: file, motion: nil, saved: date))
+        }
+        for days in [7,15,30] {
+            var history = recent
+            history.expire(days: days, now: now.addingTimeInterval(Double(days-2)*86400))
+            XCTAssertEqual(history.entries.compactMap(\.cache).count, 2)
+            history.expire(days: days, now: now.addingTimeInterval(Double(days)*86400))
+            XCTAssertTrue(history.entries.allSatisfy { $0.cache == nil && $0.cover == nil })
+        }
+        XCTAssertFalse(recent.expire(days: 15, now: now, maxBytes: 15))
+        XCTAssertTrue(recent.expire(days: 15, now: now, maxBytes: 10))
+        XCTAssertEqual(recent.entries.filter { $0.cache == nil }.compactMap(\.assetID), ["a2"])
+        XCTAssertTrue(recent.expire(days: 15, clear: true))
+        XCTAssertEqual(recent.entries.compactMap(\.assetID).count, 3)
     }
 
     func testLegacyCoverHasNoGuessedPhotoIdentifier() throws {

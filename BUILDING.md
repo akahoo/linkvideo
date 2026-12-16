@@ -1,4 +1,4 @@
-# 构建和验证 DouCun 3.3.0
+# 构建和验证 DouCun 3.4.0
 
 本次环境：macOS 上的 Xcode 16.2（16C5032a）、iOS 18.2 SDK、Python 3 和 Node.js。Swift Package 无第三方依赖。
 
@@ -34,8 +34,8 @@ python3 scripts/build-release.py --bundle-icons
 
 脚本验证版本、arm64 架构、iOS 平台、最低系统、JS 资源、添加及分享读取权限说明、图标声明、二进制测试入口移除及 ZIP 完整性；成功后在 dist 输出：
 
-- `DouCun-v42-unsigned.ipa`
-- `DouCun-iOS-source-v42.zip`
+- `DouCun-v43-unsigned.ipa`
+- `DouCun-iOS-source-v43.zip`
 - `BUILD-INFO.json`
 - `SHA256SUMS.txt`
 
@@ -62,6 +62,8 @@ Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON
 
 ## 独立模拟器相册验收
 
+以下两组旧版模拟器脚本按下载后自动写入相册设计，相关相册数量断言不适用于 Build 43。
+
 只验证 Debug 模拟器版能否编译，无需启动模拟器：
 
 ```sh
@@ -74,7 +76,7 @@ python3 scripts/run-simulator-qa.py --build-only
 python3 scripts/run-simulator-qa.py --photo /absolute/path/test.jpg --video /absolute/path/test.mov
 ```
 
-脚本只使用名为 `DouCun QA build 37` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式版保存仅请求添加权限，分享原件时才请求读写权限。
+脚本只使用名为 `DouCun QA build 37` 的独立测试模拟器，构建单独带读取权限声明的 Debug 应用，并先授权测试相册读写与添加权限；正式版下载到 App 无需相册权限，仅在手动导出时请求添加权限，预览或分享旧记录时可能请求相册读取权限。
 
 测试先通过公开 Photos API 确认 photoLive 与 photo/pairedVideo，再检查 10 个保存、重复、降级、升级、取消及权限场景；数据库只读计数限于这个测试模拟器。样本和报告留在本地 `.validation`，不会进入正式 IPA 或源码 ZIP。
 
@@ -96,7 +98,7 @@ Apple 机制：[后台执行时间](https://developer.apple.com/documentation/ui
 
 SSR 与网页检测优先读取 play_addr / play_url，download_addr / download_url 和 DOM 播放器作为后备。实际下载统一经过 VideoDownloadPolicy：优先页面给出的普通地址；遇到已确认的 aweme.snssdk.com/aweme/v1/playwm 接口时，以相同 host、video_id、原始查询字节及清晰度尝试 /aweme/v1/play。只改变这个限定路径，不改写签名 CDN URL，不使用第三方解析服务器。
 
-已知 playwm 接口不参与失败后的下载回退。普通播放下载仍须通过 HTTP、容器及 AVFoundation 视频轨验证，成功后才写入相册。源视频中原本嵌入的文字、标识不做图像处理。旧视频保存记录仍有效，用户可通过原有“再次保存到相册？”确认（按钮为“再保存一份”）补存新的版本。
+已知 playwm 接口不参与失败后的下载回退。普通播放下载仍须通过 HTTP、容器及 AVFoundation 视频轨验证，成功后才存入 App。源视频中原本嵌入的文字、标识不做图像处理。旧版记录可重新下载到 App。
 
 ## 分发节点跳转与静态图片
 
@@ -107,7 +109,7 @@ MediaRedirectPolicy 仅在已验证媒体响应的跳转中接受观察到的 ve
 ## 构建服务不可用时的后备方式
 
 ```sh
-python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v3.3.0-build42
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --output-dir dist/v3.4.0-build43
 ```
 
 直接使用同一 Xcode 的 Swift 编译器和 iOS 18.2 SDK，校对并编译工程中的主应用全部 23 个 Swift 源文件，并以 -application-extension 编译实时活动和分享扩展的 3 个源文件，显式设置 iOS 16 部署目标与 18.2 链接 SDK 版本。随后执行与常规构建相同的 arm64、版本、权限、资源、图标和调试入口检查。该方式用于本轮构建服务不可用的环境，不替代手机运行验收。仅修改说明后重打包时，在命令中添加 --skip-build。

@@ -190,7 +190,7 @@ struct SaveConfirmation: View {
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.5)
                 .animation(.spring(response: 0.34, dampingFraction: 0.6), value: appeared)
                 .accessibilityHidden(true)
-            Text("已保存到相册 · \(count) 项").font(.subheadline.weight(.medium))
+            Text("已存入 App · \(count) 项").font(.subheadline.weight(.medium))
         }
         .onAppear { appeared = true }
     }
@@ -304,10 +304,10 @@ enum SettingsTopic: String, Identifiable, CaseIterable {
     }
     var summary: String {
         switch self {
-        case .saving: return "自动保存、重复提醒"
+        case .saving: return "自动下载、重复提醒"
         case .live: return "优先保存实况照片"
         case .appearance: return "显示模式、主题色与触感"
-        case .history: return "显示记录、清理封面缓存"
+        case .history: return "保留时间、容量上限与缓存清理"
         case .diagnostics: return "记录失败、导出汇总"
         case .privacy: return "相册权限与网页会话"
         }

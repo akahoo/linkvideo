@@ -40,7 +40,7 @@ final class ClipboardController: ObservableObject {
         guard enabled else {
             pendingActivation = false
             suspendAutomaticCheck()
-            hint = "自动保存已关闭，可点保存按钮手动处理。"
+            hint = "自动下载已关闭，可点下载按钮手动处理。"
             return
         }
         guard UIApplication.shared.applicationState == .active else {
@@ -67,7 +67,7 @@ final class ClipboardController: ObservableObject {
         guard enabled else {
             pendingActivation = false
             suspendAutomaticCheck()
-            hint = "自动保存已关闭，可点保存按钮手动处理。"
+            hint = "自动下载已关闭，可点下载按钮手动处理。"
             return
         }
         if !allowed || store.busy {
@@ -105,7 +105,7 @@ final class ClipboardController: ObservableObject {
         // Commit before any possible content-read permission prompt, preventing activation loops.
         guard changes.shouldInspect(count) else { return }
         guard board.hasStrings || board.hasURLs else {
-            hint = "复制抖音链接，回到这里自动保存。"
+            hint = "复制抖音链接，回到这里自动下载。"
             store.noteClipboardInspection(outcome: "unsupported-type", didRead: false)
             return
         }
@@ -119,7 +119,7 @@ final class ClipboardController: ObservableObject {
             catch { return }
             guard let self, self.tickets.isCurrent(token), self.inspection?.readAttempted == false else { return }
             let task = self.inspectionTask
-            self.hint = "剪贴板检测暂未完成，可点保存按钮手动继续；必要时按系统提示授权粘贴。"
+            self.hint = "剪贴板检测暂未完成，可点下载按钮手动继续；必要时按系统提示授权粘贴。"
             store?.noteClipboardInspection(outcome: "pattern-timeout", didRead: false)
             self.finishInspection(token)
             task?.cancel()
@@ -133,13 +133,13 @@ final class ClipboardController: ObservableObject {
                 let detected = try await board.detectedPatterns(for: requested)
                 guard let store, let browser, self.readyToRead(token: token, count: count, store: store) else { return }
                 guard detected.contains(\.probableWebURL) else {
-                    self.hint = "复制抖音链接，回到这里自动保存。"
+                    self.hint = "复制抖音链接，回到这里自动下载。"
                     store.noteClipboardInspection(outcome: "no-url-pattern", didRead: false)
                     return
                 }
                 self.metadataTimeoutTask?.cancel()
                 self.metadataTimeoutTask = nil
-                self.hint = "若系统询问是否允许粘贴，请选择“允许粘贴”；随后会自动保存到相册。"
+                self.hint = "若系统询问是否允许粘贴，请选择“允许粘贴”；随后会自动下载到 App。"
                 // Set before the synchronous getter, which may cause a system paste prompt.
                 self.inspection?.readAttempted = true
                 let result = self.readClipboard(board)
@@ -159,12 +159,12 @@ final class ClipboardController: ObservableObject {
                     self.lastInsertedLink = normalized
                     store.input = normalized
                     self.pendingActivation = false
-                    self.hint = "已识别抖音链接，交由自动保存流程处理。"
+                    self.hint = "已识别抖音链接，交由自动下载流程处理。"
                     store.noteClipboardInspection(outcome: "automatic-douyin-link", didRead: true)
                     self.finishInspection(token)
                     store.saveLink(normalized, using: browser, automatic: true)
                 case .unavailable:
-                    self.hint = "未取得剪贴板文本；可能需要系统粘贴授权，也可能内容已不可用。可点保存按钮手动继续。"
+                    self.hint = "未取得剪贴板文本；可能需要系统粘贴授权，也可能内容已不可用。可点下载按钮手动继续。"
                     store.noteClipboardInspection(outcome: "content-unavailable", didRead: true)
                 case .oversized:
                     self.hint = "剪贴板文本超过 16 KiB，已忽略；请只复制分享链接。"
@@ -174,7 +174,7 @@ final class ClipboardController: ObservableObject {
             catch {
                 guard self.tickets.isCurrent(token) else { return }
                 // Do not copy localized error descriptions that might expose pasteboard details.
-                self.hint = "剪贴板自动检测暂未成功，可点保存按钮手动继续；必要时按系统提示授权粘贴。"
+                self.hint = "剪贴板自动检测暂未成功，可点下载按钮手动继续；必要时按系统提示授权粘贴。"
                 store?.noteClipboardInspection(outcome: "pattern-error", didRead: false)
             }
         }
@@ -189,7 +189,7 @@ final class ClipboardController: ObservableObject {
             return false
         }
         guard UIPasteboard.general.changeCount == count else {
-            hint = "剪贴板在检测期间已变化，本次结果已丢弃。可点保存按钮手动继续。"
+            hint = "剪贴板在检测期间已变化，本次结果已丢弃。可点下载按钮手动继续。"
             return false
         }
         return true

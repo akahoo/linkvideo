@@ -34,7 +34,7 @@ struct AlbumResavePrompt: Identifiable {
 
 enum SaveStage: String {
     case ready = "准备保存", parsing = "解析作品", downloading = "下载媒体"
-    case preparing = "处理媒体", writing = "存入相册", paused = "保存已暂停"
+    case preparing = "处理媒体", writing = "存入 App", paused = "保存已暂停"
     case completed = "保存完成", failed = "需要处理"
 }
 
@@ -127,7 +127,7 @@ final class VideoStore: ObservableObject {
     @Published private(set) var title = "抖音作品"
     @Published private(set) var candidates: [VideoCandidate] = []
     @Published private(set) var busy = false
-    @Published private(set) var status = "在抖音复制链接后回到这里，自动保存到 iPhone 相册。"
+    @Published private(set) var status = "在抖音复制链接后回到这里，自动下载到 App。"
     @Published private(set) var isError = false
     @Published private(set) var cookieRevision = 0
     @Published private(set) var diagnostics: [String] = []
@@ -177,31 +177,82 @@ final class VideoStore: ObservableObject {
     private(set) var savedThisOperation = 0
     private var preferLive: Bool { UserDefaults.standard.object(forKey: "preferLive") as? Bool ?? true }
     private var askAgain: Bool { UserDefaults.standard.object(forKey: "askAgain") as? Bool ?? true }
-    private var historyEnabled: Bool { UserDefaults.standard.object(forKey: "historyEnabled") as? Bool ?? true }
-    private static let historyURL = URL.cachesDirectory.appendingPathComponent("DouCun-recent.plist")
+    private static let legacyURL = URL.cachesDirectory.appendingPathComponent("DouCun-recent.plist")
+    private static let historyURL = URL.applicationSupportDirectory.appendingPathComponent("DouCun/recent.plist")
     @Published private(set) var recent = RecentSaves()
     @Published private(set) var historyWarning = ""
+    @Published private(set) var cacheBytes: Int64 = 0
     private var videoSeconds: Int?
+    private var cacheGeneration = 0
+    private var needsHistoryLoad = true
 
-    func clearHistory() {
-        recent = RecentSaves()
-        persistHistory()
+    func clearHistory() { refreshCache(clear: true, forget: true) }
+
+    private func persistHistory(_ index: RecentSaves) throws {
+        try index.write(to: Self.historyURL)
+        if FileManager.default.fileExists(atPath: Self.legacyURL.path) {
+            try FileManager.default.removeItem(at: Self.legacyURL)
+        }
+        historyWarning = ""
     }
 
-    private func persistHistory() {
-        do {
-            try recent.write(to: Self.historyURL)
-            historyWarning = ""
-        } catch {
-            historyWarning = recent.entries.isEmpty ? "未能清理本地记录，请重试。" : "最近记录未能写入缓存。"
+    func refreshCache(clear: Bool = false, forget: Bool = false) {
+        guard !busy else { return }
+        if needsHistoryLoad && !forget {
+            let file = FileManager.default.fileExists(atPath: Self.historyURL.path) ? Self.historyURL : Self.legacyURL
+            do {
+                if FileManager.default.fileExists(atPath: file.path) {
+                    recent = try PropertyListDecoder().decode(RecentSaves.self, from: Data(contentsOf: file))
+                }
+                needsHistoryLoad = false
+                historyWarning = ""
+            } catch {
+                // A protected or damaged index must never turn a sweep into a full deletion.
+                historyWarning = "暂时无法读取最近保存，已暂停缓存清理，请解锁后重试。"
+                return
+            }
+        }
+        var index = forget ? RecentSaves() : recent
+        let changed = index.expire(days: RecentMediaCache.days, clear: clear)
+        if changed || forget || FileManager.default.fileExists(atPath: Self.legacyURL.path) {
+            do { try persistHistory(index); recent = index; needsHistoryLoad = false }
+            catch { historyWarning = "最近保存记录未能更新，请检查空间后重试。"; return }
+        }
+        sweepCache()
+    }
+
+    private func sweepCache() {
+        cacheGeneration += 1
+        let token = cacheGeneration
+        let names = Set(recent.entries.flatMap { $0.cache?.names ?? [] })
+        let covers = recent.entries.reduce(Int64(0)) { $0 + Int64($1.cover?.count ?? 0) }
+        RecentMediaCache.io.async {
+            let bytes = try? RecentMediaCache.local.sweep(keeping: names)
+            Task { @MainActor [weak self] in
+                guard let self, token == self.cacheGeneration else { return }
+                if let bytes { self.cacheBytes = bytes + covers }
+                else { self.historyWarning = "缓存清理未完成，请稍后重试。" }
+            }
         }
     }
 
-    private func remember(_ candidate: VideoCandidate, key: String, live: Bool, assetID: String?, motionVideo: Bool = false) {
-        guard historyEnabled, let work = currentWorkID else { return }
-        recent.add(work: work, key: key, cover: thumbnails[key]?.jpegData(compressionQuality: 0.72),
-                   video: motionVideo || candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil, live: live, assetID: assetID, position: candidate.albumIndex ?? candidate.imageIndex)
-        persistHistory()
+    private func remember(_ candidate: VideoCandidate, key: String, live: Bool, copy: RecentMediaCache.Copy?, motionVideo: Bool) throws {
+        guard let copy, let work = currentWorkID else { throw MediaOperationError(message: "未能建立缓存记录，请重新下载。") }
+        var index = recent
+        index.add(work: work, key: key, cover: nil,
+                  video: motionVideo || candidate.kind == .video, duration: candidate.kind == .video ? videoSeconds : nil,
+                  live: live, position: candidate.albumIndex ?? candidate.imageIndex, now: copy.saved, cache: copy)
+        index.expire(days: RecentMediaCache.days)
+        try persistHistory(index)
+        recent = index
+        sweepCache()
+    }
+
+    func cached(_ key: String) -> RecentSaves.Entry? {
+        guard let entry = recent.entries.first(where: { $0.keys.contains(key) && $0.cache != nil }),
+              RecentMediaCache.local.resolve(entry.cache) != nil,
+              !entry.live || RecentMediaCache.local.resolve(entry.cache, motion: true) != nil else { return nil }
+        return entry
     }
 
     private(set) var motionVideoCount = 0
@@ -254,13 +305,13 @@ final class VideoStore: ObservableObject {
 
     func isFullySaved(_ candidate: VideoCandidate) -> Bool {
         let key = itemKey(candidate)
-        return ledger.contains(key) && (!preferLive || !candidate.hasPairedVideo || ledger.containsLivePhoto(key) || ledger.motionItemKeys.contains(key))
+        guard let entry = cached(key) else { return false }
+        return !preferLive || !candidate.hasPairedVideo || entry.live || entry.isVideo || ledger.motionItemKeys.contains(key)
     }
 
     init() {
         ShareStorage.cleanAfterRelaunch()
-        if historyEnabled { recent = RecentSaves.load(from: Self.historyURL) }
-        else { clearHistory() }
+        refreshCache()
         TransferFiles.cleanupAbandoned()
         loadLedger()
         loadPendingSave()
@@ -350,7 +401,7 @@ final class VideoStore: ObservableObject {
     }
 
     private func recordSuccessfulSave(_ key: String, livePhoto: Bool = false, motion: Bool = false) {
-        // Must happen immediately after Photos succeeds, even if cancellation arrived during its transaction.
+        // Must happen immediately after the cache write succeeds, even if cancellation arrived during its transaction.
         if livePhoto { ledger.recordLivePhoto(key) }
         else if motion { ledger.recordMotion(key) }
         else { ledger.record(key) }
@@ -397,7 +448,7 @@ final class VideoStore: ObservableObject {
         return result == url ? nil : result
     }
 
-    /// One user-intended operation: link -> parse -> verified temporary media -> Photos.
+    /// One user-intended operation: link -> parse -> verified temporary media -> recent cache.
     func saveLink(_ text: String, using browser: BrowserModel, automatic: Bool, recovery: PendingAlbumSave? = nil) {
         guard !busy else { return }
         let url: URL
@@ -408,7 +459,7 @@ final class VideoStore: ObservableObject {
         resetSelection(for: url)
         resolutionRetry = recovery
         if automatic && !ledgerHealthy {
-            notify("防重复记录暂不可用，已暂停自动保存。请用“保存到相册”按钮手动处理。", error: true)
+            notify("防重复记录暂不可用，已暂停自动保存。请用“下载到 App”按钮手动处理。", error: true)
             writeDebugReport(); return
         }
         debugSaveRequests += 1
@@ -420,11 +471,10 @@ final class VideoStore: ObservableObject {
         operation = Task {
             defer { finishOperation() }
             do {
-                try await requestPhotosPermission()
                 try Task.checkCancellation()
                 isResolving = true
                 stage = .parsing
-                notify("正在解析作品，成功后自动保存到相册…")
+                notify("正在解析作品，成功后自动下载到 App…")
                 try await resolveMedia(url, using: browser)
                 try await completeMotionIfNeeded()
                 try Task.checkCancellation()
@@ -439,7 +489,7 @@ final class VideoStore: ObservableObject {
                 guard !selected.isEmpty else { throw DouCunError.noVideo }
                 if askAgain && recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
-                        message: "本 App 记录这条作品已保存过。如已从相册删除，或确实需要另一份，可以再次保存。")
+                        message: "这条作品已在 App 内，重新下载会替换原缓存。")
                     notify("这条作品已保存过。确认后可再保存一份；自动流程不会重复写入。")
                     return
                 }
@@ -563,7 +613,7 @@ final class VideoStore: ObservableObject {
         if let lastMessage { diagnostics.append("直接请求提示：" + lastMessage) }
         try Task.checkCancellation()
         usedAutomaticWeb = true
-        notify("正在自动网页解析…不需要打开网页，完成后直接存相册。")
+        notify("正在自动网页解析…不需要打开网页，完成后存入 App。")
         do {
             let browserPage = originalSlidesPage ?? pageURL ?? url
             pageURL = browserPage
@@ -666,7 +716,7 @@ final class VideoStore: ObservableObject {
         guard !busy, !selected.isEmpty, let workID = currentWorkID else { return }
         if askAgain && confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
             resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
-                message: "这些项目已保存过。再次保存会在相册中新建副本；若你已经删除相册中的原副本，可确认重新保存。")
+                message: "这些项目已在 App 内，重新下载会替换原缓存。")
             return
         }
         if !recovering { pendingSave = nil; resolutionRetry = nil }
@@ -674,7 +724,7 @@ final class VideoStore: ObservableObject {
         beginOperation()
         operation = Task {
             defer { finishOperation() }
-            do { try await requestPhotosPermission(); try Task.checkCancellation(); try await performSaveBatch(selected, force: force) }
+            do { try Task.checkCancellation(); try await performSaveBatch(selected, force: force) }
             catch is CancellationError { reportCancellation() }
             catch let error as URLError where error.code == .cancelled { reportCancellation() }
             catch {
@@ -695,7 +745,7 @@ final class VideoStore: ObservableObject {
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
         livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
-        notify("正在准备保存到 iPhone 相册…")
+        notify("正在准备下载到 App…")
     }
 
     private func finishOperation() {
@@ -731,6 +781,7 @@ final class VideoStore: ObservableObject {
         if !interrupted { SystemTransfers.shared.discardCompleted() }
         if !interrupted || userPaused { BackgroundSaveScheduler.shared.clear() }
         busy = false; isResolving = false; batchProgress = nil; operation = nil
+        refreshCache()
         writeDebugReport()
         if let browser = recoveryBrowser {
             Task { [weak self] in
@@ -745,10 +796,10 @@ final class VideoStore: ObservableObject {
 
     private func reportCancellation() {
         if pauseRequested {
-            if pendingSave?.isComplete == true { notify("本次已保存到相册 \(savedThisOperation) 项，临时文件已清理。") }
+            if pendingSave?.isComplete == true { notify("本次已存入 App \(savedThisOperation) 项，临时文件已清理。") }
             return
         }
-        notify("已取消。本次已保存相册 \(savedThisOperation) 项，跳过已保存 \(skippedThisOperation) 项；可用相册按钮继续未完成项目。")
+        notify("已取消。本次已存入 App \(savedThisOperation) 项，跳过已保存 \(skippedThisOperation) 项；可用下载按钮继续未完成项目。")
     }
 
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
@@ -767,7 +818,7 @@ final class VideoStore: ObservableObject {
             transferringKey = key
             stage = .downloading
             SaveFeedback.shared.change(.downloading, item: batchProgress)
-            notify("正在保存\(candidate.kind == .image ? "图片" : "视频")到 iPhone 相册…可切换 App，系统允许时会在后台继续。")
+            notify("正在保存\(candidate.kind == .image ? "图片" : "视频")到 App…可切换 App，系统允许时会在后台继续。")
             do {
                 #if DEBUG && targetEnvironment(simulator)
                 let args = ProcessInfo.processInfo.arguments
@@ -776,8 +827,10 @@ final class VideoStore: ObservableObject {
                     throw MediaOperationError(message: "模拟器验收注入的单项失败。")
                 }
                 #endif
-                let (outcome, assetID) = try await downloadAndSave(candidate, key: key, preserveExistingStatic: !force && ledger.contains(key))
-                // Never check cancellation between confirmed Photos success and recording it.
+                let (outcome, copy) = try await downloadAndSave(candidate, key: key, preserveExistingStatic: !force && cached(key) != nil)
+                if outcome != .existingStatic {
+                    try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
+                }
                 switch outcome {
                 case .live:
                     recordSuccessfulSave(key, livePhoto: true); savedThisOperation += 1; livePhotoSavedCount += 1
@@ -797,7 +850,6 @@ final class VideoStore: ObservableObject {
                 case .existingStatic:
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
-                if outcome != .existingStatic { remember(candidate, key: key, live: outcome == .live, assetID: assetID, motionVideo: outcome == .motionVideo) }
                 markProcessed(key)
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
@@ -821,7 +873,7 @@ final class VideoStore: ObservableObject {
         if savedThisOperation == 0 && failedThisOperation == 0 && skippedThisOperation > 0 && staticFallbackCount == 0 && !motionInspectionIncomplete && mediaAvailabilityWarning == nil {
             notify("这些项目已保存过，本次已跳过。")
         } else {
-            notify("已保存到相册 \(savedThisOperation) 项" + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
+            notify("已存入 App \(savedThisOperation) 项" + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
                    (skippedThisOperation > 0 ? "，跳过已保存 \(skippedThisOperation) 项" : "") +
                    (staticFallbackCount > 0 ? "；\(staticFallbackCount) 项实况未完成，已保留静态照片，可重试实况。" : "") +
                    (motionInspectionIncomplete ? "；网页动态检测未完成，本次仅按已取得的静态资源保存，可手动处理后重试。" : "") +
@@ -831,7 +883,7 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, String?) {
+    private func downloadAndSave(_ candidate: VideoCandidate, key: String, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, RecentMediaCache.Copy?) {
         let file = try await downloadValidated(candidate)
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
@@ -839,7 +891,7 @@ final class VideoStore: ObservableObject {
             if let thumbnail { thumbnails[key] = UIImage(cgImage: thumbnail) }
         }
         videoSeconds = nil
-        if file.kind == .video && historyEnabled {
+        if file.kind == .video {
             stage = .preparing
             let preview = await Task.detached(priority: .utility) { () -> (CGImage?, Int?) in
                 let asset = AVURLAsset(url: file.url)
@@ -861,14 +913,16 @@ final class VideoStore: ObservableObject {
                     defer { TransferFiles.remove(video.url) }
                     try Task.checkCancellation()
                     do {
-                        let id = try await saveLivePhotoPair(photo: file, video: video)
+                        let pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url)
+                        defer { TransferFiles.remove(pair.photoURL); TransferFiles.remove(pair.videoURL) }
+                        let id = try await writeResource(pair.photoURL, motion: pair.videoURL)
                         diagnostics.append("Live Photo 配对写入完成。")
                         return (.live, id)
                     } catch is CancellationError { throw CancellationError() }
                     catch let error as URLError where error.code == .cancelled { throw CancellationError() }
                     catch {
                         diagnostics.append("实况配对失败，尝试保留原动态视频：\(error.localizedDescription)")
-                        let id = try await writeResource(video.url, kind: .video)
+                        let id = try await writeResource(video.url)
                         return (.motionVideo, id)
                     }
                 }
@@ -885,24 +939,27 @@ final class VideoStore: ObservableObject {
         stage = .preparing
         let resource = try await Task.detached(priority: .utility) { try ImageSupport.photosResource(file) }.value
         defer { if resource != file.url { TransferFiles.remove(resource) } }
-        let identifier = try await writeResource(resource, kind: file.kind)
+        let identifier = try await writeResource(resource)
         if file.kind == .image, ["png", "gif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
             return (.animated, identifier)
         }
         return (attemptedMotion ? .staticFallback : .standard, identifier)
     }
 
-    @discardableResult
-    private func writeResource(_ resource: URL, kind: MediaKind) async throws -> String? {
+    private func writeResource(_ resource: URL, motion: URL? = nil) async throws -> RecentMediaCache.Copy {
         try Task.checkCancellation()
+        guard !needsHistoryLoad else { throw MediaOperationError(message: "暂时无法读取最近保存，请解锁后重试。") }
         stage = .writing
-        var identifier: String?
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCreationRequest.forAsset()
-            request.addResource(with: kind == .image ? .photo : .video, fileURL: resource, options: nil)
-            identifier = request.placeholderForCreatedAsset?.localIdentifier
+        let cover = transferringKey.flatMap { thumbnails[$0]?.jpegData(compressionQuality: 0.72) }
+        do {
+            return try await withCheckedThrowingContinuation { continuation in
+                RecentMediaCache.io.async {
+                    continuation.resume(with: Result { try RecentMediaCache.local.store(resource, motion: motion, cover: cover) })
+                }
+            }
+        } catch {
+            throw MediaOperationError(message: "无法存入 App，请检查剩余空间或调高「最近保存」的缓存上限后重试。")
         }
-        return identifier
     }
 
     private func motionResource(for photo: TemporaryMedia, candidate: VideoCandidate) async throws -> TemporaryMedia? {
@@ -940,6 +997,7 @@ final class VideoStore: ObservableObject {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
     private func saveLivePhotoPair(photo: TemporaryMedia, video: TemporaryMedia) async throws -> String? {
         stage = .preparing
         let resources = try await LivePhotoBuilder.prepare(photoURL: photo.url, videoURL: video.url)
@@ -960,6 +1018,8 @@ final class VideoStore: ObservableObject {
         // Do not throw after a successful commit; that could trigger a duplicate static fallback.
         return createdIdentifier
     }
+
+    #endif
 
     private func validateVideo(_ url: URL) async throws {
         let asset = AVURLAsset(url: url)
@@ -1073,6 +1133,7 @@ final class VideoStore: ObservableObject {
         throw lastError
     }
 
+    #if DEBUG && targetEnvironment(simulator)
     private func requestPhotosPermission() async throws {
         let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard authorization == .authorized || authorization == .limited else {
@@ -1081,6 +1142,8 @@ final class VideoStore: ObservableObject {
         }
         needsPhotosPermission = false
     }
+
+    #endif
 
     private func transferKey(_ job: PendingAlbumSave, _ key: String) -> String {
         "\(Int64(job.createdAt.timeIntervalSince1970 * 1000))|\(key)"
@@ -1108,7 +1171,7 @@ final class VideoStore: ObservableObject {
         guard backgroundTaskID == .invalid, !scheduledBackgroundWork else { return }
         let token = UUID()
         backgroundToken = token
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "DouCun.SaveToPhotos") { [weak self] in
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "DouCun.Download") { [weak self] in
             Task { @MainActor in
                 guard let self, self.backgroundToken == token else { return }
                 self.pauseForBackground()
@@ -1235,7 +1298,7 @@ final class VideoStore: ObservableObject {
         pendingSave = nil; persistPendingSave()
         operation?.cancel(); downloader.cancel()
         if !busy {
-            notify("已放弃未完成的保存，已存入相册的项目会保留。")
+            notify("已放弃未完成的保存，已下载的项目会保留。")
             completeScheduledWorkIfIdle()
         }
         writeDebugReport()
@@ -1284,8 +1347,7 @@ final class VideoStore: ObservableObject {
     }
 
     func runScheduledBackground(using browser: BrowserModel, completion: @escaping (Bool) -> Void) {
-        guard !scheduledBackgroundWork, hasWorkForBackground, !busy,
-              [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .addOnly)) else {
+        guard !scheduledBackgroundWork, hasWorkForBackground, !busy else {
             completion(false); return
         }
         scheduledBackgroundWork = true; scheduledCompletion = completion; recoveryBrowser = browser

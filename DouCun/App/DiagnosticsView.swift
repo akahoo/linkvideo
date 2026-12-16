@@ -16,7 +16,7 @@ struct SaveStageProgress: View {
     }
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(Array(["解析", "下载", "存入相册"].enumerated()), id: \.offset) { index, title in
+            ForEach(Array(["解析", "下载", "存入 App"].enumerated()), id: \.offset) { index, title in
                 Label(title, systemImage: position > index ? "checkmark.circle.fill" : (position == index ? "circle.inset.filled" : "circle"))
                     .font(.caption.weight(position == index ? .semibold : .regular))
                     .foregroundStyle(position >= index ? palette.accent(scheme) : Color.secondary)
