@@ -1,6 +1,6 @@
 import Foundation
 
-/// Aggregate only predefined fields. Raw errors, page text, IDs and URLs never enter the journal.
+/// Only public work identifiers and short links are retained, never raw input or media requests.
 struct FailureLog: Codable, Equatable {
     struct Signature: Codable, Equatable {
         let build: String
@@ -11,6 +11,8 @@ struct FailureLog: Codable, Equatable {
         let images: Int
         let videos: Int
         let failed: Int
+        var link: String?
+        var shortLink: String?
     }
     struct Group: Codable, Equatable {
         let issue: Signature
@@ -45,7 +47,30 @@ struct FailureLog: Codable, Equatable {
         groups = Array(groups.prefix(50))
     }
 
-    mutating func record(_ issue: Signature, now: Date = Date()) {
+    private static func publicLink(_ url: URL?) -> String? {
+        guard let url, ShareLink.isAllowedPage(url),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let path = parts.percentEncodedPath
+        if url.host?.lowercased() == "v.douyin.com",
+           path.range(of: #"^/[a-zA-Z0-9_-]{1,128}/?$"#, options: .regularExpression) != nil {
+            return "https://v.douyin.com" + path
+        }
+        guard let id = AlbumSavePolicy.workID(from: url), id.count >= 10 else { return nil }
+        let segments = url.pathComponents.filter { $0 != "/" }
+        let route = segments.dropLast().last?.lowercased() ?? ""
+        var kind = "video"
+        if ["video","note","slides"].contains(route) {
+            guard segments.last == id else { return nil }
+            kind = route
+        }
+        return "https://www.douyin.com/\(kind)/\(id)"
+    }
+
+    mutating func record(_ signature: Signature, page: URL? = nil, input: URL? = nil, now: Date = Date()) {
+        var issue = signature
+        let original = Self.publicLink(input)
+        issue.link = Self.publicLink(page) ?? original
+        issue.shortLink = original != issue.link && original?.hasPrefix("https://v.douyin.com/") == true ? original : nil
         prune(now: now)
         let count = groups.first(where: { $0.issue == issue })?.count ?? 0
         groups.removeAll { $0.issue == issue }
@@ -57,7 +82,10 @@ struct FailureLog: Codable, Equatable {
         let formatter = ISO8601DateFormatter()
         return (["DouCun 故障汇总 · 最近 30 天内出现的类别"] + groups.map { group in
             let s = group.issue
-            return "\(formatter.string(from: group.last)) · \(s.build) · iOS \(s.system)\n\(s.stage) / \(s.reason) × \(group.count) · 网页回退 \(s.web ? "是" : "否") · 图 \(s.images) / 视频 \(s.videos) / 失败项 \(s.failed)"
+            var entry = "\(formatter.string(from: group.last)) · \(s.build) · iOS \(s.system)\n\(s.stage) / \(s.reason) × \(group.count) · 网页回退 \(s.web ? "是" : "否") · 图 \(s.images) / 视频 \(s.videos) / 失败项 \(s.failed)"
+            if let link = s.link { entry += "\n作品链接 " + link }
+            if let shortLink = s.shortLink { entry += "\n分享短链 " + shortLink }
+            return entry
         }).joined(separator: "\n\n")
     }
 }

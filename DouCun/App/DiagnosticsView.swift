@@ -70,14 +70,15 @@ final class FailureJournal: ObservableObject {
     }
 
     func record(stage: SaveStage, permission: Bool, live: Bool, web: Bool,
-                images: Int, videos: Int, failed: Int, messages: [String]) {
+                images: Int, videos: Int, failed: Int, messages: [String], page: URL?, input: URL?) {
         guard enabled else { return }
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         let reason = FailureLog.classify(messages, permission: permission, live: live)
         log.record(.init(build: version + " (" + build + ")", system: UIDevice.current.systemVersion,
-                         stage: stage.rawValue, reason: reason, web: web, images: images, videos: videos, failed: failed))
+                         stage: stage.rawValue, reason: reason, web: web, images: images, videos: videos, failed: failed),
+                   page: page, input: input)
         persist()
         if connected { dirty = true; exportIfNeeded() }
     }
@@ -208,7 +209,7 @@ struct DiagnosticsSection: View {
             if !journal.exportStatus.isEmpty { Text(journal.exportStatus).font(.caption) }
             if !journal.localWarning.isEmpty { Text(journal.localWarning).font(.caption) }
         } header: { Text("故障记录") } footer: {
-            Text("本机保留最近 30 天内出现的 50 类失败。仅记录版本、时间、阶段、类别与数量，不含作品链接、编号或媒体。选择文件夹后，已有和后续汇总将自动写入同一份文本文件。可选择个人 iCloud 云盘同步到 Mac。")
+            Text("本机保留最近 30 天内的 50 组故障。新记录包含对应的作品链接和可识别的分享短链，长按可复制。分享和自动导出的汇总也包含这些链接，请留意文件夹的访问权限。")
         }.disabled(journal.writing)
     }
 }

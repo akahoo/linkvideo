@@ -2,17 +2,19 @@
 
 复制抖音分享链接，回到 DouCun，自动将视频、图片和图集保存到系统相册。链接在本机解析，无需第三方解析服务。
 
-**3.2.4（Build 41）** · 支持 iOS / iPadOS 16 及以上
+**3.3.0（Build 42）** · 支持 iOS / iPadOS 16 及以上
 
-[下载 IPA](releases/v3.2.4-build41/DouCun-v41-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.2.4-build41)
+[下载 IPA](releases/v3.3.0-build42/DouCun-v42-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.3.0-build42)
 
 IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-**Android 1.2.1（Build 5）** · Android 10 及以上
+**Android 1.3.0（Build 6）** · Android 10 及以上
 
-[下载 APK](releases/android-v5/DouCun-Android-v5.apk?raw=true) · [安装包校验值](releases/android-v5/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+[下载 APK](releases/android-v6/DouCun-Android-v6.apk?raw=true) · [安装包校验值](releases/android-v6/SHA256SUMS.txt) · [Android 说明](Android/README.md)
 
 下载 APK 即可安装或覆盖升级。保存视频时优先使用普通播放地址，跳过已知的水印接口。支持更多抖音视频分发地址。单个视频遇到受限跳转时可自动刷新地址，失败时会单独提示。分享到微信时自动生成兼容视频副本。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片同时保留独立视频，播放效果取决于系统相册。
+
+两端均可在“设置 → 故障记录”查看并复制对应的作品链接。分享和自动导出的汇总也会包含这些链接。
 
 ## iOS 功能介绍
 

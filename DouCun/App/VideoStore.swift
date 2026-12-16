@@ -616,7 +616,7 @@ final class VideoStore: ObservableObject {
             journal.record(stage: .parsing, permission: false, live: false, web: true,
                            images: discovered.filter { $0.kind == .image }.count,
                            videos: discovered.filter { $0.kind == .video }.count,
-                           failed: 0, messages: [status])
+                           failed: 0, messages: [status], page: page, input: inputPage)
             writeDebugReport()
         }
     }
@@ -718,7 +718,8 @@ final class VideoStore: ObservableObject {
             journal.record(stage: failedStage, permission: needsPhotosPermission,
                            live: staticFallbackCount > 0 || motionInspectionIncomplete,
                            web: usedAutomaticWeb, images: imageCandidates.count, videos: videoCandidates.count,
-                           failed: failedThisOperation, messages: [status] + diagnostics.suffix(16).reversed())
+                           failed: failedThisOperation, messages: [status] + diagnostics.suffix(16).reversed(),
+                           page: pageURL, input: inputPage)
         }
         if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active &&
             (UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true) {
