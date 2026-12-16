@@ -770,14 +770,25 @@ public class Main extends Activity {
         if(preparingShare||movieShare!=null||selected.isEmpty())return;
         ArrayList<JSONObject> snapshot=new ArrayList<>(selected.values());
         preparingShare=true;
-        AlertDialog wait=dialog("保存到本地相册").setMessage("正在写入 "+snapshot.size()+" 项…").setCancelable(false).show();
+        AlertDialog wait=dialog("保存到本地相册").setMessage("正在检查相册中的 "+snapshot.size()+" 项…").setCancelable(false).show();
         MediaCache.maintenance.execute(()->{
-            String message;
-            try{media.saveToAlbum(snapshot);message="已保存到本地相册 "+snapshot.size()+" 项";}
+            String message;int saved=-1;
+            try{
+                saved=media.saveToAlbum(snapshot);
+                int existing=snapshot.size()-saved;
+                message=saved==0?"系统相册里已有全部所选内容，无需重复保存。":
+                    existing>0?"系统相册里已有 "+existing+" 项，已补存缺少的 "+saved+" 项。":"已保存到本地相册 "+saved+" 项";
+            }
             catch(FileNotFoundException missing){message=missing.getMessage();}
-            catch(Exception failed){message="相册写入失败，请检查可用空间后重试";}
+            catch(Exception failed){message="无法检查或写入相册，请检查可用空间和权限后重试。";}
             String result=message;
-            runOnUiThread(()->{preparingShare=false;if(!isDestroyed()){wait.dismiss();toast(result);}});
+            int count=saved;
+            runOnUiThread(()->{
+                preparingShare=false;if(isDestroyed()||isFinishing())return;
+                wait.dismiss();
+                if(count==snapshot.size())toast(result);
+                else dialog(count<=0?"保存失败":"已补存到相册").setMessage(result).setPositiveButton("好",null).show();
+            });
         });
     }
     boolean expired(JSONObject item){

@@ -1,7 +1,9 @@
 package cn.lokmir.doucun;
 
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
+import android.database.Cursor;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 import android.net.Uri;
@@ -109,20 +111,58 @@ final class MediaCache {
         }catch(Exception unavailable){ /* Deleted, inaccessible or revoked. */ }
         throw new FileNotFoundException();
     }
+    private static byte[] digest(InputStream input)throws IOException{
+        if(input==null)throw new IOException("无法读取相册文件");
+        try(InputStream stream=input){
+            java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer=new byte[65536];int n;
+            while((n=stream.read(buffer))!=-1)hash.update(buffer,0,n);
+            return hash.digest();
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
+    }
+    // Query the current, visible library on each explicit export. Equal file sizes alone
+    // are insufficient, so compare content before skipping a file.
+    private boolean alreadySaved(File source,boolean video,List<File> batch)throws IOException{
+        ContentResolver cr=db.context.getContentResolver();
+        Uri collection=video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        byte[] hash=null;
+        for(File other:batch)if(other.length()==source.length()){
+            if(hash==null)hash=digest(new FileInputStream(source));
+            if(Arrays.equals(hash,digest(new FileInputStream(other))))return true;
+        }
+        String filter=MediaStore.MediaColumns.SIZE+"=? AND "+MediaStore.MediaColumns.IS_PENDING+"=0";
+        try(Cursor rows=cr.query(collection,new String[]{MediaStore.MediaColumns._ID},filter,
+            new String[]{String.valueOf(source.length())},null)){
+            if(rows==null)throw new IOException("相册暂不可用");
+            while(rows.moveToNext()){
+                Uri uri=ContentUris.withAppendedId(collection,rows.getLong(0));
+                if(hash==null)hash=digest(new FileInputStream(source));
+                try{
+                    if(Arrays.equals(hash,digest(cr.openInputStream(uri))))return true;
+                }catch(FileNotFoundException removed){ /* deleted since query */ }
+            }
+        }
+        return false;
+    }
     // Only the explicit gallery action calls MediaStore. Roll back our own new rows on failure.
-    void saveToAlbum(List<JSONObject> selection)throws IOException{
+    int saveToAlbum(List<JSONObject> selection)throws IOException{
         ContentResolver cr=db.context.getContentResolver();
         ArrayList<File> sources=new ArrayList<>();
-        for(JSONObject item:selection){
+        ArrayList<JSONObject> missing=new ArrayList<>();
+        for(int i=0;i<selection.size();i++){
+            JSONObject item=selection.get(i);
             File source=find(item,System.currentTimeMillis());
-            if(source==null)throw new FileNotFoundException("第 "+(sources.size()+1)+" 项没有可用缓存，请重新下载");
+            if(source==null)throw new FileNotFoundException("第 "+(i+1)+" 项没有可用缓存，请重新下载");
+            if(alreadySaved(source,item.optBoolean("video"),sources))continue;
+            missing.add(item);
             sources.add(source);
         }
+        if(missing.isEmpty())return 0;
         ArrayList<Uri> created=new ArrayList<>();
         try{
             for(int i=0;i<sources.size();i++){
                 File file=sources.get(i);
-                boolean video=selection.get(i).optBoolean("video");
+                boolean video=missing.get(i).optBoolean("video");
                 String ext=file.getName().substring(file.getName().lastIndexOf('.')+1);
                 String mime=mime(ext);
                 if(mime==null||!mime.startsWith(video?"video/":"image/"))throw new IOException();
@@ -135,12 +175,13 @@ final class MediaCache {
                 if(target==null)throw new IOException();
                 created.add(target);
                 try(OutputStream out=cr.openOutputStream(target)){
-                    if(out==null||Files.copy(file.toPath(),out)!=selection.get(i).optLong("cacheBytes"))throw new IOException();
+                    if(out==null||Files.copy(file.toPath(),out)!=missing.get(i).optLong("cacheBytes"))throw new IOException();
                 }
             }
             ContentValues done=new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING,0);
             for(Uri target:created)if(cr.update(target,done,null,null)!=1)throw new IOException();
+            return created.size();
         }catch(Exception e){
             for(Uri target:created)try{cr.delete(target,null,null);}catch(Exception ignored){}
             throw new IOException(e);

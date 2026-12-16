@@ -38,7 +38,12 @@ public class MediaCacheTest {
             int published;
             public boolean onCreate(){return true;}
             public String getType(Uri uri){return "video/mp4";}
-            public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String o){return null;}
+            public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String o){
+                android.database.MatrixCursor result=new android.database.MatrixCursor(p);
+                for(int i=0;i<rows.size();i++)if(rows.get(i).exists()&&rows.get(i).length()==Long.parseLong(a[0]))
+                    result.addRow(new Object[]{i});
+                return result;
+            }
             public Uri insert(Uri uri,android.content.ContentValues values){
                 assertEquals(Integer.valueOf(1),values.getAsInteger("is_pending"));
                 assertEquals("video/mp4",values.getAsString("mime_type"));
@@ -47,6 +52,8 @@ public class MediaCacheTest {
                 return android.content.ContentUris.withAppendedId(uri,rows.size()-1);
             }
             public android.os.ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
+                if("r".equals(mode))return android.os.ParcelFileDescriptor.open(rows.get((int)android.content.ContentUris.parseId(uri)),
+                    android.os.ParcelFileDescriptor.MODE_READ_ONLY);
                 return android.os.ParcelFileDescriptor.open(rows.get((int)android.content.ContentUris.parseId(uri)),
                     android.os.ParcelFileDescriptor.MODE_WRITE_ONLY|android.os.ParcelFileDescriptor.MODE_CREATE|android.os.ParcelFileDescriptor.MODE_TRUNCATE);
             }
@@ -62,14 +69,25 @@ public class MediaCacheTest {
         {
             Transfer transfer=Robolectric.buildService(Transfer.class).create().get();transfer.db=db;
             File a=transfer.cacheDownload(album("selected"),"video/mp4");
-            File b=transfer.cacheDownload(album("other"),"video/mp4");
+            File b=transfer.cacheDownload(album("another!"),"video/mp4");
             assertEquals(0,album.rows.size());
             JSONObject item=new JSONObject().put("video",true);
             MediaCache.attach(item,a,now);
-            media.saveToAlbum(java.util.Collections.singletonList(item));
+            assertEquals(1,media.saveToAlbum(java.util.Collections.singletonList(item)));
             assertEquals(1,album.rows.size());assertEquals(1,album.published);
             assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(0).toPath()));
             assertTrue(a.exists()&&b.exists());
+            JSONObject next=new JSONObject().put("video",true);
+            MediaCache.attach(next,b,now);
+            java.util.List<JSONObject> both=java.util.Arrays.asList(item,next);
+            assertEquals(0,media.saveToAlbum(java.util.Collections.singletonList(item)));
+            assertEquals(1,media.saveToAlbum(both));
+            assertEquals(2,album.published);
+            assertEquals(0,media.saveToAlbum(both));
+            assertTrue(album.rows.get(0).delete());
+            assertEquals(1,media.saveToAlbum(both));
+            assertEquals(3,album.published);
+            assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(2).toPath()));
         }
     }
     @Test public void mp4IsPreservedForSharingEvenWithoutSystemMimeMap()throws Exception{
