@@ -26,6 +26,44 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
+    @Test public void onlyExplicitExportCreatesSelectedAlbumRows()throws Exception{
+        class Album extends android.content.ContentProvider {
+            java.util.ArrayList<File> rows=new java.util.ArrayList<>();
+            int published;
+            public boolean onCreate(){return true;}
+            public String getType(Uri uri){return "video/mp4";}
+            public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String o){return null;}
+            public Uri insert(Uri uri,android.content.ContentValues values){
+                assertEquals(Integer.valueOf(1),values.getAsInteger("is_pending"));
+                rows.add(new File(db.context.getCacheDir(),"export-"+rows.size()));
+                return android.content.ContentUris.withAppendedId(uri,rows.size()-1);
+            }
+            public android.os.ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
+                return android.os.ParcelFileDescriptor.open(rows.get((int)android.content.ContentUris.parseId(uri)),
+                    android.os.ParcelFileDescriptor.MODE_WRITE_ONLY|android.os.ParcelFileDescriptor.MODE_CREATE|android.os.ParcelFileDescriptor.MODE_TRUNCATE);
+            }
+            public int update(Uri uri,android.content.ContentValues values,String s,String[] a){
+                assertEquals(Integer.valueOf(0),values.getAsInteger("is_pending"));published++;return 1;
+            }
+            public int delete(Uri uri,String s,String[] a){return 1;}
+        }
+        Album album=new Album();
+        android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="media";
+        album.attachInfo(db.context,info);
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("media",album);
+        {
+            Transfer transfer=Robolectric.buildService(Transfer.class).create().get();transfer.db=db;
+            File a=transfer.cacheDownload(album("selected"),"video/mp4");
+            File b=transfer.cacheDownload(album("other"),"video/mp4");
+            assertEquals(0,album.rows.size());
+            JSONObject item=new JSONObject().put("video",true);
+            MediaCache.attach(item,a,now);
+            media.saveToAlbum(java.util.Collections.singletonList(item));
+            assertEquals(1,album.rows.size());assertEquals(1,album.published);
+            assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(0).toPath()));
+            assertTrue(a.exists()&&b.exists());
+        }
+    }
     @Test public void retentionAndStagingSurviveDeletion()throws Exception{
         File source=album("sample");
         File cache=media.keep(source,"mp4");assertNotNull(cache);

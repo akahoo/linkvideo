@@ -42,7 +42,7 @@ public class Main extends Activity {
     boolean failed;
 
     final String[] topics={"保存设置","实况照片","外观与反馈","最近保存","故障记录","使用与隐私"};
-    final String[] details={"自动保存、重复提醒","保存动态片段","显示模式、主题色与触感","显示记录、清理封面缓存","记录失败、导出汇总","软件权限与网页会话"};
+    final String[] details={"自动下载、重复提醒","保存动态片段","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     final String[] tones={"深海青","靛蓝","莓紫"}, modes={"跟随系统","浅色","深色"};
     final ExecutorService thumbs=Executors.newFixedThreadPool(3);
     final LinkedHashMap<Uri,JSONObject> selected=new LinkedHashMap<>();
@@ -634,12 +634,13 @@ public class Main extends Activity {
         }
         show("分享");
     }
-    TextView count,send,saveLocal;
+    TextView count,send,saveLocal,albumHint;
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
         count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
+        if(albumHint!=null)albumHint.setText(n>0&&!canSave?"选中了旧版相册记录，重新下载后可导出":"长按预览 · 按勾选顺序分享");
         saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
         for(TextView t:marks.values()){t.setText("");t.setBackground(circle(0x33000000));}
         int i=0;
@@ -672,7 +673,7 @@ public class Main extends Activity {
         batch.more=action("加载更多",batch);add(batch.more,8);
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
-        footer.addView(hint,-1,dp(30));
+        albumHint=hint;footer.addView(hint,-1,dp(30));
         send=action("分享",()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());
             if(list.size()==1)dispatch(list,i==1);
@@ -746,7 +747,7 @@ public class Main extends Activity {
         box.setOnLongClickListener(v->{preview(uri,item);return true;});
     }
     void thumbnail(ImageView image,Uri uri){
-        if(isDestroyed()||!image.isAttachedToWindow())return;
+        if(isDestroyed()||!image.isAttachedToWindow()||expired(((Thumb)image).item))return;
         if(!image.getLocalVisibleRect(new Rect())){
             if(image.getTag()!=null){image.setImageDrawable(null);image.setTag(null);}
             return;
@@ -768,6 +769,7 @@ public class Main extends Activity {
             return item.optBoolean("video")?android.media.ThumbnailUtils.createVideoThumbnail(copy,size,null)
                 :android.media.ThumbnailUtils.createImageThumbnail(copy,size,null);
         }catch(Exception ignored){}
+        if("doucun".equals(uri.getScheme()))throw new FileNotFoundException();
         return getContentResolver().loadThumbnail(uri,size,null);
     }
     void preview(Uri uri,JSONObject item){
@@ -780,7 +782,7 @@ public class Main extends Activity {
             boolean[] tried={false};
             v.setOnErrorListener((m,a,b)->{
                 if(!d.isShowing())return true;
-                if(!tried[0]){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoURI(uri);});}
+                if(!tried[0]&&!"doucun".equals(uri.getScheme())){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoURI(uri);});}
                 else{d.dismiss();toast("文件不可用，请重新下载");}
                 return true;
             });
@@ -790,6 +792,7 @@ public class Main extends Activity {
                 runOnUiThread(()->{
                     if(!d.isShowing())return;
                     if(copy!=null)v.setVideoPath(copy.getPath());
+                    else if("doucun".equals(uri.getScheme())){d.dismiss();toast("缓存已过期，请重新下载");}
                     else{tried[0]=true;v.setVideoURI(uri);}
                 });
             });
@@ -813,6 +816,7 @@ public class Main extends Activity {
         File file=media.find(item,System.currentTimeMillis());
         if(file!=null)try{return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),sample);}
         catch(Exception ignored){}
+        if("doucun".equals(uri.getScheme()))throw new FileNotFoundException();
         return ImageDecoder.decodeDrawable(ImageDecoder.createSource(getContentResolver(),uri),sample);
     }
     void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),queueWx);}

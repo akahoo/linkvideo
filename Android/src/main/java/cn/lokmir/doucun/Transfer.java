@@ -110,6 +110,7 @@ public class Transfer extends Service {
         return START_NOT_STICKY;
     }
     public void onTimeout(int startId,int fgsType){halt(false);stopSelf();}
+    static class CacheProblem extends Problem {CacheProblem(String message){super(message);}}
     static class Problem extends IOException {Problem(String s){super(s);}}
     void save(JSONObject task)throws Exception{
         boolean video=task.getBoolean("video");
@@ -156,7 +157,8 @@ public class Transfer extends Service {
                     db.record(work,task.getString("id"),uri,video,duration,copy);
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
-                }catch(IOException|RuntimeException e){error=e;}
+                }catch(CacheProblem e){throw e;}
+                catch(IOException|RuntimeException e){error=e;}
             }
             throw error;
         }finally{tmp.delete();}
@@ -165,7 +167,7 @@ public class Transfer extends Service {
         if(!video&&mime.equals("image/webp")&&db.on("gif")){
             File gif=File.createTempFile("motion",".gif",getCacheDir());
             try{
-                if(Motion.gif(tmp,gif)&&!stop)return publish(gif,false,"image/gif",false);
+                if(Motion.gif(tmp,gif)&&!stop)return cacheDownload(gif,"image/gif");
             }catch(Exception e){db.fail("GIF 转换失败，保留原图");}
             finally{gif.delete();}
         }
@@ -199,21 +201,21 @@ public class Transfer extends Service {
                     cachedId=motion;
                     if(cached.length()>50L*1024*1024)throw new IOException();
                     Motion.join(photo,cached,combined);
-                    return publish(combined,false,"image/jpeg",true);
+                    return cacheDownload(combined,"image/jpeg");
                 }catch(Exception e){if(!stop)db.fail("动态照片配对失败，将分别保存");}
                 finally{combined.delete();cover.delete();}
             }
         }
-        return publish(tmp,video,mime,false);
+        return cacheDownload(tmp,mime);
     }
-    File publish(File tmp,boolean video,String mime,boolean motion)throws Exception{
+    File cacheDownload(File tmp,String mime)throws Exception{
         if(stop)throw new InterruptedIOException();
         String ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
         if(ext==null)throw new Problem("不支持的媒体格式");
         MediaCache media=new MediaCache(db);
-        if(tmp.length()>media.limitGB()*MediaCache.GB)throw new Problem("文件超过缓存上限，请调高上限后重试");
+        if(tmp.length()>media.limitGB()*MediaCache.GB)throw new CacheProblem("文件超过缓存上限，请调高上限后重试");
         File copy=media.keep(tmp,ext);
-        if(copy==null)throw new Problem("无法保存到 App，请检查可用空间");
+        if(copy==null)throw new CacheProblem("无法保存到 App，请检查可用空间");
         return copy;
     }
     void download(String raw,File file,boolean video)throws IOException{
