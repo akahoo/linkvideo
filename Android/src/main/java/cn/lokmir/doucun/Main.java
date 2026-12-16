@@ -301,7 +301,7 @@ public class Main extends Activity {
             r.addView(action("分享",()->share(null)));add(r,14);
             if(recent.length()==0)note("保存后，作品封面会出现在这里。");
             GridLayout grid=grid();
-            for(int i=0;i<Math.min(6,recent.length());i++){
+            for(int i=0;i<Math.min(12,recent.length());i++){
                 JSONArray items=recent.optJSONObject(i).optJSONArray("items");
                 cell(grid,items.optJSONObject(0),items,null);
             }
@@ -376,13 +376,24 @@ public class Main extends Activity {
                 else apply.run();
             }).show();
         });
+        option("缓存上限",media.limitGB()+" GB",()->{
+            int current=media.limitGB()==10?2:media.limitGB()==5?1:0;
+            dialog("缓存上限").setSingleChoiceItems(new String[]{"1 GB","5 GB","10 GB"},current,(d,i)->{
+                d.dismiss();
+                int limit=MediaCache.LIMITS[i];
+                Runnable apply=()->{db.p.edit().putInt("cacheGB",limit).apply();show(page);};
+                if(limit<media.limitGB())dialog("降低缓存上限？").setMessage("超过 "+limit+" GB 时将立即清除最早保存的缓存。相册原件不受影响。")
+                    .setNegativeButton("取消",null).setPositiveButton("继续",(a,b)->apply.run()).show();
+                else apply.run();
+            }).show();
+        });
         usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
         measureCache(false,false);
         option("清除所有缓存","",()->confirmCache(false,false));
         option("清空最近记录与缓存","",()->confirmCache(true,false));
-        if(db.on("cacheMiss"))note("部分文件未能缓存，请检查剩余空间。相册保存不受影响。");
-        note("开启后，新保存的图片和视频会在本机保留一份。预览和分享优先读取相册，原件不可用时使用缓存。按保存时间到期清理。分享临时文件单独清理。");
-        note("首页显示最近 6 组。分享页保留最近 20 组及仍有缓存的作品。关闭最近保存会清除记录和缓存。");
+        if(db.on("cacheMiss"))note("部分文件未能缓存，请检查缓存上限和剩余空间。相册保存不受影响。");
+        note("开启后，新保存的图片和视频会在本机保留一份。预览和分享优先用缓存，缺失时尝试相册。按保存时间到期清理。分享临时文件单独清理。");
+        note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭最近保存会清除记录和缓存。");
     }
     void clear(String name,String key){
         option(name,"",()->dialog(name).setMessage("清除本机记录，不影响相册和防重复记录。").setNegativeButton("取消",null)
@@ -627,17 +638,33 @@ public class Main extends Activity {
         for(TextView t:marks.values()){t.setText("");t.setBackground(circle(0x33000000));}
         int i=0;
         for(Uri key:selected.keySet()){
-            TextView t=marks.get(key);if(t!=null){t.setText(""+(++i));t.setBackground(circle(accent));t.setTextColor(dark?Color.BLACK:Color.WHITE);}
+            i++;TextView t=marks.get(key);if(t!=null){t.setText(""+i);t.setBackground(circle(accent));t.setTextColor(dark?Color.BLACK:Color.WHITE);}
         }
     }
     GradientDrawable circle(int color){GradientDrawable d=shape(color,16);d.setStroke(dp(2),Color.WHITE);return d;}
     void gallery(TextView title){
         count=title;marks.clear();
         GridLayout grid=grid();JSONArray recent=db.array("recent");
-        for(int i=0;i<recent.length();i++){
-            JSONArray items=recent.optJSONObject(i).optJSONArray("items");
-            for(int j=0;j<items.length();j++)cell(grid,items.optJSONObject(j),null,marks);
+        class Page implements Runnable {
+            int group,index;
+            TextView more;
+            public void run(){
+                int remaining=60;
+                while(group<recent.length()&&remaining>0){
+                    JSONArray items=recent.optJSONObject(group).optJSONArray("items");
+                    while(index<items.length()&&remaining>0){
+                        cell(grid,items.optJSONObject(index++),null,marks);
+                        remaining--;
+                    }
+                    if(index==items.length()){group++;index=0;}
+                }
+                more.setVisibility(group==recent.length()?View.GONE:View.VISIBLE);
+                if(send!=null)mark();
+            }
         }
+        Page batch=new Page();
+        batch.more=action("加载更多",batch);add(batch.more,8);
+        batch.run();
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         footer.addView(hint,-1,dp(30));
@@ -700,13 +727,12 @@ public class Main extends Activity {
     }
     Bitmap loadCover(Uri uri,JSONObject item)throws Exception{
         Size size=new Size(320,380);
-        try{return getContentResolver().loadThumbnail(uri,size,null);}
-        catch(Exception unavailable){
-            File copy=media.find(item,System.currentTimeMillis());
-            if(copy==null)throw unavailable;
+        File copy=media.find(item,System.currentTimeMillis());
+        if(copy!=null)try{
             return item.optBoolean("video")?android.media.ThumbnailUtils.createVideoThumbnail(copy,size,null)
                 :android.media.ThumbnailUtils.createImageThumbnail(copy,size,null);
-        }
+        }catch(Exception ignored){}
+        return getContentResolver().loadThumbnail(uri,size,null);
     }
     void preview(Uri uri,JSONObject item){
         Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -718,23 +744,17 @@ public class Main extends Activity {
             boolean[] tried={false};
             v.setOnErrorListener((m,a,b)->{
                 if(!d.isShowing())return true;
-                File file=media.find(item,System.currentTimeMillis());
-                if(!tried[0]&&file!=null){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoPath(file.getPath());});}
+                if(!tried[0]){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoURI(uri);});}
                 else{d.dismiss();toast("相册原件和缓存均不可用");}
                 return true;
             });
             d.setOnDismissListener(x->v.stopPlayback());d.show();
             thumbs.submit(()->{
-                boolean readable=false;
-                try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(uri,"r")){readable=fd!=null&&fd.getStatSize()!=0;}
-                catch(Exception ignored){}
-                File fallback=readable?null:media.find(item,System.currentTimeMillis());
-                boolean album=readable;
+                File copy=media.find(item,System.currentTimeMillis());
                 runOnUiThread(()->{
                     if(!d.isShowing())return;
-                    if(album)v.setVideoURI(uri);
-                    else if(fallback!=null){tried[0]=true;v.setVideoPath(fallback.getPath());}
-                    else{d.dismiss();toast("相册原件和缓存均不可用");}
+                    if(copy!=null)v.setVideoPath(copy.getPath());
+                    else{tried[0]=true;v.setVideoURI(uri);}
                 });
             });
         }else{
@@ -754,12 +774,10 @@ public class Main extends Activity {
         ImageDecoder.OnHeaderDecodedListener sample=(decoder,info,src)->{
             Size size=info.getSize();decoder.setTargetSampleSize(Math.max(1,(Math.max(size.getWidth(),size.getHeight())+2047)/2048));
         };
-        try{return ImageDecoder.decodeDrawable(ImageDecoder.createSource(getContentResolver(),uri),sample);}
-        catch(Exception unavailable){
-            File file=media.find(item,System.currentTimeMillis());
-            if(file==null)throw unavailable;
-            return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),sample);
-        }
+        File file=media.find(item,System.currentTimeMillis());
+        if(file!=null)try{return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),sample);}
+        catch(Exception ignored){}
+        return ImageDecoder.decodeDrawable(ImageDecoder.createSource(getContentResolver(),uri),sample);
     }
     void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),queueWx);}
     MovieShare movieShare;
@@ -767,7 +785,7 @@ public class Main extends Activity {
         if(movieShare!=null||preparingShare)return;
         Map<Uri,JSONObject> snapshot=new LinkedHashMap<>(selected);
         preparingShare=true;
-        AlertDialog wait=dialog("准备分享").setMessage("正在检查相册和缓存…").setCancelable(false).show();
+        AlertDialog wait=dialog("准备分享").setMessage("正在准备分享文件…").setCancelable(false).show();
         thumbs.submit(()->{
             ArrayList<Uri> ready=new ArrayList<>();
             Set<Uri> movies=new HashSet<>();

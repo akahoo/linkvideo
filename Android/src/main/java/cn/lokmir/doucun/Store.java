@@ -52,7 +52,7 @@ final class Store {
         for(int i=0;i<old.length();i++){
             JSONObject group=old.getJSONObject(i);
             if(!work.equals(group.optString("work"))){
-                if(next.length()<20||hasCopy(group))next.put(group);
+                next.put(group);
                 continue;
             }
             JSONArray previous=group.getJSONArray("items");
@@ -70,10 +70,5 @@ final class Store {
         next.getJSONObject(0).put("items",new JSONArray(ordered));
         p.edit().putString("recent",next.toString()).apply();
         }
-    }
-    private static boolean hasCopy(JSONObject group)throws JSONException{
-        JSONArray items=group.getJSONArray("items");
-        for(int i=0;i<items.length();i++)if(items.getJSONObject(i).has("cache"))return true;
-        return false;
     }
 }

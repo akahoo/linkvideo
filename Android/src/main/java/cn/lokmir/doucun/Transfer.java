@@ -155,6 +155,7 @@ public class Transfer extends Service {
                     if(stop)throw new InterruptedIOException();
                     Uri uri=enhanced(tmp,video,mime,id);
                     db.record(work,task.getString("id"),uri,video,duration,publishedCopy);
+                    if(publishedCopy!=null)MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                     return;
                 }catch(IOException|RuntimeException e){error=e;}
             }

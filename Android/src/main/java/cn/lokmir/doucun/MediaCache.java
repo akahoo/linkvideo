@@ -14,6 +14,8 @@ import org.json.*;
 final class MediaCache {
     static final long DAY=86_400_000L;
     static final int[] CHOICES={30,15,7};
+    static final int[] LIMITS={1,5,10};
+    static final long GB=1_000_000_000L;
     static final ExecutorService maintenance=Executors.newSingleThreadExecutor();
     final Store db;
     final File root,outgoing;
@@ -26,6 +28,10 @@ final class MediaCache {
         int days=db.p.getInt("cacheDays",15);
         return days==7||days==30?days:15;
     }
+    int limitGB(){
+        int value=db.p.getInt("cacheGB",1);
+        return value==5||value==10?value:1;
+    }
     private static boolean managed(String name){
         return name.matches("[a-f0-9-]{36}\\.[a-zA-Z0-9]{1,10}");
     }
@@ -34,7 +40,7 @@ final class MediaCache {
         if(!db.on("history")||!ext.matches("[a-zA-Z0-9]{1,10}"))return null;
         File file=new File(root,UUID.randomUUID()+"."+ext);
         try{
-            if(!root.isDirectory()&&!root.mkdirs()||source.length()<=0||
+            if(!root.isDirectory()&&!root.mkdirs()||source.length()<=0||source.length()>limitGB()*GB||
                 root.getUsableSpace()-source.length()<128L*1024*1024)throw new IOException();
             Files.copy(source.toPath(),file.toPath());
             if(file.length()!=source.length())throw new IOException();
@@ -58,11 +64,14 @@ final class MediaCache {
     }
     // Always check all members of a selection before opening another app.
     Uri forShare(Uri original,JSONObject item)throws IOException{
+        try{
+            File staged=stage(item);
+            return FileProvider.getUriForFile(db.context,db.context.getPackageName()+".movies",staged);
+        }catch(Exception unavailable){ /* Expired or not enough space to stage. */ }
         try(ParcelFileDescriptor fd=db.context.getContentResolver().openFileDescriptor(original,"r")){
             if(fd!=null&&fd.getStatSize()!=0)return original;
         }catch(Exception unavailable){ /* Deleted, inaccessible or revoked. */ }
-        File staged=stage(item);
-        return FileProvider.getUriForFile(db.context,db.context.getPackageName()+".movies",staged);
+        throw new FileNotFoundException();
     }
     File stage(JSONObject item)throws IOException{
         File source=find(item,System.currentTimeMillis());
@@ -79,36 +88,53 @@ final class MediaCache {
             return copy;
         }catch(Exception e){copy.delete();throw new IOException(e);}
     }
-    // Keep the usual 20 groups plus every work with an unexpired local copy.
+    static void detach(JSONObject item){
+        item.remove("cache");item.remove("cachedAt");item.remove("cacheBytes");
+    }
     // Run outside the UI thread. A publisher owns its new file until record() completes.
     long sweep(boolean clear,boolean forget,long now){
+        return sweep(clear,forget,now,limitGB()*GB);
+    }
+    long sweep(boolean clear,boolean forget,long now,long maxBytes){
         synchronized(Store.class){
-            Set<String> keep=new HashSet<>();
-            JSONArray before=db.array("recent"),after=new JSONArray();
-            for(int i=0;!forget&&i<before.length();i++){
+            Set<String> keep=new HashSet<>(),tracked=new HashSet<>();
+            ArrayList<JSONObject> copies=new ArrayList<>();
+            long total=0;
+            JSONArray before=db.array("recent");
+            for(int i=before.length()-1;!forget&&i>=0;i--){
                 JSONObject group=before.optJSONObject(i);
                 JSONArray items=group==null?null:group.optJSONArray("items");
                 if(items==null)continue;
-                boolean cached=false;
                 for(int j=0;j<items.length();j++){
                     JSONObject item=items.optJSONObject(j);
-                    if(item==null)continue;
+                    if(item==null||!item.has("cache"))continue;
+                    tracked.add(item.optString("cache"));
                     File file=clear?null:find(item,now);
-                    if(file!=null){cached=true;keep.add(file.getName());}
-                    else {item.remove("cache");item.remove("cachedAt");item.remove("cacheBytes");}
+                    if(file==null){detach(item);continue;}
+                    copies.add(item);
+                    total+=file.length();
+                    keep.add(file.getName());
                 }
-                if(cached||after.length()<20)after.put(group);
+            }
+            if(total>maxBytes){
+                copies.sort(Comparator.comparingLong(o->o.optLong("cachedAt")));
+                for(JSONObject item:copies){
+                    if(total<=maxBytes)break;
+                    total-=item.optLong("cacheBytes");
+                    keep.remove(item.optString("cache"));
+                    detach(item);
+                }
             }
             android.content.SharedPreferences.Editor edit=db.p.edit();
             if(forget)edit.remove("recent");
-            else if(!after.toString().equals(db.p.getString("recent","[]")))edit.putString("recent",after.toString());
+            else if(keep.size()<tracked.size())edit.putString("recent",before.toString());
             if(clear)edit.remove("cacheMiss");
             edit.apply();
             long bytes=0;
             File[] files=root.listFiles();
             if(files!=null)for(File f:files){
                 if(!managed(f.getName()))continue;
-                if(!keep.contains(f.getName())&&(clear||!Transfer.busy||now-f.lastModified()>DAY))f.delete();
+                if(!keep.contains(f.getName())&&(clear||tracked.contains(f.getName())||!Transfer.busy||now-f.lastModified()>DAY))f.delete();
                 bytes+=f.length();
             }
             File[] shares=outgoing.listFiles();
