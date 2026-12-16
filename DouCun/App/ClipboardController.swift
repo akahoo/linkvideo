@@ -25,58 +25,23 @@ final class ClipboardController: ObservableObject {
     private var inspection: Inspection?
     private var inspectionTask: Task<Void, Never>?
     private var metadataTimeoutTask: Task<Void, Never>?
-    private var pendingActivation = false
     private var latestEnabled = false
-    private var latestAllowed = true
     private var manualReadInFlight = false
     // This is only the normalized link last inserted by this controller, held in memory.
     private var lastInsertedLink: String?
 
     /// Call for foreground activation or an explicit enable action, not ordinary clipboard changes.
-    func considerAutomaticSave(store: VideoStore, browser: BrowserModel, enabled: Bool, allowed: Bool = true) {
+    func considerAutomaticSave(store: VideoStore, browser: BrowserModel, enabled: Bool) {
         latestEnabled = enabled
-        latestAllowed = allowed
         guard !manualReadInFlight else { return }
         guard enabled else {
-            pendingActivation = false
             suspendAutomaticCheck()
             hint = "自动下载已关闭，可点下载按钮手动处理。"
             return
         }
-        guard UIApplication.shared.applicationState == .active else {
-            suspendAutomaticCheck()
-            return
-        }
-        guard allowed else {
-            // An activation was requested, but its changeCount has not been consumed for a read.
-            pendingActivation = true
-            suspendAutomaticCheck()
-            hint = "当前操作结束后再检查本次返回时的剪贴板。"
-            return
-        }
-        pendingActivation = false
-        startAutomaticInspection(store: store, browser: browser)
-    }
-
-    func resumePendingAutomaticSave(store: VideoStore, browser: BrowserModel, enabled: Bool, allowed: Bool = true) {
-        // Always refresh policy, even if no deferred activation exists. Never turn a normal UI
-        // update into a new clipboard inspection.
-        latestEnabled = enabled
-        latestAllowed = allowed
-        guard !manualReadInFlight else { return }
-        guard enabled else {
-            pendingActivation = false
-            suspendAutomaticCheck()
-            hint = "自动下载已关闭，可点下载按钮手动处理。"
-            return
-        }
-        if !allowed {
-            if inspection != nil { pendingActivation = true }
-            suspendAutomaticCheck()
-            return
-        }
-        guard pendingActivation, UIApplication.shared.applicationState == .active else { return }
-        pendingActivation = false
+        // Presentation state is independent of the pasteboard. The download queue
+        // handles active transfers, pauses and confirmation prompts.
+        guard UIApplication.shared.applicationState == .active else { return }
         startAutomaticInspection(store: store, browser: browser)
     }
 
@@ -91,12 +56,11 @@ final class ClipboardController: ObservableObject {
     func resetInspection() {
         suspendAutomaticCheck()
         changes.reset()
-        pendingActivation = false
         hint = "下一次前台检查会重新识别剪贴板链接。"
     }
 
     private func startAutomaticInspection(store: VideoStore, browser: BrowserModel) {
-        guard latestEnabled, latestAllowed,
+        guard latestEnabled,
               UIApplication.shared.applicationState == .active else { return }
         let board = UIPasteboard.general
         let count = board.changeCount
@@ -131,7 +95,7 @@ final class ClipboardController: ObservableObject {
                 // Public iOS 15+ metadata-only API. Deliberately do not use detectedValues.
                 let requested: Set<PartialKeyPath<UIPasteboard.DetectedValues>> = [\.probableWebURL]
                 let detected = try await board.detectedPatterns(for: requested)
-                guard let store, let browser, self.readyToRead(token: token, count: count, store: store) else { return }
+                guard let store, let browser, self.readyToRead(token: token, count: count) else { return }
                 guard detected.contains(\.probableWebURL) else {
                     self.hint = "复制抖音链接，回到这里自动下载。"
                     store.noteClipboardInspection(outcome: "no-url-pattern", didRead: false)
@@ -143,7 +107,7 @@ final class ClipboardController: ObservableObject {
                 // Set before the synchronous getter, which may cause a system paste prompt.
                 self.inspection?.readAttempted = true
                 let result = self.readClipboard(board)
-                guard self.readyToRead(token: token, count: count, store: store) else {
+                guard self.readyToRead(token: token, count: count) else {
                     store.noteClipboardInspection(outcome: "read-discarded-state-change", didRead: true)
                     return
                 }
@@ -157,7 +121,6 @@ final class ClipboardController: ObservableObject {
                     }
                     let normalized = url.absoluteString
                     self.lastInsertedLink = normalized
-                    self.pendingActivation = false
                     self.hint = "已识别抖音链接，交由自动下载流程处理。"
                     store.noteClipboardInspection(outcome: "automatic-douyin-link", didRead: true)
                     self.finishInspection(token)
@@ -179,11 +142,12 @@ final class ClipboardController: ObservableObject {
         }
     }
 
-    private func readyToRead(token: UUID, count: Int, store: VideoStore) -> Bool {
+    private func readyToRead(token: UUID, count: Int) -> Bool {
         guard tickets.isCurrent(token), !Task.isCancelled else { return false }
-        guard latestEnabled, latestAllowed,
-              UIApplication.shared.applicationState == .active else {
-            if latestEnabled && !latestAllowed { pendingActivation = true }
+        let state = UIApplication.shared.applicationState
+        // A system paste confirmation may transiently make the app inactive.
+        // Only accept the result of a read already started in the foreground.
+        guard latestEnabled, state == .active || (state == .inactive && inspection?.readAttempted == true) else {
             finishInspection(token, retryUnread: true)
             return false
         }
@@ -206,7 +170,6 @@ final class ClipboardController: ObservableObject {
     func paste(_ text: String, into store: VideoStore) {
         guard !store.busy else { return }
         suspendAutomaticCheck()
-        pendingActivation = false
         _ = changes.shouldInspect(UIPasteboard.general.changeCount)
         guard let url = normalizedLink(text) else {
             if rejectMultiple(text, store: store) { return }
@@ -222,7 +185,6 @@ final class ClipboardController: ObservableObject {
         guard !store.busy else { hint = "请先等待当前保存完成，或取消当前操作。"; return }
         guard UIApplication.shared.applicationState == .active else { hint = "请回到 App 后再点保存。"; return }
         suspendAutomaticCheck()
-        pendingActivation = false
         manualReadInFlight = true
         defer { manualReadInFlight = false }
         let board = UIPasteboard.general

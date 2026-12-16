@@ -44,6 +44,20 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         configureDelegates()
     }
 
+    private init(session: WKWebsiteDataStore, revision: Int) {
+        webView = Self.makeWebView(dataStore: session)
+        super.init()
+        sessionRevision = revision
+        configureDelegates()
+    }
+
+    /// A foreground clipboard job can replace the resolver view without closing
+    /// the visible manual page. Keep the same nonpersistent website session.
+    func manualWindow(revision: Int) -> BrowserModel {
+        prepareSession(revision: revision)
+        return BrowserModel(session: webView.configuration.websiteDataStore, revision: revision)
+    }
+
     private static func makeWebView(dataStore: WKWebsiteDataStore? = nil) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore ?? .nonPersistent()

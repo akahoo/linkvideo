@@ -189,10 +189,12 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(cache.poster(selected), Data([9]))
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(cache.resolve(selected, motion: true))), Data([3,4,5]))
         try cache.stage(selected, to: share)
-        recent.expire(days: 15, clear: true)
-        XCTAssertNil(recent.entries.first?.cache)
-        XCTAssertNil(recent.entries.first?.cover)
+        recent = RecentSaves()
+        try recent.write(to: index)
+        XCTAssertTrue(RecentSaves.load(from: index).entries.isEmpty)
         XCTAssertEqual(try cache.sweep(keeping: []), 0)
+        XCTAssertNil(cache.poster(selected))
+        XCTAssertNil(cache.resolve(selected, motion: true))
         XCTAssertNil(cache.resolve(selected))
         XCTAssertThrowsError(try cache.stage(selected, to: source))
         XCTAssertEqual(try Data(contentsOf: share), Data([1,2]))
@@ -245,6 +247,20 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(recent.entries.filter { $0.cache == nil }.compactMap(\.assetID), ["a2"])
         XCTAssertTrue(recent.expire(days: 15, clear: true))
         XCTAssertEqual(recent.entries.compactMap(\.assetID).count, 3)
+    }
+
+    func testSharePickerRefreshKeepsTapOrderAndDoesNotSelectNewDownloads() {
+        var history = RecentSaves()
+        for key in ["a","b","c"] {
+            history.add(work: "album", key: key, cover: nil, video: false, duration: nil, live: false, assetID: key)
+        }
+        let chosen = ["album|b","album|a"]
+        history.add(work: "new", key: "video", cover: nil, video: true, duration: 5, live: false, assetID: "v")
+        XCTAssertEqual(history.entries.first?.id, "new|video")
+        XCTAssertEqual(history.retainedSelection(chosen), chosen)
+        XCTAssertTrue(history.retainedSelection([]).isEmpty)
+        history.add(work: "album", key: "b", cover: nil, video: false, duration: nil, live: false)
+        XCTAssertEqual(history.retainedSelection(chosen), ["album|a"])
     }
 
     func testAlbumChecksExistenceBeforeSkippingAndOnlyRestoresDeletedItems() throws {

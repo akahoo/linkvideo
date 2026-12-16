@@ -11,6 +11,7 @@ struct ContentView: View {
     @AppStorage("systemDownloads") private var systemDownloads = true
     @State private var deniedAlerts = false
     @State private var showBrowser = false
+    @State private var manualBrowser: BrowserModel?
     @State private var privacyExpanded = true
     @State private var copiedDiagnostics = false
     @State private var debugStarted = false
@@ -35,14 +36,19 @@ struct ContentView: View {
     @AppStorage("cacheGB") private var cacheGB = 1
     @State private var cacheChange: CacheChange?
     private enum CacheChange: Identifiable {
-        case days(Int), limit(Int), clear, forget
+        case days(Int), limit(Int), clearHistory
         var id: String { title }
         var title: String {
             switch self {
             case .days(let value): return "清理已保存满 \(value) 天的缓存？"
             case .limit(let value): return "降低上限至 \(value) GB 并清理最早的缓存？"
-            case .clear: return "清除所有缓存，保留记录？"
-            case .forget: return "清空全部记录和缓存？"
+            case .clearHistory: return "清除记录与缓存？"
+            }
+        }
+        var message: String {
+            switch self {
+            case .clearHistory: return "将删除最近保存的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。"
+            case .days, .limit: return "未导出的作品可能只有这一份，清除后需重新下载。系统相册内容不受影响。"
             }
         }
     }
@@ -54,13 +60,12 @@ struct ContentView: View {
     private var success: Bool {
         store.inputWarning == nil && !inputChanged && !store.busy && !store.isError && store.stage == .completed && store.savedThisOperation > 0
     }
-    private var automaticContextAllowed: Bool { !showSettings && !browserAfterSettings && videoPreview == nil && sharingSession == nil && !showBrowser && store.resavePrompt == nil }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 DouCunMasthead {
-                    Button { clipboard.suspendAutomaticCheck(); showSettings = true } label: {
+                    Button { showSettings = true } label: {
                         Image(systemName: "gearshape").font(.title3)
                             .foregroundStyle(Color.primary.opacity(0.72)).frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -95,23 +100,31 @@ struct ContentView: View {
                 if browserAfterSettings {
                     browserAfterSettings = false
                     openBrowser()
-                    if !showBrowser { resumePendingClipboard() }
-                } else { resumePendingClipboard() }
+                    if !showBrowser { resumeDownloads() }
+                } else { resumeDownloads() }
             }) { settings }
-            .sheet(item: $videoPreview, onDismiss: resumePendingClipboard) { RecentVideoPreview(entry: $0) }
-            .sheet(item: $sharingSession, onDismiss: resumePendingClipboard) { session in
-                RecentSharing(session: session)
+            .sheet(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0) }
+            .sheet(item: $sharingSession, onDismiss: resumeDownloads) { session in
+                RecentSharing(session: session, store: store)
                     .tint(accent).preferredColorScheme(preferredScheme)
             }
             .onChange(of: store.input) { _ in inputChanged = !store.busy; store.inputWarning = nil }
-            .sheet(isPresented: $showBrowser, onDismiss: resumePendingClipboard) {
-                BrowserView(model: browser, store: store)
+            .sheet(isPresented: $showBrowser, onDismiss: {
+                manualBrowser = nil
+                resumeDownloads()
+            }) {
+                if let manualBrowser { BrowserView(model: manualBrowser, store: store) }
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { becameActive() }
                 else if phase == .background { clipboard.suspendAutomaticCheck(); store.enteredBackground() }
             }
-            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { resumePendingClipboard() } }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                // UIKit may finish activation after the scene callback, including
+                // behind a presented settings, preview or sharing sheet.
+                inspectForegroundClipboard()
+            }
+            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { resumeDownloads() } }
             .onChange(of: store.status) { _ in copiedDiagnostics = false; if store.isError { inputChanged = false } }
             .onChange(of: store.diagnostics) { _ in copiedDiagnostics = false }
             .onChange(of: automaticSaving) { enabled in
@@ -125,8 +138,7 @@ struct ContentView: View {
                     return
                 }
                 #endif
-                if store.resavePrompt != nil { clipboard.suspendAutomaticCheck() }
-                else { resumePendingClipboard() }
+                if store.resavePrompt == nil { resumeDownloads() }
             }
             .alert("重新下载到 App？", isPresented: Binding(get: { store.resavePrompt != nil }, set: { if !$0 { store.resavePrompt = nil } }), presenting: store.resavePrompt) { prompt in
                 Button("取消", role: .cancel) { store.resavePrompt = nil }
@@ -236,7 +248,7 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.5.0 · Build 44")
+                            Text("DouCun 3.5.1 · Build 45")
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -276,7 +288,7 @@ struct ContentView: View {
                         }
                     }
                 } header: { Text("下载与提醒") } footer: {
-                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
+                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。在设置、分享或预览页面返回 App 也会检查剪贴板。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
                 }.disabled(store.busy)
             case .live:
                 Section {
@@ -325,7 +337,6 @@ struct ContentView: View {
     }
 
     private func openSharing(_ cover: RecentSaves.Entry? = nil) {
-        clipboard.suspendAutomaticCheck()
         sharingSession = store.recent.sharingSession(for: cover)
     }
 
@@ -382,8 +393,7 @@ struct ContentView: View {
                 ForEach([1, 5, 10], id: \.self) { Text("\($0) GB").tag($0) }
             }
             LabeledContent("缓存占用", value: String(format: "%.2f MB", Double(store.cacheBytes) / 1_000_000))
-            Button("清除所有缓存", role: .destructive) { cacheChange = .clear }
-            Button("清空记录与缓存", role: .destructive) { cacheChange = .forget }
+            Button("清除记录与缓存", role: .destructive) { cacheChange = .clearHistory }
             if !store.historyWarning.isEmpty { Text(store.historyWarning).foregroundStyle(.secondary) }
         } header: { Text("本机缓存") } footer: {
             Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。下载只存入 App，到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点「保存到本地相册」。分享临时文件单独清理。")
@@ -391,14 +401,13 @@ struct ContentView: View {
         .disabled(store.busy)
         .onAppear { store.refreshCache() }
         .alert(item: $cacheChange) { change in
-            Alert(title: Text(change.title), message: Text("未导出的作品可能只有这一份，清除后需重新下载。系统相册内容不受影响。"),
-                  primaryButton: .destructive(Text("确认清理")) {
+            Alert(title: Text(change.title), message: Text(change.message),
+                  primaryButton: .destructive(Text("确认清除")) {
                 guard !store.busy else { return }
                 switch change {
                 case .days(let days): cacheDays = days; store.refreshCache()
                 case .limit(let size): cacheGB = size; store.refreshCache()
-                case .clear: store.refreshCache(clear: true)
-                case .forget: store.clearHistory()
+                case .clearHistory: store.refreshCache(clearHistory: true)
                 }
             }, secondaryButton: .cancel(Text("取消")))
         }
@@ -411,7 +420,6 @@ struct ContentView: View {
                     .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
                 RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
-                    clipboard.suspendAutomaticCheck()
                     videoPreview = item
                 }) { openSharing($0) }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
@@ -603,28 +611,28 @@ struct ContentView: View {
 
     private func becameActive() {
         store.refreshCache()
-        if store.enteredForeground(using: browser) {
-            if !debugHasManualStart {
-                clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving,
-                                                allowed: automaticContextAllowed)
-            }
-            return
-        }
-        if runDebugStartIfRequested() { return }
-        clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving, allowed: automaticContextAllowed)
+        let continuing = store.enteredForeground(using: browser)
+        if !continuing && runDebugStartIfRequested() { return }
+        inspectForegroundClipboard()
     }
 
-    private func resumePendingClipboard() {
+    private func inspectForegroundClipboard() {
+        guard !debugHasManualStart else { return }
+        resumeDownloads()
+        clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving)
+    }
+
+    private func resumeDownloads() {
         guard scenePhase == .active, !debugHasManualStart else { return }
-        if automaticContextAllowed { store.runNextDownload(using: browser) }
-        clipboard.resumePendingAutomaticSave(store: store, browser: browser, enabled: automaticSaving, allowed: automaticContextAllowed)
+        store.runNextDownload(using: browser)
     }
 
     private func openBrowser() {
         guard !store.busy else { return }
-        clipboard.suspendAutomaticCheck()
         if store.preparePage(), let url = store.pageURL {
-            browser.open(url, revision: store.cookieRevision)
+            let manual = browser.manualWindow(revision: store.cookieRevision)
+            manual.open(url, revision: store.cookieRevision)
+            manualBrowser = manual
             store.noteManualBrowserPresentation()
             showBrowser = true
         }

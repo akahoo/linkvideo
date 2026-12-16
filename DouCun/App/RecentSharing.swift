@@ -438,7 +438,9 @@ private actor AlbumWriter {
 }
 
 struct RecentSharing: View {
-    let entries: [RecentSaves.Entry]
+    let store: VideoStore
+    @State private var entries: [RecentSaves.Entry]
+    @State private var refreshPending = false
     @AppStorage("palette") private var palette = Palette.sea
     @Environment(\.dismiss) private var dismiss
     @State private var videoPreview: RecentSaves.Entry?
@@ -459,10 +461,23 @@ struct RecentSharing: View {
 
     private let focusIndex: Int?
 
-    init(session: RecentSaves.SharingSession) {
-        entries = session.entries
+    init(session: RecentSaves.SharingSession, store: VideoStore) {
+        self.store = store
+        _entries = State(initialValue: session.entries)
         focusIndex = session.focusIndex
         _selected = State(initialValue: session.selection)
+    }
+
+    private var usingSelection: Bool {
+        task != nil || activeFolder != nil || fileIndex != nil || videoPreview != nil || showShareOptions || chooseFileMode
+    }
+
+    private func refresh(_ recent: RecentSaves) {
+        guard !usingSelection else { refreshPending = true; return }
+        refreshPending = false
+        entries = recent.entries
+        let retained = recent.retainedSelection(selected)
+        if selected != retained { selected = retained }
     }
 
     var body: some View {
@@ -577,6 +592,10 @@ struct RecentSharing: View {
                 Text("下一项是第 \(next + 1) 项，共 \(selected.count) 项。还剩 \(selected.count - next) 项。")
             }
             .onChange(of: selected) { _ in endSequence() }
+            .onReceive(store.$recent) { refresh($0) }
+            .onChange(of: usingSelection) { inUse in
+                if !inUse && refreshPending { refresh(store.recent) }
+            }
             .onChange(of: scenePhase) { _ in offerNext() }
             .sheet(item: $videoPreview) { RecentVideoPreview(entry: $0) }
             .sheet(item: $batch, onDismiss: {

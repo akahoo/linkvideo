@@ -217,7 +217,13 @@ struct RecentSaves: Codable {
         return covers
     }
 
-    /// A snapshot keeps preselection and the grid in sync while a save finishes.
+    /// Keep tap order independent of new downloads moving to the front of the grid.
+    func retainedSelection(_ selection: [String]) -> [String] {
+        let available = Set(entries.filter(\.hasOriginalID).map(\.id))
+        return selection.filter { available.contains($0) }
+    }
+
+    /// Initial selection and scroll target when the picker opens.
     struct SharingSession: Identifiable {
         let id = UUID()
         let entries: [Entry]

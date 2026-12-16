@@ -189,8 +189,6 @@ final class VideoStore: ObservableObject {
     private var cacheGeneration = 0
     private var needsHistoryLoad = true
 
-    func clearHistory() { refreshCache(clear: true, forget: true) }
-
     private func persistHistory(_ index: RecentSaves) throws {
         try index.write(to: Self.historyURL)
         if FileManager.default.fileExists(atPath: Self.legacyURL.path) {
@@ -199,9 +197,9 @@ final class VideoStore: ObservableObject {
         historyWarning = ""
     }
 
-    func refreshCache(clear: Bool = false, forget: Bool = false) {
+    func refreshCache(clearHistory: Bool = false) {
         guard !busy else { return }
-        if needsHistoryLoad && !forget {
+        if needsHistoryLoad && !clearHistory {
             let file = FileManager.default.fileExists(atPath: Self.historyURL.path) ? Self.historyURL : Self.legacyURL
             do {
                 if FileManager.default.fileExists(atPath: file.path) {
@@ -215,9 +213,9 @@ final class VideoStore: ObservableObject {
                 return
             }
         }
-        var index = forget ? RecentSaves() : recent
-        let changed = index.expire(days: RecentMediaCache.days, clear: clear)
-        if changed || forget || FileManager.default.fileExists(atPath: Self.legacyURL.path) {
+        var index = clearHistory ? RecentSaves() : recent
+        let changed = index.expire(days: RecentMediaCache.days)
+        if changed || clearHistory || FileManager.default.fileExists(atPath: Self.legacyURL.path) {
             do { try persistHistory(index); recent = index; needsHistoryLoad = false }
             catch { historyWarning = "最近保存记录未能更新，请检查空间后重试。"; return }
         }
@@ -461,7 +459,9 @@ final class VideoStore: ObservableObject {
         do { url = try ShareLink.extract(from: text) }
         catch { notify(error.localizedDescription, error: true); writeDebugReport(); return }
         inputWarning = nil
-        input = url.absoluteString
+        if !automatic || input.isEmpty || input == inputPage?.absoluteString {
+            input = url.absoluteString
+        }
         resetSelection(for: url)
         resolutionRetry = recovery
         if automatic && !ledgerHealthy {
