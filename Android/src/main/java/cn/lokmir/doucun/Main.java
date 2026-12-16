@@ -642,7 +642,7 @@ public class Main extends Activity {
     void browse(String url,String probe){
         int token=++epoch;
         web.loadUrl(url);
-        host.postDelayed(()->poll(token,url,probe,0),1200);
+        host.postDelayed(()->poll(token,url,probe,0,null),1200);
         host.postDelayed(()->{if(token==epoch)finishPage(url,probe,"网页加载超时");},16000);
     }
     void accept(JSONObject r,JSONArray tasks){
@@ -679,11 +679,12 @@ public class Main extends Activity {
         if(snapshot!=null)try{accept(snapshot,Parser.plan(snapshot,db.on("motion")));return;}catch(JSONException ignored){}
         failure(message);
     }
-    void poll(int token,String link,String script,int round){
+    void poll(int token,String link,String script,int round,String previous){
         if(token!=epoch)return;
         web.evaluateJavascript(script,s->{
             if(token!=epoch)return;
             String message="网页解析未返回有效结果，请重试";
+            String confirmed=null;
             try{
                 JSONObject r=new JSONObject(s);
                 String url=r.getString("page"),key=Parser.work(url);
@@ -693,7 +694,10 @@ public class Main extends Activity {
                 if(!hint.isEmpty()&&hint.length()<400)message=hint;
                 boolean usable=tasks.length()>0 && (!autoRenew||replacement(r,tasks).length()>0);
                 if(autoRenew&&tasks.length()>0&&!usable)message="未取得同一作品的新播放地址";
-                if(usable && round>=2 && (round>=9||(!r.optBoolean("workResponsePending")&&hint.isEmpty()))){
+                if(usable&&!autoRenew&&!refreshing&&snapshot==null&&hint.isEmpty())
+                    confirmed=Tasks.stableVideo(r,tasks,expected);
+                boolean early=round==1&&confirmed!=null&&confirmed.equals(previous);
+                if(usable && (early||round>=2) && (round>=9||(!r.optBoolean("workResponsePending")&&hint.isEmpty()))){
                     if(snapshot!=null && !r.optBoolean("hasStructuredImages"))accept(snapshot,Parser.plan(snapshot,db.on("motion")));
                     else accept(r,tasks);
                     return;
@@ -702,7 +706,8 @@ public class Main extends Activity {
                     finishPage(url,script,"抖音网页未提供可保存的媒体");return;
                 }
             }catch(Exception ignored){}
-            if(round>=11)finishPage(link,script,message);else host.postDelayed(()->poll(token,link,script,round+1),950);
+            String last=confirmed;
+            if(round>=11)finishPage(link,script,message);else host.postDelayed(()->poll(token,link,script,round+1,last),950);
         });
     }
     void closeWeb(){

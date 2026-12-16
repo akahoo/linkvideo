@@ -4,9 +4,22 @@ import java.io.*;
 import java.nio.file.Files;
 import java.util.concurrent.*;
 import org.junit.Test;
+import org.json.*;
 import static org.junit.Assert.*;
 
 public class SpeedTest {
+    @Test public void fastPathRequiresCompletedStandaloneVideoOfSameWork()throws Exception{
+        String id="1234567890123456789";
+        JSONObject page=new JSONObject().put("page","https://www.douyin.com/video/"+id).put("hasCapturedWorkResponse",true);
+        JSONArray tasks=new JSONArray().put(Parser.item("1v",true,new JSONArray().put("https://v3.douyinvod.com/hash/video/clip/")).put("standalone",true));
+        assertNotNull(Tasks.stableVideo(page,tasks,id));
+        assertNull(Tasks.stableVideo(page,tasks,id+"1"));
+        for(String flag:new String[]{"workResponsePending","hasStructuredAlbum","hasStructuredImages"}){
+            assertNull(Tasks.stableVideo(page.put(flag,true),tasks,id));
+            page.remove(flag);
+        }
+        assertNull(Tasks.stableVideo(page.put("hasCapturedWorkResponse",false),tasks,id));
+    }
     @Test public void onlyExactStrongRepresentationCanResume(){
         PartialVideo v=new PartialVideo();
         for(String invalid:new String[]{null,"W/\"abc\"","unquoted","\"x\ny\""}){

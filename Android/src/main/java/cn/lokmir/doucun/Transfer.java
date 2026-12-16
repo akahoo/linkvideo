@@ -76,7 +76,6 @@ public class Transfer extends Service {
             Set<String> done=new HashSet<>();
             int ok=0,bad=0;
             String error="";
-            sample=SystemClock.elapsedRealtime();
             ahead=new ImageAhead();
             for(number=1;number<=total&&!stop;number++){
                 JSONObject task=pending.optJSONObject(number-1);
@@ -86,9 +85,7 @@ public class Transfer extends Service {
                     redirectIssue=false;
                     File staged=ahead.take(number);
                     try{
-                        if(!stop&&number<total&&plain(task)&&plain(pending.optJSONObject(number))
-                            &&(number+1>=total||!pending.optJSONObject(number+1).optString("id").endsWith("m"))
-                            &&getCacheDir().getUsableSpace()>256L*1024*1024){
+                        if(!stop&&number%2==1&&number<total&&plain(task)&&plain(pending.optJSONObject(number))&&canOverlap()){
                             String url=pending.optJSONObject(number).optJSONArray("urls").optString(0);
                             ahead.start(number+1,getCacheDir(),file->download(url,file,false,true,null));
                         }
@@ -124,6 +121,14 @@ public class Transfer extends Service {
     public void onTimeout(int startId,int fgsType){halt(false);stopSelf();}
     static class CacheProblem extends Problem {CacheProblem(String message){super(message);}}
     static class Problem extends IOException {Problem(String s){super(s);}}
+    private boolean canOverlap(){
+        try{
+            if(number+1<total&&pending.getJSONObject(number+1).optString("id").endsWith("m"))return false;
+            PowerManager power=getSystemService(PowerManager.class);
+            return power!=null&&!power.isPowerSaveMode()&&power.getCurrentThermalStatus()<PowerManager.THERMAL_STATUS_MODERATE
+                &&getCacheDir().getUsableSpace()>256L*1024*1024;
+        }catch(Exception unavailable){return false;}
+    }
     static boolean plain(JSONObject task){
         return task!=null&&!task.optBoolean("video",true)&&task.optString("id").endsWith("p")
             &&task.optJSONArray("urls")!=null&&task.optJSONArray("urls").length()>0;
@@ -152,6 +157,9 @@ public class Transfer extends Service {
                         catch(IOException e){
                             if(ahead!=null)ahead.slowDown();
                             if(e instanceof Problem||attempt>=2||stop)throw e;
+                            // Prefer a ready alternate over waiting on an unreachable host three times.
+                            if(attempt==0&&i+1<urls.length()&&(e instanceof ConnectException||e instanceof UnknownHostException
+                                ||e instanceof SocketTimeoutException&&tmp.length()==0))throw e;
                             Thread.sleep(400L<<attempt);
                         }
                     }
