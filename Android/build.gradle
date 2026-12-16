@@ -2,14 +2,13 @@ plugins { id 'com.android.application' version '8.9.2' }
 android {
     namespace 'cn.lokmir.doucun'
     compileSdk 35
-    buildFeatures { buildConfig true }
     testOptions.unitTests.includeAndroidResources = true
     defaultConfig {
         applicationId 'cn.lokmir.doucun'
         minSdk 29
         targetSdk 35
-        versionCode 10
-        versionName "1.5.2"
+        versionCode 9
+        versionName "1.5.1"
     }
     buildTypes.release {
         minifyEnabled true

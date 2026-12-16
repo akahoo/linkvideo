@@ -24,7 +24,6 @@ public class Main extends Activity {
     MediaCache media;
     TextView usage;
     boolean preparingShare;
-    volatile boolean droitong;
     LinearLayout root,body;
     FrameLayout host;
     EditText input;
@@ -229,7 +228,6 @@ public class Main extends Activity {
     void remember(){if(input!=null)draft=input.getText().toString();}
     public void onCreate(Bundle b){
         super.onCreate(b);db=new Store(this);media=new MediaCache(db);downloads=new DownloadQueue(db);
-        thumbs.execute(()->droitong=Droitong.detect(getApplicationContext()));
         host=new FrameLayout(this);setContentView(host);
         host.setOnApplyWindowInsetsListener((v,w)->{
             v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());return w;
@@ -329,7 +327,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android "+BuildConfig.VERSION_NAME+"  ·  Build "+BuildConfig.VERSION_CODE+"\n版权所有@lokmir");break;
+                centered("DouCun Android 1.5.1  ·  Build 9\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -820,18 +818,13 @@ public class Main extends Activity {
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         albumHint=hint;footer.addView(hint,-1,dp(30));
-        send=action("分享",()->{
-            // Freeze the route with the label so an ordinary menu never exports to the gallery.
-            boolean album=droitong&&selected.values().stream().allMatch(o->o.has("cache"));
-            dialog("分享").setItems(Droitong.menu(album),(d,i)->{
-                if(album){saveSelection(i==1?AlbumAction.WECHAT:AlbumAction.ORIGINAL);return;}
-                ArrayList<Uri> list=new ArrayList<>(selected.keySet());
-                if(list.size()==1)dispatch(list,i==1);
-                else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
-                    .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
-                    .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
-            }).show();
-        });
+        send=action("分享",()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
+            ArrayList<Uri> list=new ArrayList<>(selected.keySet());
+            if(list.size()==1)dispatch(list,i==1);
+            else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
+                .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
+                .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
+        }).show());
         send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);
         saveLocal=action("保存到本地相册",this::saveSelection);
         saveLocal.setBackground(shape(dark?0x2244dddd:0x14008888,25));
@@ -843,18 +836,15 @@ public class Main extends Activity {
         batch.run();
         root.addView(footer,-1,-2);mark();
     }
-    enum AlbumAction { SAVE, WECHAT, ORIGINAL }
-    void saveSelection(){saveSelection(AlbumAction.SAVE);}
-    void saveSelection(AlbumAction action){
+    void saveSelection(){
         if(preparingShare||movieShare!=null||selected.isEmpty())return;
         ArrayList<JSONObject> snapshot=new ArrayList<>(selected.values());
         preparingShare=true;
         AlertDialog wait=dialog("保存到本地相册").setMessage("正在检查相册中的 "+snapshot.size()+" 项…").setCancelable(false).show();
         MediaCache.maintenance.execute(()->{
-            ArrayList<Uri> shared=action==AlbumAction.ORIGINAL?new ArrayList<>():null;
             String message;int saved=-1;
             try{
-                saved=media.saveToAlbum(snapshot,shared);
+                saved=media.saveToAlbum(snapshot);
                 int existing=snapshot.size()-saved;
                 message=saved==0?"系统相册里已有全部所选内容，无需重复保存。":
                     existing>0?"系统相册里已有 "+existing+" 项，已补存缺少的 "+saved+" 项。":"已保存到本地相册 "+saved+" 项";
@@ -866,18 +856,6 @@ public class Main extends Activity {
             runOnUiThread(()->{
                 preparingShare=false;if(isDestroyed()||isFinishing())return;
                 wait.dismiss();
-                if(action!=AlbumAction.SAVE&&count>=0){
-                    String guide=action==AlbumAction.WECHAT?"请打开微信，从相册选择发送":"若未弹出分享，请从系统图库分享";
-                    String status=count==0?"所选文件已在相册中":count==snapshot.size()?"已保存到相册":"已补存 "+count+" 项到相册";
-                    if(albumHint!=null)albumHint.setText(guide);
-                    if(action==AlbumAction.WECHAT||!resumed){
-                        dialog(status).setMessage(guide).setPositiveButton("好",null).show();
-                    }else{
-                        toast(status+"，"+guide);
-                        launchShare(shared,false);
-                    }
-                    return;
-                }
                 if(count==snapshot.size())toast(result);
                 else dialog(count<=0?"保存失败":"已补存到相册").setMessage(result).setPositiveButton("好",null).show();
             });

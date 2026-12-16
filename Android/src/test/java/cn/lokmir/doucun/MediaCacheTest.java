@@ -85,14 +85,7 @@ public class MediaCacheTest {
             assertEquals(2,album.published);
             assertEquals(0,media.saveToAlbum(both));
             assertTrue(album.rows.get(0).delete());
-            java.util.ArrayList<Uri> shared=new java.util.ArrayList<>();
-            assertEquals(1,media.saveToAlbum(java.util.Arrays.asList(item,next,item),shared));
-            assertEquals(2,shared.size());
-            assertEquals(2,android.content.ContentUris.parseId(shared.get(0)));
-            assertEquals(1,android.content.ContentUris.parseId(shared.get(1)));
-            java.util.ArrayList<Uri> again=new java.util.ArrayList<>();
-            assertEquals(0,media.saveToAlbum(both,again));
-            assertEquals(shared,again);
+            assertEquals(1,media.saveToAlbum(both));
             assertEquals(3,album.published);
             assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(2).toPath()));
         }
