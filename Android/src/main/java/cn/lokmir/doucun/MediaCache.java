@@ -122,14 +122,10 @@ final class MediaCache {
     }
     // Query the current, visible library on each explicit export. Equal file sizes alone
     // are insufficient, so compare content before skipping a file.
-    private boolean alreadySaved(File source,boolean video,List<File> batch)throws IOException{
+    private Uri existingAlbumUri(File source,boolean video)throws IOException{
         ContentResolver cr=db.context.getContentResolver();
         Uri collection=video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
         byte[] hash=null;
-        for(File other:batch)if(other.length()==source.length()){
-            if(hash==null)hash=digest(new FileInputStream(source));
-            if(Arrays.equals(hash,digest(new FileInputStream(other))))return true;
-        }
         String filter=MediaStore.MediaColumns.SIZE+"=? AND "+MediaStore.MediaColumns.IS_PENDING+"=0";
         try(Cursor rows=cr.query(collection,new String[]{MediaStore.MediaColumns._ID},filter,
             new String[]{String.valueOf(source.length())},null)){
@@ -138,14 +134,19 @@ final class MediaCache {
                 Uri uri=ContentUris.withAppendedId(collection,rows.getLong(0));
                 if(hash==null)hash=digest(new FileInputStream(source));
                 try{
-                    if(Arrays.equals(hash,digest(cr.openInputStream(uri))))return true;
+                    if(Arrays.equals(hash,digest(cr.openInputStream(uri))))return uri;
                 }catch(FileNotFoundException removed){ /* deleted since query */ }
             }
         }
-        return false;
+        return null;
     }
-    // Only the explicit gallery action calls MediaStore. Roll back our own new rows on failure.
     int saveToAlbum(List<JSONObject> selection)throws IOException{
+        return saveToAlbum(selection,null);
+    }
+    // Return ordered, unique public URIs only after every pending row is published.
+    int saveToAlbum(List<JSONObject> selection,List<Uri> shared)throws IOException{
+        ArrayList<Uri> ordered=new ArrayList<>();
+        ArrayList<Integer> slots=new ArrayList<>();
         ContentResolver cr=db.context.getContentResolver();
         ArrayList<File> sources=new ArrayList<>();
         ArrayList<JSONObject> missing=new ArrayList<>();
@@ -153,11 +154,23 @@ final class MediaCache {
             JSONObject item=selection.get(i);
             File source=find(item,System.currentTimeMillis());
             if(source==null)throw new FileNotFoundException("第 "+(i+1)+" 项没有可用缓存，请重新下载");
-            if(alreadySaved(source,item.optBoolean("video"),sources))continue;
+            Uri existing=existingAlbumUri(source,item.optBoolean("video"));
+            if(existing!=null){
+                if(!ordered.contains(existing))ordered.add(existing);
+                continue;
+            }
+            boolean duplicate=false;
+            byte[] hash=null;
+            for(File other:sources)if(other.length()==source.length()){
+                if(hash==null)hash=digest(new FileInputStream(source));
+                if(Arrays.equals(hash,digest(new FileInputStream(other)))){duplicate=true;break;}
+            }
+            if(duplicate)continue;
+            slots.add(ordered.size());
+            ordered.add(null);
             missing.add(item);
             sources.add(source);
         }
-        if(missing.isEmpty())return 0;
         ArrayList<Uri> created=new ArrayList<>();
         try{
             for(int i=0;i<sources.size();i++){
@@ -174,6 +187,7 @@ final class MediaCache {
                 Uri target=cr.insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
                 if(target==null)throw new IOException();
                 created.add(target);
+                ordered.set(slots.get(i),target);
                 try(OutputStream out=cr.openOutputStream(target)){
                     if(out==null||Files.copy(file.toPath(),out)!=missing.get(i).optLong("cacheBytes"))throw new IOException();
                 }
@@ -181,6 +195,7 @@ final class MediaCache {
             ContentValues done=new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING,0);
             for(Uri target:created)if(cr.update(target,done,null,null)!=1)throw new IOException();
+            if(shared!=null)shared.addAll(ordered);
             return created.size();
         }catch(Exception e){
             for(Uri target:created)try{cr.delete(target,null,null);}catch(Exception ignored){}
