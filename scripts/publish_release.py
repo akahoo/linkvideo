@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
+import uuid
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +71,40 @@ def desktop_copy(*paths):
         print('Desktop:', dest)
 
 
+def cleanup_desktop():
+    """Retire older DouCun installers only after verifying each published desktop copy."""
+    desktop = Path.home() / 'Desktop'
+    trash = Path.home() / '.Trash'
+    readme = (ROOT / 'README.md').read_text()
+    for pattern in (r'DouCun-v([0-9]+)-unsigned\.ipa', r'DouCun-Android-v([0-9]+)\.apk'):
+        link = re.search(r'\(releases/([\w.-]+)/(' + pattern + r')\?raw=true\)', readme)
+        if not link:
+            continue
+        folder, name, build = link.groups()
+        if folder in ('.', '..'):
+            continue
+        archive = ROOT / ('dist' if name.endswith('.ipa') else 'releases') / folder
+        manifest = archive / 'SHA256SUMS.txt'
+        current = desktop / name
+        if not manifest.is_file() or current.is_symlink() or not current.is_file():
+            print('Skipping desktop cleanup, missing release or installer:', name)
+            continue
+        digest = hashlib.sha256(current.read_bytes()).hexdigest()
+        if digest + '  ' + name not in manifest.read_text().splitlines():
+            print('Skipping desktop cleanup, checksum mismatch:', name)
+            continue
+        print('Verified desktop installer:', name)
+        for path in desktop.iterdir():
+            old = re.fullmatch(pattern, path.name)
+            if not old or int(old[1]) >= int(build) or path.is_symlink() or not path.is_file():
+                continue
+            dest = trash / path.name
+            if dest.exists() or dest.is_symlink():
+                dest = trash / (path.stem + '-' + uuid.uuid4().hex + path.suffix)
+            path.rename(dest)
+            print('Moved to Trash:', path.name)
+
+
 def push(plan, remote=REMOTE):
     if not plan:
         return
@@ -105,3 +141,10 @@ def push(plan, remote=REMOTE):
         STATE.write_text(json.dumps(next_state, indent=2))
         PENDING.unlink()
         print('Published', commit)
+        cleanup_desktop()
+
+
+if __name__ == '__main__':
+    import sys
+    if sys.argv[1:] == ['--clean-desktop'] and STATE.is_file() and not PENDING.exists():
+        cleanup_desktop()

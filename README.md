@@ -8,11 +8,11 @@
 
 IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-**Android 1.2.0（Build 4）** · Android 10 及以上
+**Android 1.2.1（Build 5）** · Android 10 及以上
 
-[下载 APK](releases/android-v4/DouCun-Android-v4.apk?raw=true) · [安装包校验值](releases/android-v4/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+[下载 APK](releases/android-v5/DouCun-Android-v5.apk?raw=true) · [安装包校验值](releases/android-v5/SHA256SUMS.txt) · [Android 说明](Android/README.md)
 
-下载 APK 即可安装或覆盖升级。保存视频时优先使用普通播放地址，跳过已知的水印接口。单个视频遇到受限跳转时可自动刷新地址。分享到微信时自动生成兼容视频副本。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片同时保留独立视频，播放效果取决于系统相册。
+下载 APK 即可安装或覆盖升级。保存视频时优先使用普通播放地址，跳过已知的水印接口。支持更多抖音视频分发地址。单个视频遇到受限跳转时可自动刷新地址，失败时会单独提示。分享到微信时自动生成兼容视频副本。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片同时保留独立视频，播放效果取决于系统相册。
 
 ## iOS 功能介绍
 
