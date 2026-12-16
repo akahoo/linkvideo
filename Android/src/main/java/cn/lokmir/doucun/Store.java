@@ -43,21 +43,24 @@ final class Store {
         edit.commit();
     }
     void clearTask(){checkpoint(new JSONArray(),"","","");}
-    void record(String work,String id,Uri uri,boolean video,long duration)throws Exception{
+    void record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
         add("saved",work+"."+id,5000);
-        if(!on("history"))return;
+        synchronized(Store.class){
+        if(!on("history")){if(copy!=null)copy.delete();return;}
         JSONArray old=array("recent"),next=new JSONArray(),items=new JSONArray();
         next.put(new JSONObject().put("work",work).put("items",items));
         for(int i=0;i<old.length();i++){
             JSONObject group=old.getJSONObject(i);
             if(!work.equals(group.optString("work"))){
-                if(next.length()<20)next.put(group);
+                if(next.length()<20||hasCopy(group))next.put(group);
                 continue;
             }
             JSONArray previous=group.getJSONArray("items");
             for(int j=0;j<previous.length();j++)if(!id.equals(previous.getJSONObject(j).optString("id")))items.put(previous.getJSONObject(j));
         }
-        items.put(new JSONObject().put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration));
+        JSONObject saved=new JSONObject().put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration);
+        MediaCache.attach(saved,copy,System.currentTimeMillis());
+        items.put(saved);
         ArrayList<JSONObject> ordered=new ArrayList<>();
         for(int i=0;i<items.length();i++)ordered.add(items.getJSONObject(i));
         ordered.sort(Comparator.comparingInt(o->{
@@ -66,5 +69,11 @@ final class Store {
         }));
         next.getJSONObject(0).put("items",new JSONArray(ordered));
         p.edit().putString("recent",next.toString()).apply();
+        }
+    }
+    private static boolean hasCopy(JSONObject group)throws JSONException{
+        JSONArray items=group.getJSONArray("items");
+        for(int i=0;i<items.length();i++)if(items.getJSONObject(i).has("cache"))return true;
+        return false;
     }
 }

@@ -21,6 +21,9 @@ import org.json.*;
 
 public class Main extends Activity {
     Store db;
+    MediaCache media;
+    TextView usage;
+    boolean preparingShare;
     LinearLayout root,body;
     FrameLayout host;
     EditText input;
@@ -133,7 +136,7 @@ public class Main extends Activity {
     void buzz(){if(db.on("haptic"))root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
     void remember(){if(input!=null)draft=input.getText().toString();}
     public void onCreate(Bundle b){
-        super.onCreate(b);db=new Store(this);
+        super.onCreate(b);db=new Store(this);media=new MediaCache(db);
         host=new FrameLayout(this);setContentView(host);
         host.setOnApplyWindowInsetsListener((v,w)->{
             v.setPadding(w.getSystemWindowInsetLeft(),w.getSystemWindowInsetTop(),w.getSystemWindowInsetRight(),w.getSystemWindowInsetBottom());return w;
@@ -154,7 +157,7 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();resumed=true;checkClip=true;}
+    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false,false);}
     protected void onPause(){resumed=false;super.onPause();}
     protected void onStop(){
         if(Transfer.busy&&!Transfer.stop&&!db.on("background")&&!isChangingConfigurations())Transfer.halt(false);
@@ -188,6 +191,7 @@ public class Main extends Activity {
         else show(page.equals("分享")||page.equals("设置")?"主页":"设置");
     }
     void show(String name){
+        usage=null;
         remember();input=null;page=name;
         int mode=db.p.getInt("mode",0),tone=db.p.getInt("tone",0);
         dark=mode==2||(mode==0&&(getResources().getConfiguration().uiMode&48)==32);
@@ -227,7 +231,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.3.0  ·  Build 6\n版权所有@lokmir");break;
+                centered("DouCun Android 1.4.0  ·  Build 7\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -315,8 +319,12 @@ public class Main extends Activity {
         s.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x55888888}));
         s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         s.setOnCheckedChangeListener((b,value)->{
+            if(key.equals("history")&&!value){
+                s.setChecked(true);
+                confirmCache(true,true);
+                return;
+            }
             db.p.edit().putBoolean(key,value).apply();
-            if(key.equals("history")&&!value)db.p.edit().remove("recent").apply();
             if(value&&(key.equals("notify")||key.equals("progress")))permission();
         });add(s,9);
     }
@@ -331,6 +339,51 @@ public class Main extends Activity {
         }).show());
     }
     AlertDialog.Builder dialog(String s){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(s);}
+    void measureCache(boolean clear,boolean forget){
+        TextView label=usage;
+        MediaCache.maintenance.execute(()->{
+            long bytes=media.sweep(clear,forget,System.currentTimeMillis());
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                if(label!=null&&label==usage)label.setText(String.format(Locale.CHINA,"缓存占用   %.2f MB",bytes/1_000_000.0));
+                if(clear){
+                    toast(bytes==0?"缓存已清除":"部分缓存未能清除，请重试");
+                    if(page.equals("最近保存")||page.equals("主页")&&!loading)show(page);
+                }
+            });
+        });
+    }
+    void confirmCache(boolean forget,boolean disable){
+        String title=disable?"关闭最近保存？":forget?"清空最近记录和缓存？":"清除所有缓存？";
+        dialog(title).setMessage("不会删除系统相册文件。若相册原件已删除，清除缓存后将无法再预览或分享该文件。")
+            .setNegativeButton("取消",null).setPositiveButton("确认清除",(d,i)->{
+                if(Transfer.busy||preparingShare||movieShare!=null){toast("请等保存或分享准备完成");return;}
+                if(disable)db.p.edit().putBoolean("history",false).apply();
+                measureCache(true,forget);
+            }).show();
+    }
+    void cacheSettings(){
+        toggle("显示最近保存","history");
+        String[] labels={"30 天","15 天","7 天"};
+        option("缓存保留时间",media.days()+" 天",()->{
+            int current=media.days()==30?0:media.days()==7?2:1;
+            dialog("缓存保留时间").setSingleChoiceItems(labels,current,(d,i)->{
+                d.dismiss();
+                int days=MediaCache.CHOICES[i];
+                Runnable apply=()->{db.p.edit().putInt("cacheDays",days).apply();show(page);};
+                if(days<media.days())dialog("缩短保留时间？").setMessage("将立即清理超过 "+days+" 天的缓存，已从相册删除的原件无法恢复。")
+                    .setNegativeButton("取消",null).setPositiveButton("继续",(a,b)->apply.run()).show();
+                else apply.run();
+            }).show();
+        });
+        usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
+        measureCache(false,false);
+        option("清除所有缓存","",()->confirmCache(false,false));
+        option("清空最近记录与缓存","",()->confirmCache(true,false));
+        if(db.on("cacheMiss"))note("部分文件未能缓存，请检查剩余空间。相册保存不受影响。");
+        note("开启后，新保存的图片和视频会在本机保留一份。预览和分享优先读取相册，原件不可用时使用缓存。按保存时间到期清理。分享临时文件单独清理。");
+        note("首页显示最近 6 组。分享页保留最近 20 组及仍有缓存的作品。关闭最近保存会清除记录和缓存。");
+    }
     void clear(String name,String key){
         option(name,"",()->dialog(name).setMessage("清除本机记录，不影响相册和防重复记录。").setNegativeButton("取消",null)
             .setPositiveButton("清除",(d,i)->{db.p.edit().remove(key).apply();if(key.equals("errors"))Report.export(db);show(page);}).show());
@@ -348,7 +401,7 @@ public class Main extends Activity {
             case "外观与反馈":
                 pick("显示模式","mode",modes);pick("主题色","tone",tones);toggle("保存与选择触感反馈","haptic");break;
             case "最近保存":
-                toggle("显示最近保存","history");clear("清空最近记录与封面","recent");note("显示最近 20 个作品，首页最多显示 6 个。关闭后清空记录，相册原件不受影响。");break;
+                cacheSettings();break;
             case "故障记录":
                 toggle("自动记录失败","logs");JSONArray logs=db.array("errors");
                 note("记录和导出的汇总包含对应作品链接，长按可复制。分享前请检查内容。");
@@ -598,7 +651,7 @@ public class Main extends Activity {
         send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);footer.addView(send,-1,dp(50));
         root.addView(footer,-1,-2);mark();
     }
-    class Thumb extends ImageView {Uri source; Thumb(Uri u){super(Main.this);source=u;}}
+    class Thumb extends ImageView {Uri source;JSONObject item; Thumb(Uri u,JSONObject data){super(Main.this);source=u;item=data;}}
     void cell(GridLayout grid,JSONObject item,JSONArray group,Map<Uri,TextView> checks){
         Uri uri=Uri.parse(item.optString("uri"));
         FrameLayout box=new FrameLayout(this);box.setBackground(shape(card,11));box.setClipToOutline(true);
@@ -606,7 +659,7 @@ public class Main extends Activity {
         p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED);
         p.width=Math.max(1,(dp(getResources().getConfiguration().screenWidthDp-(group==null?12:36)) / 3)-2*dp(2));p.height=p.width*6/5;
         p.setMargins(dp(2),dp(2),dp(2),dp(2));grid.addView(box,p);
-        Thumb image=new Thumb(uri);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
+        Thumb image=new Thumb(uri,item);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
         box.setContentDescription((item.optBoolean("video")?"视频":"照片")+(group==null?"":"，共 "+group.length()+" 项"));
         
         image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob)->v.post(()->thumbnail(image,uri)));
@@ -627,7 +680,7 @@ public class Main extends Activity {
             if(group!=null)share(group);
             else{if(selected.remove(uri)==null)selected.put(uri,item);mark();}
         });
-        box.setOnLongClickListener(v->{preview(uri,item.optBoolean("video"));return true;});
+        box.setOnLongClickListener(v->{preview(uri,item);return true;});
     }
     void thumbnail(ImageView image,Uri uri){
         if(isDestroyed()||!image.isAttachedToWindow())return;
@@ -640,47 +693,106 @@ public class Main extends Activity {
         thumbs.submit(()->{
             if(isDestroyed())return;
             try{
-                Bitmap bitmap=getContentResolver().loadThumbnail(uri,new Size(320,380),null);
+                Bitmap bitmap=loadCover(uri,((Thumb)image).item);
                 runOnUiThread(()->{if(image.getTag()==request&&image.isAttachedToWindow())image.setImageBitmap(bitmap);});
             }catch(Exception e){runOnUiThread(()->{if(image.getTag()==request)image.setImageResource(android.R.drawable.ic_menu_report_image);});}
         });
     }
-    void preview(Uri uri,boolean video){
+    Bitmap loadCover(Uri uri,JSONObject item)throws Exception{
+        Size size=new Size(320,380);
+        try{return getContentResolver().loadThumbnail(uri,size,null);}
+        catch(Exception unavailable){
+            File copy=media.find(item,System.currentTimeMillis());
+            if(copy==null)throw unavailable;
+            return item.optBoolean("video")?android.media.ThumbnailUtils.createVideoThumbnail(copy,size,null)
+                :android.media.ThumbnailUtils.createImageThumbnail(copy,size,null);
+        }
+    }
+    void preview(Uri uri,JSONObject item){
         Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         FrameLayout content=new FrameLayout(this);content.setBackgroundColor(Color.BLACK);d.setContentView(content);
-        if(video){
+        if(item.optBoolean("video")){
             VideoView v=new VideoView(this);content.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
             MediaController c=new MediaController(this);v.setMediaController(c);c.setAnchorView(v);
             v.setOnPreparedListener(m->{m.setLooping(true);v.start();});
-            v.setOnErrorListener((m,a,b)->{d.dismiss();toast("无法播放，请检查相册原件");return true;});
-            d.setOnDismissListener(x->v.stopPlayback());d.show();v.setVideoURI(uri);
+            boolean[] tried={false};
+            v.setOnErrorListener((m,a,b)->{
+                if(!d.isShowing())return true;
+                File file=media.find(item,System.currentTimeMillis());
+                if(!tried[0]&&file!=null){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoPath(file.getPath());});}
+                else{d.dismiss();toast("相册原件和缓存均不可用");}
+                return true;
+            });
+            d.setOnDismissListener(x->v.stopPlayback());d.show();
+            thumbs.submit(()->{
+                boolean readable=false;
+                try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(uri,"r")){readable=fd!=null&&fd.getStatSize()!=0;}
+                catch(Exception ignored){}
+                File fallback=readable?null:media.find(item,System.currentTimeMillis());
+                boolean album=readable;
+                runOnUiThread(()->{
+                    if(!d.isShowing())return;
+                    if(album)v.setVideoURI(uri);
+                    else if(fallback!=null){tried[0]=true;v.setVideoPath(fallback.getPath());}
+                    else{d.dismiss();toast("相册原件和缓存均不可用");}
+                });
+            });
         }else{
             ImageView image=new ImageView(this);content.addView(image,-1,-1);image.setOnClickListener(v->d.dismiss());d.show();
             thumbs.submit(()->{
                 try{
-                    Drawable pic=ImageDecoder.decodeDrawable(ImageDecoder.createSource(getContentResolver(),uri),(decoder,info,src)->{
-                        Size size=info.getSize();decoder.setTargetSampleSize(Math.max(1,(Math.max(size.getWidth(),size.getHeight())+2047)/2048));
-                    });
+                    Drawable pic=loadPicture(uri,item);
                     runOnUiThread(()->{if(d.isShowing()){image.setImageDrawable(pic);if(pic instanceof Animatable a)a.start();}});
-                }catch(Exception e){runOnUiThread(()->{d.dismiss();toast("无法打开相册原件");});}
+                }catch(Exception e){runOnUiThread(()->{d.dismiss();toast("相册原件和缓存均不可用");});}
             });
         }
         TextView close=action("关闭",d::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
         FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(64),dp(44),Gravity.END|Gravity.TOP);
         f.setMargins(0,dp(50),dp(14),0);content.addView(close,f);
     }
+    Drawable loadPicture(Uri uri,JSONObject item)throws Exception{
+        ImageDecoder.OnHeaderDecodedListener sample=(decoder,info,src)->{
+            Size size=info.getSize();decoder.setTargetSampleSize(Math.max(1,(Math.max(size.getWidth(),size.getHeight())+2047)/2048));
+        };
+        try{return ImageDecoder.decodeDrawable(ImageDecoder.createSource(getContentResolver(),uri),sample);}
+        catch(Exception unavailable){
+            File file=media.find(item,System.currentTimeMillis());
+            if(file==null)throw unavailable;
+            return ImageDecoder.decodeDrawable(ImageDecoder.createSource(file),sample);
+        }
+    }
     void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),queueWx);}
     MovieShare movieShare;
     void dispatch(ArrayList<Uri> list,boolean wx){
-        if(movieShare!=null)return;
-        if(wx)for(Uri uri:list){
-            JSONObject item=selected.get(uri);
-            if(item!=null&&item.optBoolean("video")){
-                movieShare=new MovieShare(this,list);
-                movieShare.start();return;
+        if(movieShare!=null||preparingShare)return;
+        Map<Uri,JSONObject> snapshot=new LinkedHashMap<>(selected);
+        preparingShare=true;
+        AlertDialog wait=dialog("准备分享").setMessage("正在检查相册和缓存…").setCancelable(false).show();
+        thumbs.submit(()->{
+            ArrayList<Uri> ready=new ArrayList<>();
+            Set<Uri> movies=new HashSet<>();
+            try{
+                for(Uri original:list){
+                    JSONObject item=snapshot.get(original);
+                    Uri source=media.forShare(original,item);
+                    ready.add(source);
+                    if(item.optBoolean("video"))movies.add(source);
+                }
+            }catch(Exception unavailable){
+                runOnUiThread(()->{
+                    preparingShare=false;awaiting=false;if(isDestroyed())return;wait.dismiss();
+                    toast("第 "+(ready.size()+1)+" 项原件或缓存不可用，未发送任何项目");
+                });
+                return;
             }
-        }
-        launchShare(list,wx);
+            runOnUiThread(()->{
+                preparingShare=false;if(isDestroyed())return;wait.dismiss();
+                if(!resumed||isFinishing()){awaiting=false;return;}
+                if(wx&&!movies.isEmpty()){
+                    movieShare=new MovieShare(this,ready,movies);movieShare.start();
+                }else launchShare(ready,wx);
+            });
+        });
     }
     void launchShare(ArrayList<Uri> list,boolean wx){
         if(list.isEmpty())return;

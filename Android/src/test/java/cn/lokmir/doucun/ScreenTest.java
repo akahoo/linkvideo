@@ -13,6 +13,15 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    @Test public void cacheControlsInHistory(){
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();a.show("最近保存");layout(a);
+            assertNotNull(find(a.body,"缓存保留时间"));
+            assertNotNull(find(a.body,"15 天"));
+            assertNotNull(find(a.body,"缓存占用"));
+            assertNotNull(find(a.body,"清除所有缓存"));
+        }
+    }
     @Test public void failuresKeepTheirOwnLinksThroughRetryAndExport(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();

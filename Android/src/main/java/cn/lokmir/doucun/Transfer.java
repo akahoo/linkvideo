@@ -18,6 +18,7 @@ public class Transfer extends Service {
     static volatile HttpURLConnection active;
     static JSONArray all;
     File cached;
+    File publishedCopy;
     String cachedId;
     static void halt(boolean cancel){
         discard=cancel;stop=true;
@@ -104,6 +105,7 @@ public class Transfer extends Service {
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
                 try{if(db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
                 status=result;all=null;pending=null;referer=null;active=null;busy=false;
+                MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                 stopSelf(id);refresh();
             });
         },"DouCunSave").start();
@@ -152,7 +154,7 @@ public class Transfer extends Service {
                     }
                     if(stop)throw new InterruptedIOException();
                     Uri uri=enhanced(tmp,video,mime,id);
-                    db.record(work,task.getString("id"),uri,video,duration);
+                    db.record(work,task.getString("id"),uri,video,duration,publishedCopy);
                     return;
                 }catch(IOException|RuntimeException e){error=e;}
             }
@@ -223,8 +225,11 @@ public class Transfer extends Service {
             }
             v.clear();v.put(MediaStore.MediaColumns.IS_PENDING,0);
             if(cr.update(uri,v,null,null)!=1)throw new Problem("相册写入失败");
-            return uri;
         }catch(Exception e){cr.delete(uri,null,null);throw e;}
+        publishedCopy=null;
+        try{publishedCopy=new MediaCache(db).keep(tmp,ext);}
+        catch(Exception ignored){db.p.edit().putBoolean("cacheMiss",true).apply();}
+        return uri;
     }
     void download(String raw,File file,boolean video)throws IOException{
         boolean upgraded=false;

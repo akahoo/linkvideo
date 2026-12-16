@@ -22,8 +22,9 @@ final class MovieShare {
     Transformer transformer;
     int index;
     boolean closed;
-    MovieShare(Main a,ArrayList<Uri> input){
-        owner=a;items=new ArrayList<>(input);
+    final Set<Uri> movies;
+    MovieShare(Main a,ArrayList<Uri> input,Set<Uri> videos){
+        owner=a;items=new ArrayList<>(input);movies=videos;
         directory=new File(a.getCacheDir(),"wechat-movies");
     }
     void start(){
@@ -37,7 +38,7 @@ final class MovieShare {
     void next(){
         if(closed)return;
         try{
-            while(index<items.size() && !owner.selected.get(items.get(index)).optBoolean("video"))index++;
+            while(index<items.size() && !movies.contains(items.get(index)))index++;
             if(index==items.size()){
                 if(!owner.resumed||owner.isFinishing()){cancel();return;}
                 closed=true;owner.movieShare=null;dialog.dismiss();
