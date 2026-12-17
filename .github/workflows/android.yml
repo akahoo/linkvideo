@@ -25,6 +25,7 @@ jobs:
           javac -d "$RUNNER_TEMP" Android/src/main/java/cn/lokmir/doucun/Gif.java Android/checks/GifCheck.java
           java -cp "$RUNNER_TEMP" cn.lokmir.doucun.GifCheck
       - name: Compare public DNS for Douyin pages
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         timeout-minutes: 2
         run: node Android/checks/dns-benchmark.cjs
