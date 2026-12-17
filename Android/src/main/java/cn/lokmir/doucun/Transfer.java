@@ -14,6 +14,7 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
+    int separateMotion;
     static volatile int videoAttempts;
     static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
     ImageAhead ahead;
@@ -70,7 +71,7 @@ public class Transfer extends Service {
         nm.createNotificationChannel(new NotificationChannel("progress","下载进度",NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel("result","保存结果",NotificationManager.IMPORTANCE_DEFAULT));
         background=db.on("background");
-        number=1;total=pending.length();
+        separateMotion=0;number=1;total=pending.length();
         try{if(background)startForeground(1,notice("正在保存作品",false));}
         catch(RuntimeException e){
             busy=false;status="后台服务受限，请关闭后台下载后继续";db.checkpoint(all,work,referer,"paused");
@@ -111,7 +112,7 @@ public class Transfer extends Service {
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
-            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"+(bad>0?" · "+bad+" 项失败，"+error:"");
+            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"+(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
                 try{if(db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
@@ -226,35 +227,76 @@ public class Transfer extends Service {
             JSONObject twin=pending.optJSONObject(number);
             String motion=id.substring(0,id.length()-1)+"m";
             if(motion.equals(twin.optString("id"))){
-                File combined=File.createTempFile("motion",".jpg",getCacheDir());
-                File cover=File.createTempFile("cover",".jpg",getCacheDir());
-                try{
-                    File photo=tmp;
-                    if(!mime.equals("image/jpeg")){
-                        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
-                        BitmapFactory.decodeFile(tmp.getPath(),bounds);
-                        if((long)bounds.outWidth*bounds.outHeight>12000000||mime.equals("image/gif"))throw new IOException();
-                        Bitmap b=BitmapFactory.decodeFile(tmp.getPath());
-                        if(b==null)throw new IOException();
-                        try(OutputStream o=new FileOutputStream(cover)){if(!b.compress(Bitmap.CompressFormat.JPEG,96,o))throw new IOException();}
-                        finally{b.recycle();}
-                        photo=cover;
-                    }
-                    if(cached!=null)cached.delete();
-                    cached=File.createTempFile("clip",".part",getCacheDir());cachedId=null;
-                    download(twin.getJSONArray("urls").getString(0),cached,true);
-                    MediaMetadataRetriever r=new MediaMetadataRetriever();
+                JSONArray clips=Parser.videoURLs(twin.getJSONArray("urls"));
+                if(cached!=null)cached.delete();
+                cached=null;cachedId=null;
+                String phase="动态片段下载";
+                for(int attempt=0;attempt<3&&!stop;attempt++){
+                    File combined=null,cover=null,converted=null;
                     try{
-                        r.setDataSource(cached.getPath());
-                        if(!"video/mp4".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE))||
-                           !"yes".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)))throw new IOException();
-                    }finally{r.release();}
-                    cachedId=motion;
-                    if(cached.length()>50L*1024*1024)throw new IOException();
-                    Motion.join(photo,cached,combined);
-                    return cacheDownload(combined,"image/jpeg");
-                }catch(Exception e){if(!stop)db.fail("动态照片配对失败，将分别保存");}
-                finally{combined.delete();cover.delete();}
+                        status="正在合成动态照片 "+(attempt+1)+"/3";refresh();
+                        if(cachedId==null){
+                            phase="动态片段下载";
+                            if(clips.length()==0)throw new IOException();
+                            if(cached==null)cached=File.createTempFile("clip",".part",getCacheDir());
+                            download(clips.getString(attempt%clips.length()),cached,true);
+                            phase="动态片段检测";
+                            MediaMetadataRetriever r=new MediaMetadataRetriever();
+                            try{
+                                r.setDataSource(cached.getPath());
+                                if(!"yes".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)))throw new IOException();
+                            }finally{r.release();}
+                            cachedId=motion;
+                        }
+                        if(stop)throw new InterruptedIOException();
+                        File clip=cached;
+                        phase="动态视频转码";
+                        if(attempt>0||cached.length()>50L*1024*1024){
+                            converted=new File(getCacheDir(),UUID.randomUUID()+".mp4");
+                            MovieShare.convertMotion(this,cached,converted,attempt==2);
+                            clip=converted;
+                        }
+                        MovieShare.validate(clip);
+                        if(clip.length()>50L*1024*1024)throw new IOException();
+                        phase="动态封面转换";
+                        File photo=tmp;
+                        if(!mime.equals("image/jpeg")||attempt>0){
+                            cover=File.createTempFile("cover",".jpg",getCacheDir());
+                            BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
+                            BitmapFactory.decodeFile(tmp.getPath(),bounds);
+                            if((long)bounds.outWidth*bounds.outHeight>12000000||mime.equals("image/gif"))throw new IOException();
+                            Bitmap b=BitmapFactory.decodeFile(tmp.getPath());
+                            if(b==null)throw new IOException();
+                            try(OutputStream o=new FileOutputStream(cover)){if(!b.compress(Bitmap.CompressFormat.JPEG,96,o))throw new IOException();}
+                            finally{b.recycle();}
+                            photo=cover;
+                        }
+                        phase="动态照片配对校验";
+                        combined=File.createTempFile("motion",".jpg",getCacheDir());
+                        Motion.join(photo,clip,combined);
+                        phase="动态照片嵌入视频识别";
+                        try(FileInputStream input=new FileInputStream(combined)){
+                            MediaMetadataRetriever verify=new MediaMetadataRetriever();
+                            try{
+                                verify.setDataSource(input.getFD(),combined.length()-clip.length(),clip.length());
+                                if(!"yes".equals(verify.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)))throw new IOException();
+                            }finally{verify.release();}
+                        }
+                        phase="动态照片缓存";
+                        return cacheDownload(combined,"image/jpeg");
+                    }catch(Exception e){
+                        if(stop)throw new InterruptedIOException();
+                        if(e instanceof CacheProblem||attempt==2){
+                            separateMotion++;
+                            db.fail(phase+"失败（第"+(attempt+1)+"次），改为分别保存");
+                            break;
+                        }
+                    }finally{
+                        if(combined!=null)combined.delete();
+                        if(cover!=null)cover.delete();
+                        if(converted!=null)converted.delete();
+                    }
+                }
             }
         }
         return cacheDownload(tmp,mime);

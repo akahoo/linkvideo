@@ -62,8 +62,12 @@ final class Motion {
         }finally{canvas.recycle();}
     }
     static void join(File jpg,File clip,File dst)throws IOException{
+        try(RandomAccessFile file=new RandomAccessFile(clip,"r")){
+            int size=file.readInt();
+            if(size<16||size>clip.length()||file.readInt()!=0x66747970)throw new IOException("MP4 header");
+        }
         String xmp="http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"+
-            "<rdf:Description rdf:about='' xmlns:Camera='http://ns.google.com/photos/1.0/camera/' xmlns:Container='http://ns.google.com/photos/1.0/container/' xmlns:Item='http://ns.google.com/photos/1.0/container/item/' Camera:MotionPhoto='1' Camera:MotionPhotoVersion='1' Camera:MotionPhotoPresentationTimestampUs='-1'>"+
+            "<rdf:Description rdf:about='' xmlns:Camera='http://ns.google.com/photos/1.0/camera/' xmlns:Container='http://ns.google.com/photos/1.0/container/' xmlns:Item='http://ns.google.com/photos/1.0/container/item/' Camera:MicroVideo='1' Camera:MicroVideoVersion='1' Camera:MicroVideoOffset='"+clip.length()+"' Camera:MotionPhoto='1' Camera:MotionPhotoVersion='1' Camera:MotionPhotoPresentationTimestampUs='-1'>"+
             "<Container:Directory><rdf:Seq><rdf:li rdf:parseType='Resource'><Container:Item Item:Mime='image/jpeg' Item:Semantic='Primary'/></rdf:li>"+
             "<rdf:li rdf:parseType='Resource'><Container:Item Item:Mime='video/mp4' Item:Semantic='MotionPhoto' Item:Length='"+clip.length()+"'/></rdf:li>"+
             "</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>";
@@ -75,6 +79,11 @@ final class Motion {
             byte[] buf=new byte[65536];int n;
             while((n=in.read(buf))!=-1)out.write(buf,0,n);
             Files.copy(clip.toPath(),out);
+        }
+        try(RandomAccessFile file=new RandomAccessFile(dst,"r")){
+            if(file.length()!=jpg.length()+4+meta.length+clip.length())throw new IOException("Motion length");
+            file.seek(file.length()-clip.length()+4);
+            if(file.readInt()!=0x66747970)throw new IOException("Motion offset");
         }
     }
 }

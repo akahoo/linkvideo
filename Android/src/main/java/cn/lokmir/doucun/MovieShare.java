@@ -81,6 +81,39 @@ final class MovieShare {
             transformer.start(item.build(),output.getAbsolutePath());
         }catch(Exception e){fail();}
     }
+    // Called on the transfer worker. Transformer callbacks run on its application looper.
+    static void convertMotion(android.content.Context context,File input,File output,boolean silent)throws Exception{
+        android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+        java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+        boolean[] success={false};
+        Transformer[] active=new Transformer[1];
+        handler.post(()->{
+            try{
+                active[0]=new Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(new Transformer.Listener(){
+                        @Override public void onError(Composition c,ExportResult r,ExportException e){done.countDown();}
+                        @Override public void onCompleted(Composition c,ExportResult r){success[0]=true;done.countDown();}
+                    }).build();
+                EditedMediaItem item=new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
+                    .setRemoveAudio(silent).setEffects(new Effects(Collections.emptyList(),
+                        Collections.singletonList(Presentation.createForHeight(silent?480:720)))).build();
+                active[0].start(item,output.getAbsolutePath());
+            }catch(RuntimeException e){done.countDown();}
+        });
+        try{
+            long limit=android.os.SystemClock.elapsedRealtime()+45000;
+            while(!done.await(200,java.util.concurrent.TimeUnit.MILLISECONDS)){
+                if(Transfer.stop||android.os.SystemClock.elapsedRealtime()>limit)throw new InterruptedIOException();
+            }
+            if(!success[0])throw new IOException("Motion export");
+        }finally{
+            if(done.getCount()!=0)handler.post(()->{
+                if(active[0]!=null)active[0].cancel();
+                output.delete();
+            });
+        }
+    }
     static int height(int w,int h){
         double scale=Math.min(1d,Math.min(1280d/Math.max(w,h),720d/Math.min(w,h)));
         return Math.max(2,2*(int)(h*scale/2));
