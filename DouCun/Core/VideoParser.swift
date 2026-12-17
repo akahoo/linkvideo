@@ -448,6 +448,27 @@ public enum VideoParser {
 /// The public share player may expose only the official `playwm` variant; its
 /// same-ID `play` endpoint is tried after any playback URLs supplied by the page.
 public enum VideoDownloadPolicy {
+    // Read absolute Unix expiry hints only. Unknown/relative fields and the
+    // original signed bytes are left alone. Prefer a longer-lived mirror.
+    static func current(_ urls: [URL], now: TimeInterval = Date().timeIntervalSince1970) -> [URL] {
+        var normal = [URL](), short = [URL]()
+        for url in urls {
+            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter {
+                ["x-expires", "expires"].contains($0.name.lowercased())
+            } ?? []
+            guard fields.count == 1, let value = fields.first?.value,
+                  [10, 13].contains(value.utf8.count), value.first != "0",
+                  value.utf8.allSatisfy({ (48...57).contains($0) }), let stamp = Int64(value) else {
+                normal.append(url)
+                continue
+            }
+            let remaining = Double(stamp / (value.count == 13 ? 1000 : 1)) - now
+            if remaining > 60 { normal.append(url) }
+            else if remaining > 0 { short.append(url) }
+        }
+        return normal + short
+    }
+
     /// A fresh web lookup must resolve to exactly the requested standalone work.
     static func refreshedURLs(workID: String, page: URL, candidates: [VideoCandidate], attempted: [URL],
                               redirected: Set<URL> = []) -> [URL] {
@@ -455,7 +476,7 @@ public enum VideoDownloadPolicy {
         let items = AlbumSavePolicy.preferredCandidates(candidates)
         guard items.count == 1, let only = items.first, only.kind == .video, only.albumIndex == nil else { return [] }
         let seen = Set(attempted.map(\.absoluteString))
-        let confirmed = downloadURLs(only.urls)
+        let confirmed = current(downloadURLs(only.urls))
         var next = Array(confirmed.filter { !seen.contains($0.absoluteString) }.prefix(8))
         // The playback API can return a new signed route for the same URL.
         // Only reuse an entry independently confirmed by this work's fresh page.
@@ -508,26 +529,32 @@ public enum VideoDownloadPolicy {
 /// One budget per standalone video, including system and refreshed requests.
 struct VideoAttempts {
     private var urls: [URL]
-    private var index = 0
     private(set) var tried: [URL] = []
     var exhausted: Bool { tried.count >= 3 }
-    var hasUnused: Bool { index < urls.count }
+    var hasUnused: Bool { urls.contains { !tried.contains($0) } }
+    var hasCurrent: Bool { !VideoDownloadPolicy.current(urls).isEmpty }
 
     init(_ urls: [URL]) {
-        self.urls = VideoDownloadPolicy.downloadURLs(urls)
+        self.urls = VideoDownloadPolicy.current(VideoDownloadPolicy.downloadURLs(urls))
+    }
+
+    mutating func reject(_ url: URL) {
+        urls.removeAll { $0 == url }
     }
 
     mutating func refresh(_ fresh: [URL]) {
-        let valid = VideoDownloadPolicy.downloadURLs(fresh)
-        guard !valid.isEmpty else { return }
-        urls = valid.filter { !tried.contains($0) } + valid.filter { tried.contains($0) }
-        index = 0
+        // Keep untried mirrors even when the refreshed page only returned one URL.
+        let remaining = urls.filter { !tried.contains($0) }
+        urls = VideoDownloadPolicy.current(VideoDownloadPolicy.downloadURLs(fresh + remaining))
     }
 
     mutating func next() -> URL? {
-        guard !exhausted, !urls.isEmpty else { return nil }
-        let url = urls[index % urls.count]
-        index += 1
+        guard !exhausted else { return nil }
+        urls = VideoDownloadPolicy.current(urls)
+        guard !urls.isEmpty else { return nil }
+        let i = urls.firstIndex { !tried.contains($0) } ?? 0
+        let url = urls.remove(at: i)
+        urls.append(url)
         tried.append(url)
         return url
     }

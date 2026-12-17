@@ -1,13 +1,14 @@
 import Foundation
 
 public enum DouCunError: LocalizedError {
-    case invalidLink, unsupportedPage, noVideo, pageUnavailable, unsafeURL
+    case expiredVideo, invalidLink, unsupportedPage, noVideo, pageUnavailable, unsafeURL
     case unsupportedMedia, invalidDownload, http(Int), tooLarge
     case invalidImage, imageTooLarge
     case tooManyLinks, inputTooLong
 
     public var errorDescription: String? {
         switch self {
+        case .expiredVideo: return "视频地址已过期，请刷新作品。"
         case .invalidLink: return "没有找到有效的抖音分享链接，请粘贴完整链接或分享文案。"
         case .unsupportedPage: return "支持抖音公开分享页中的视频、单图与图集；暂不支持直播、私密或付费内容。"
         case .noVideo: return "没有找到可保存的视频或作品图片。可能是页面尚未加载、作品数据未公开，或当前格式不支持；可在内置网页中打开作品后再检测。"

@@ -31,7 +31,7 @@ final class SystemTransfers: NSObject, URLSessionDownloadDelegate {
         _ = session
     }
 
-    func download(_ url: URL, key: String, kind: MediaKind, meter: DownloadManager) async throws -> URL {
+    func download(_ url: URL, key: String, kind: MediaKind, referer: URL?, meter: DownloadManager) async throws -> URL {
         guard !running, TransferMeter.directCDN(url, kind: kind) else { throw DouCunError.unsafeURL }
         let label = kind.rawValue + "|" + key
         let tasks = await session.allTasks
@@ -46,6 +46,12 @@ final class SystemTransfers: NSObject, URLSessionDownloadDelegate {
             } else {
                 var request = URLRequest(url: url)
                 request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+                if kind == .video {
+                    request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                    if let referer, ShareLink.isAllowedPage(referer), let host = referer.host {
+                        request.setValue("https://" + host + "/", forHTTPHeaderField: "Referer")
+                    }
+                }
                 request.httpShouldHandleCookies = false
                 let task = session.downloadTask(with: request)
                 task.taskDescription = label

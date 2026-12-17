@@ -119,8 +119,15 @@ public enum MediaRedirectPolicy {
         }
     }
 
+    // Only an HTTPS redirect from the video CDN may introduce a delivery node.
+    private static func isVideoEdge(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), host.hasSuffix(".idouyinvod.com") else { return false }
+        return host.range(of: #"^v[a-z0-9]{20,62}\.free-lbv[0-9]{1,2}\.idouyinvod\.com$"#,
+                          options: .regularExpression) != nil
+    }
+
     static func secureVideoRedirect(_ destination: URL, from source: URL, kind: MediaKind, hop: Int) -> URL? {
-        guard kind == .video, destination.scheme?.lowercased() == "http",
+        guard kind == .video, !isVideoEdge(destination), destination.scheme?.lowercased() == "http",
               destination.user == nil, destination.password == nil,
               var parts = URLComponents(url: destination.absoluteURL, resolvingAgainstBaseURL: false),
               parts.port == nil || parts.port == 80 else { return nil }
@@ -147,6 +154,10 @@ public enum MediaRedirectPolicy {
         if let direct = VideoParser.allowedURL(url.absoluteString, kind: kind) { return direct }
         guard kind == .video, url.absoluteString.utf8.count <= 16_384,
               ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased() else { return nil }
+        if isVideoEdge(url) {
+            guard url.path.count > 1, url.fragment == nil, !VideoDownloadPolicy.isWatermarkedEndpoint(url) else { return nil }
+            return url
+        }
         if observedVideoDeliveryHosts.contains(host) { return url }
         guard deliveryDomains.contains(where: { host.hasSuffix("." + $0) }),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
@@ -176,6 +187,9 @@ public enum MediaRedirectPolicy {
         guard ShareLink.isPublicHTTPS(destination) else { return .unsafeDestination }
         guard originalResource(source, kind: kind) != nil else { return .untrustedSource }
         guard originalResource(destination, kind: kind) != nil else { return .untrustedDestination }
+        if isVideoEdge(destination), source.host?.lowercased().hasSuffix(".douyinvod.com") != true {
+            return .untrustedDestination
+        }
         // An authenticated CDN response may relocate/re-sign its next URL. Validate
         // each endpoint's trust boundary, just as for direct CDN-to-CDN redirects;
         // do not infer asset identity by comparing opaque signed paths or queries.

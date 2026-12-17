@@ -159,13 +159,13 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                     session = active
                 }
                 var request = URLRequest(url: url)
-                if freshRoute {
+                if freshRoute || kind == .video {
                     request.cachePolicy = .reloadIgnoringLocalCacheData
                     request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
                 }
                 request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
-                if let referer, ShareLink.isAllowedPage(referer) {
-                    request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+                if let referer, ShareLink.isAllowedPage(referer), let host = referer.host {
+                    request.setValue("https://" + host + "/", forHTTPHeaderField: "Referer")
                 }
                 task = active.downloadTask(with: request)
                 task?.taskDescription = kind.rawValue
@@ -260,6 +260,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             #if DEBUG && targetEnvironment(simulator)
             self.debugRedirectHosts.append(request.url?.host ?? "")
             #endif
+            if mediaKind == .video, let target = safe.url, VideoDownloadPolicy.current([target]).isEmpty {
+                completionHandler(nil)
+                self.finish(.failure(DouCunError.expiredVideo), from: session, task: task)
+                return
+            }
             safe.setValue(nil, forHTTPHeaderField: "Cookie")
             safe.setValue(nil, forHTTPHeaderField: "Authorization")
             completionHandler(safe)

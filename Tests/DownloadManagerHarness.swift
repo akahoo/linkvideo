@@ -14,11 +14,12 @@ private func require(_ condition: @autoclosure () -> Bool, _ message: String) th
 }
 
 private final class CDNProtocol: URLProtocol {
-    enum Mode { case valid, observedDelivery, unknown, downgrade, upgrade, loop }
+    enum Mode { case valid, edge, expired, denied, observedDelivery, unknown, downgrade, upgrade, loop }
     static let start = URL(string: "https://v3.douyinvod.com/hash/video/clip/?signature=old%2Fsig")!
     static let first = URL(string: "https://route.vegslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh%2Fsig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D")!
     static let second = URL(string: "https://route.bdcgslb.com/v3.douyinvod.com/new/video/clip/?signature=fresh/sig&real_host=djMuZG91eWludm9kLmNvbQ%3D%3D&edge_cache=hit")!
     static let observed = URL(string: "https://down-updatekh18.hbtl.cn/fixture/clip.mp4?signature=fresh%2Fsig")!
+    static let edgeURL = URL(string: "https://v123456789012345678901234.free-lbv3.idouyinvod.com/video/asset?sig=fresh%2Fvalue")!
     static var visited = [URLRequest]()
     static var payload = Data()
     static var mode = Mode.valid
@@ -32,6 +33,13 @@ private final class CDNProtocol: URLProtocol {
         Self.visited.append(request)
         let next: URL?
         switch Self.mode {
+        case .edge: next = current == Self.start ? Self.edgeURL : nil
+        case .expired: next = URL(string: "https://v3.douyinvod.com/video/a?x-expires=1700000000")!
+        case .denied:
+            client!.urlProtocol(self, didReceive: HTTPURLResponse(url: current, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: Data("denied".utf8))
+            client!.urlProtocolDidFinishLoading(self)
+            return
         case .unknown: next = URL(string: "https://unknown.example/clip.mp4?signature=private-value")!
         case .upgrade: next = current == Self.start ? URL(string: "http://v3.douyinvod.com/clip.mp4?signature=a%2Fb") : nil
         case .downgrade: next = URL(string: "http://v3.douyinvod.com:8080/clip.mp4?signature=private-value")!
@@ -88,6 +96,27 @@ private struct DownloadManagerHarness {
             try await verifySuccess()
             cases += ["resigned-and-relocated-URL-preserved", "downloaded-bytes-preserved", "redirect-credentials-stripped"]
 
+            CDNProtocol.mode = .denied; CDNProtocol.visited = []
+            let page = URL(string: "https://www.douyin.com/video/1234567890123?token=private")!
+            do {
+                let unexpected = try await manager.download(CDNProtocol.start, referer: page, cookies: [])
+                TransferFiles.remove(unexpected)
+                throw HarnessFailure(message: "403 accepted")
+            } catch DouCunError.http(403) {}
+            try require(CDNProtocol.visited.first?.value(forHTTPHeaderField: "Referer") == "https://www.douyin.com/", "Referer leaked link")
+            CDNProtocol.mode = .expired; CDNProtocol.visited = []
+            do {
+                let unexpected = try await manager.download(CDNProtocol.start, referer: page, cookies: [])
+                TransferFiles.remove(unexpected)
+                throw HarnessFailure(message: "expired target accepted")
+            } catch DouCunError.expiredVideo {}
+            try require(CDNProtocol.visited.count == 1, "Expired destination contacted")
+            CDNProtocol.mode = .edge; CDNProtocol.visited = []
+            let edgeFile = try await manager.download(CDNProtocol.start, referer: page, cookies: [], freshRoute: true)
+            defer { TransferFiles.remove(edgeFile) }
+            try require(CDNProtocol.visited.map { $0.url?.absoluteString } == [CDNProtocol.start.absoluteString, CDNProtocol.edgeURL.absoluteString], "Changed edge signature")
+            try require(CDNProtocol.visited.last?.value(forHTTPHeaderField: "Cookie") == nil && CDNProtocol.visited.last?.value(forHTTPHeaderField: "Authorization") == nil, "Credentials forwarded")
+            cases += ["403-not-saved", "referer-origin-only", "expired-hop-stopped", "signed-edge-without-credentials"]
             CDNProtocol.mode = .observedDelivery; CDNProtocol.visited = []
             let observedFile = try await manager.download(CDNProtocol.start, referer: nil, cookies: [])
             defer { TransferFiles.remove(observedFile) }
