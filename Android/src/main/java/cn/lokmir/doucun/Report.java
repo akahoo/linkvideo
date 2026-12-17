@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 final class Report {
     static final ExecutorService io=Executors.newSingleThreadExecutor();
     static String text(Store db){
-        StringBuilder s=new StringBuilder("DouCun 1.5.3 · Android "+android.os.Build.VERSION.SDK_INT+"\n");
+        StringBuilder s=new StringBuilder("DouCun 1.6.0 · Android "+android.os.Build.VERSION.SDK_INT+"\n");
         JSONArray a=db.array("errors");
         for(int i=0;i<a.length();i++)s.append(a.optString(i)).append('\n');
         return s.toString();

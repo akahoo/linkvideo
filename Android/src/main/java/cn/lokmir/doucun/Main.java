@@ -327,7 +327,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.5.3  ·  Build 11\n版权所有@lokmir");break;
+                centered("DouCun Android 1.6.0  ·  Build 12\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -653,7 +653,7 @@ public class Main extends Activity {
             JSONArray newer=replacement(r,tasks);
             if(newer.length()==0){failure("未找到同一作品的新播放地址");return;}
             autoRenew=false;refreshing=false;
-            start(newer,key,PublicPage.MOBILE,url);return;
+            start(newer,key,PublicPage.MOBILE,url,Transfer.videoAttempts);return;
         }
         if(refreshing){
             refreshing=false;
@@ -718,6 +718,19 @@ public class Main extends Activity {
         boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
         db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason,source,original);
+        if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<3&&!Transfer.stop){
+            JSONArray old=db.array("todo");
+            String work=db.p.getString("work",""),page=db.p.getString("source","");
+            if(old.length()==1&&old.optJSONObject(0)!=null&&old.optJSONObject(0).optBoolean("standalone")
+                    &&!work.isEmpty()&&work.equals(Parser.work(page))){
+                try{
+                    old.getJSONObject(0).put("renewed",true);
+                    failed=false;
+                    start(old,work,PublicPage.MOBILE,page,Transfer.videoAttempts);
+                    return;
+                }catch(JSONException ignored){}
+            }
+        }
         if(input!=null)progress.setTextSize(14);
         String message=renewing?"视频下载失败，未取得新播放地址":reason.length()>36?"暂未取得媒体地址":reason;
         Transfer.status=message+" · 点击重试";displayStatus(Transfer.status);
@@ -747,6 +760,9 @@ public class Main extends Activity {
         }else start(fresh,key,ua,url);
     }
     void start(JSONArray plan,String key,String ua,String url){
+        start(plan,key,ua,url,0);
+    }
+    void start(JSONArray plan,String key,String ua,String url,int used){
         if(plan.length()==0){displayStatus("已跳过重复项目");finishPageTask(false);return;}
         if(db.on("notify")&&!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
         retry=lastClip;
@@ -754,7 +770,7 @@ public class Main extends Activity {
             if(input!=null)input.setText("");
             draft="";
         }
-        wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null);
+        wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null,used);
         finishPageTask(false);
     }
     GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);

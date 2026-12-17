@@ -4,6 +4,13 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
+    @Test public void threeAttemptsIncludeOriginalAndRefresh()throws Exception{
+        JSONArray urls=new JSONArray().put("a").put("b").put("c").put("d");
+        assertEquals("[\"a\",\"b\",\"c\"]",Parser.attempts(urls,0).toString());
+        assertEquals("[\"a\"]",Parser.attempts(urls,2).toString());
+        assertEquals(0,Parser.attempts(urls,3).length());
+        assertEquals(3,Parser.attempts(new JSONArray().put("a"),0).length());
+    }
     @Test public void errorLinksArePublicAndClean(){
         String id="1234567890123456789",shortURL="https://v.douyin.com/Mock-X_3/";
         String page="https://www.iesdouyin.com/share/video/"+id+"/?mid=23&signature=secret#text";

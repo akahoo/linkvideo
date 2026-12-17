@@ -14,6 +14,7 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
+    static volatile int videoAttempts;
     static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
     ImageAhead ahead;
     static JSONArray all;
@@ -37,10 +38,13 @@ public class Transfer extends Service {
         new Handler(Looper.getMainLooper()).post(()->{if(changed!=null)changed.run();});
     }
     static void begin(Activity a,JSONArray plan,String key,String ua,String page,String original,String only){
+        begin(a,plan,key,ua,page,original,only,0);
+    }
+    static void begin(Activity a,JSONArray plan,String key,String ua,String page,String original,String only,int used){
         if(busy||plan.length()==0)return;
         all=plan;plan=Tasks.select(all,only);
         if(plan.length()==0)return;
-        discard=false;refreshVideo=false;
+        discard=false;refreshVideo=false;videoAttempts=used;
         busy=true;stop=false;pending=plan;work=key;agent=ua;referer=page;status="正在准备下载";
         new Store(a).checkpoint(all,key,page,"running",original);
         Intent i=new Intent(a,Transfer.class);
@@ -97,7 +101,7 @@ public class Transfer extends Service {
                 }catch(Exception e){
                     if(stop)break;
                     ahead.slowDown();bad++;
-                    refreshVideo=redirectIssue&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
+                    refreshVideo=redirectIssue&&videoAttempts<3&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     db.fail(Tasks.label(task.optString("id"))+" · "+error);
@@ -143,20 +147,33 @@ public class Transfer extends Service {
             if(urls.length()==0)redirectIssue=true;
         }
         if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
+        boolean single=video&&task.optBoolean("standalone");
+        int distinct=urls.length();
+        if(single)urls=Parser.attempts(urls,videoAttempts);
         Exception error=new Problem("没有可用地址");
         File tmp=staged!=null?staged:File.createTempFile("media",".part",getCacheDir());
         String id=task.getString("id");
         boolean reuse=cached!=null&&cached.isFile()&&id.equals(cachedId);
         if(reuse){tmp.delete();tmp=cached;cached=null;}
         try{
+            PartialVideo partial=null;
             for(int i=0;i<urls.length()&&!stop;i++){
                 try{
-                    PartialVideo partial=video?new PartialVideo():null;
+                    if(single&&i>=distinct){
+                        if(redirectIssue&&!task.optBoolean("renewed")&&!work.isEmpty()&&work.equals(Parser.work(referer)))break;
+                        Thread.sleep(400L<<i);
+                        if(stop)break;
+                    }
+                    if(!single||i==0||distinct>1)partial=video?new PartialVideo():null;
+                    if(single&&(!reuse||i>0)){
+                        videoAttempts++;
+                        status="正在下载视频 "+videoAttempts+"/3";refresh();
+                    }
                     for(int attempt=0;;attempt++){
                         try{if((!reuse&&staged==null)||i>0)download(urls.getString(i),tmp,video,false,partial);break;}
                         catch(IOException e){
                             if(ahead!=null)ahead.slowDown();
-                            if(e instanceof Problem||attempt>=2||stop)throw e;
+                            if(single||e instanceof Problem||attempt>=2||stop)throw e;
                             // Prefer a ready alternate over waiting on an unreachable host three times.
                             if(attempt==0&&i+1<urls.length()&&(e instanceof ConnectException||e instanceof UnknownHostException
                                 ||e instanceof SocketTimeoutException&&tmp.length()==0))throw e;
@@ -303,6 +320,7 @@ public class Transfer extends Service {
                     }
                     raw=next;continue;
                 }
+                if(video&&code==403)redirectIssue=true;
                 if(code==429||code>=500)throw new IOException("服务暂不可用");
                 boolean append=resume&&code==206;
                 long len=h.getContentLengthLong();

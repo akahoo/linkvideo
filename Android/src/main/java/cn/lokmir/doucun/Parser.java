@@ -98,6 +98,12 @@ final class Parser {
             return next;
         }catch(Exception bad){return null;}
     }
+    // Input is the ordered, validated and deduplicated playback list.
+    static JSONArray attempts(JSONArray urls,int used)throws JSONException{
+        JSONArray plan=new JSONArray();
+        for(int i=0;urls.length()>0&&i<3-used;i++)plan.put(urls.getString(i%urls.length()));
+        return plan;
+    }
     static JSONArray renewedVideo(String work,String page,JSONArray old,JSONArray fresh)throws JSONException{
         JSONArray result=new JSONArray();
         if(work.isEmpty()||!allowed(page,false)||!work.equals(work(page))||old.length()!=1||fresh.length()!=1)return result;
