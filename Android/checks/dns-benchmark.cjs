@@ -32,3 +32,30 @@ async function run(server){
   console.log('DNS-test',server||'system',JSON.stringify({ok:times.length,total:rounds*hosts.length,medianMs:times[Math.floor(times.length/2)]??null,maxMs:times.at(-1)??null,errors,httpsStatus}));
 }
 Promise.all([null,'180.184.1.1','180.184.2.2','223.5.5.5','119.29.29.29'].map(run)).catch(e=>console.error(e.code));
+
+// Test encrypted transports too. Bootstrap AliDNS without relying on OS DNS.
+function encrypted(host,server,ip){
+  const parts=host.split('.').map(x=>Buffer.concat([Buffer.from([x.length]),Buffer.from(x)]));
+  const wire=Buffer.concat([Buffer.from([0,0,1,0,0,1,0,0,0,0,0,0]),...parts,Buffer.from([0,0,1,0,1])]);
+  return new Promise((resolve,reject)=>{
+    const req=https.request({hostname:ip||server,servername:server,path:'/dns-query',method:'POST',agent:false,
+      headers:{Host:server,'Content-Type':'application/dns-message',Accept:'application/dns-message','Content-Length':wire.length}},res=>{
+      const chunks=[];
+      res.on('data',part=>chunks.push(part));
+      res.on('end',()=>{
+        clearTimeout(timer);
+        const data=Buffer.concat(chunks);
+        resolve(res.statusCode===200&&data.length>=12&&data.readUInt16BE(6)>0&&(data[3]&15)===0);
+      });
+    });
+    const timer=setTimeout(()=>req.destroy(),3200);
+    req.on('error',e=>{clearTimeout(timer);reject(e)});req.end(wire);
+  });
+}
+for(const [server,ip] of [['dns.alidns.com','223.5.5.5'],['doh.pub',null]]){
+  (async()=>{
+    const results=[];
+    for(const host of hosts)results.push(await encrypted(host,server,ip).catch(e=>e.code||'error'));
+    console.log('DoH-test',server,JSON.stringify(results));
+  })();
+}

@@ -104,7 +104,7 @@ public class Transfer extends Service {
                     ahead.slowDown();bad++;
                     refreshVideo=redirectIssue&&videoAttempts<3&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
-                    error=e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
+                    error=e instanceof UnknownHostException?"DNS 解析失败":e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     db.fail(Tasks.label(task.optString("id"))+" · "+error);
                 }
             }
@@ -314,7 +314,7 @@ public class Transfer extends Service {
     void download(String raw,File file,boolean video)throws IOException{
         download(raw,file,video,false,null);
     }
-    HttpURLConnection open(URL url)throws IOException{return (HttpURLConnection)url.openConnection();}
+    HttpURLConnection open(URL url)throws IOException{return SmartDns.open(url,db);}
     void download(String raw,File file,boolean video,boolean speculative,PartialVideo partial)throws IOException{
         long started=SystemClock.elapsedRealtime();
         boolean upgraded=false;

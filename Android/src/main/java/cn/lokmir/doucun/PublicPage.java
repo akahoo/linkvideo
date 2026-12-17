@@ -16,12 +16,14 @@ final class PublicPage {
     }
     String url,html="";
     int status;
-    PublicPage(String start){url=start;}
+    final Store db;
+    PublicPage(String start){this(start,null);}
+    PublicPage(String start,Store store){url=start;db=store;}
     void fetch() throws IOException {
         for(int hop=0;hop<6;hop++){
             if(!Parser.allowed(url,false)||Thread.currentThread().isInterrupted())return;
             URL u=new URL(url);
-            HttpURLConnection h=(HttpURLConnection)u.openConnection();
+            HttpURLConnection h=SmartDns.open(u,db);
             try{
                 h.setInstanceFollowRedirects(false);h.setConnectTimeout(4000);h.setReadTimeout(5000);
                 h.setRequestProperty("User-Agent",MOBILE);

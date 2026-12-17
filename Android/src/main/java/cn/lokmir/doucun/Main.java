@@ -327,7 +327,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.6.1  ·  Build 13\n版权所有@lokmir");break;
+                centered("DouCun Android 1.7.0  ·  Build 14\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -507,6 +507,9 @@ public class Main extends Activity {
             case "保存设置":
                 toggle("回到 App 时自动下载","auto");toggle("重复保存提醒","ask");note("每次切回 App 时，在设置、分享和预览页也会检查新复制的抖音链接。关闭重复提醒后会跳过已缓存项目。");
                 add(label(" 下载与提醒",15,sub,true),24);toggle("后台下载","background");toggle("通知栏与锁屏进度","progress");toggle("保存完成通知","notify");
+                toggle("智能 DNS 容灾","smartDns");
+                note("原生请求优先使用系统 DNS，解析失败时通过 HTTPS 向阿里公共 DNS、腾讯 DNSPod 查询域名。不会更改手机设置。");
+                if(db.on("logs")&&db.p.contains("dnsResult"))note("上次解析 · "+db.p.getString("dnsResult",""));
                 option("系统通知设置","",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
                 note("网页解析期间请保持前台。后台下载需要显示服务通知，省电策略可能中断任务。");break;
             case "实况照片":
@@ -601,7 +604,7 @@ public class Main extends Activity {
             });
             String extract=script("Snapshot.js");
             reader=new Thread(()->{
-                PublicPage page=new PublicPage(link);
+                PublicPage page=new PublicPage(link,db);
                 try{page.fetch();}catch(Exception ignored){}
                 runOnUiThread(()->{
                     if(token!=epoch)return;
