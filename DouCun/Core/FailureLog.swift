@@ -62,6 +62,7 @@ struct FailureLog: Codable, Equatable {
         if let range = text.range(of: #"HTTP [45][0-9]{2}\b"#, options: .regularExpression) {
             return String(text[range])
         }
+        if messages.contains("DNS 解析失败") { return "DNS 解析失败" }
         if live { return "实况配对或检测" }
         for word in ["超时", "网络", "验证码", "水印", "MP4/MOV", "图片格式", "大小限制", "500 MB", "30 MB", "未公开", "媒体地址 0 个"] {
             if text.contains(word) { return word }

@@ -1,6 +1,28 @@
 import Foundation
 import Combine
 
+/// Persist only timing and transport, never the domain or the resolved address.
+enum LookupMetrics {
+    static func record(_ metrics: URLSessionTaskMetrics) {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "collectFailures") as? Bool ?? true else { return }
+        for item in metrics.transactionMetrics.reversed() {
+            guard let start = item.domainLookupStartDate, let end = item.domainLookupEndDate, end >= start else { continue }
+            let transport: String
+            switch item.domainResolutionProtocol {
+            case .https: transport = "HTTPS"
+            case .tls: transport = "TLS"
+            case .tcp: transport = "TCP"
+            case .udp: transport = "UDP"
+            default: transport = "系统"
+            }
+            let ms = Int((end.timeIntervalSince(start) * 1000).rounded())
+            defaults.set("\(transport) · \(ms) ms", forKey: "lastDNSMetric")
+            return
+        }
+    }
+}
+
 /// Own temporary transfer files only; never touches Documents/Images or Documents/Videos.
 enum TransferFiles {
     static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("DouCunTransfers", isDirectory: true).standardizedFileURL }
@@ -191,6 +213,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             session = nil
         }
         pending.resume(with: result)
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                didFinishCollecting metrics: URLSessionTaskMetrics) {
+        LookupMetrics.record(metrics)
     }
 
     nonisolated private func kind(of task: URLSessionTask) -> MediaKind {

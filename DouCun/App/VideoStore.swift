@@ -5,8 +5,13 @@ import Photos
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
+import Network
 
 private final class PageRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        LookupMetrics.record(metrics)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
@@ -525,6 +530,46 @@ final class VideoStore: ObservableObject {
         }
     }
 
+    private var smartDNS: Bool {
+        UserDefaults.standard.object(forKey: "smartDns") as? Bool ?? true
+    }
+
+    // The shared store serializes saves. Scope Apple's default app context to a
+    // single retry, restoring it on success, cancellation and every error path.
+    private func withResolver<T>(_ provider: DNSRecovery.Provider?,
+                                 operation: () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        guard smartDNS, let provider else { return try await operation() }
+        let context = NWParameters.PrivacyContext.default
+        let addresses: [NWEndpoint] = provider == .ali
+            ? [.hostPort(host: "223.5.5.5", port: 443), .hostPort(host: "223.6.6.6", port: 443)] : []
+        let endpoint = URL(string: "https://" + provider.rawValue + "/dns-query")!
+        context.requireEncryptedNameResolution(true, fallbackResolver: .https(endpoint, serverAddresses: addresses))
+        defer { context.requireEncryptedNameResolution(false, fallbackResolver: nil) }
+        diagnostics.append("系统 DNS 解析失败，本次尝试加密解析，备用服务 " + provider.rawValue)
+        return try await operation()
+    }
+
+    private func pageBytes(_ request: URLRequest, configuration: URLSessionConfiguration) async throws
+        -> (URLSession.AsyncBytes, URLResponse) {
+        var recovery = DNSRecovery()
+        while true {
+            do {
+                return try await withResolver(recovery.provider) {
+                    let session = URLSession(configuration: configuration)
+                    defer { session.finishTasksAndInvalidate() }
+                    return try await session.bytes(for: request, delegate: PageRedirectGuard())
+                }
+            } catch {
+                try Task.checkCancellation()
+                guard recovery.advance(error, enabled: smartDNS) else {
+                    if DNSRecovery.isLookupFailure(error) { diagnostics.append("DNS 解析失败") }
+                    throw error
+                }
+            }
+        }
+    }
+
     private func completeMotionIfNeeded() async throws {
         guard preferLive, applicationIsActive, !scheduledBackgroundWork,
               let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
@@ -538,10 +583,8 @@ final class VideoStore: ObservableObject {
         config.timeoutIntervalForResource = 8
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
         do {
-            let (stream, response) = try await session.bytes(for: URLRequest(url: note), delegate: PageRedirectGuard())
+            let (stream, response) = try await pageBytes(URLRequest(url: note), configuration: config)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, let final = response.url,
                   AlbumSavePolicy.workID(from: final) == id, response.expectedContentLength <= 6_000_000 else { return }
             let reader = Task.detached(priority: .utility) { () throws -> Data in
@@ -586,8 +629,6 @@ final class VideoStore: ObservableObject {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 25; config.timeoutIntervalForResource = 40; config.urlCache = nil
         for cookie in cookies { config.httpCookieStorage?.setCookie(cookie) }
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
         var next: URL? = url
         var lastMessage: String?
         var initialPhotos: (ParsedPage, URL)?
@@ -597,7 +638,7 @@ final class VideoStore: ObservableObject {
             try Task.checkCancellation()
             var request = URLRequest(url: current)
             request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
-            let (stream, response) = try await session.bytes(for: request, delegate: PageRedirectGuard())
+            let (stream, response) = try await pageBytes(request, configuration: config)
             guard let http = response as? HTTPURLResponse else { throw DouCunError.noVideo }
             guard let finalURL = response.url, ShareLink.isAllowedPage(finalURL) else { throw DouCunError.unsafeURL }
             pageURL = finalURL
@@ -1138,6 +1179,7 @@ final class VideoStore: ObservableObject {
         var referer = pageURL
         var transferCookies = cookies
         var retries = 0
+        var dns = DNSRecovery()
         while single || !pending.isEmpty {
             let url: URL
             if single {
@@ -1152,7 +1194,7 @@ final class VideoStore: ObservableObject {
             var usedForeground = false
             do {
                 let file: URL
-                if !refreshed, (!single || plan.tried.count == 1), let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
+                if dns.provider == nil, !refreshed, (!single || plan.tried.count == 1), let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
                    TransferMeter.directCDN(url, kind: candidate.kind),
                    UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
                     do {
@@ -1170,7 +1212,9 @@ final class VideoStore: ObservableObject {
                     }
                 } else {
                     usedForeground = true
-                    file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies, freshRoute: refreshed)
+                    file = try await withResolver(dns.provider) {
+                        try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies, freshRoute: refreshed)
+                    }
                 }
                 temporary = file
                 if candidate.kind == .image {
@@ -1188,6 +1232,12 @@ final class VideoStore: ObservableObject {
                 if let temporary { TransferFiles.remove(temporary) }
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
+                if DNSRecovery.isLookupFailure(error) {
+                    diagnostics.append("DNS 解析失败")
+                    imageAhead?.close()
+                }
+                // Reuse the existing retry budget. DNS fallback must never add a fourth video request.
+                _ = dns.advance(error, enabled: smartDNS)
                 if single {
                     if case DouCunError.http(403) = error { refreshReason = "视频地址返回 HTTP 403" }
                     if !plan.exhausted && !plan.hasUnused {

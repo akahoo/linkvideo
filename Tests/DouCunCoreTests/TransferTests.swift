@@ -51,3 +51,32 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(SaveAlertPolicy.message(saved: 2, failed: 1, finished: true, enabled: true), "已存入 App 2 项，1 项失败。")
     }
 }
+
+final class DNSRecoveryTests: XCTestCase {
+    func testOnlyNameResolutionErrorsAdvanceWithoutExtraDownload() {
+        var policy = DNSRecovery()
+        XCTAssertNil(policy.provider)
+        XCTAssertTrue(policy.advance(URLError(.cannotFindHost), enabled: true))
+        XCTAssertEqual(policy.provider, .ali)
+        XCTAssertTrue(policy.advance(URLError(.dnsLookupFailed), enabled: true))
+        XCTAssertEqual(policy.provider, .tencent)
+        XCTAssertFalse(policy.advance(URLError(.cannotFindHost), enabled: true))
+        XCTAssertNil(policy.provider)
+    }
+
+    func testDiagnosticDoesNotOverrideHTTPOrPermission() {
+        let tags = ["DNS 解析失败"]
+        XCTAssertEqual(FailureLog.classify(tags, permission: false, live: false), tags[0])
+        XCTAssertEqual(FailureLog.classify(tags + ["HTTP 403"], permission: false, live: false), "HTTP 403")
+        XCTAssertEqual(FailureLog.classify(tags, permission: true, live: false), "相册权限")
+    }
+    func testNoSwitchOnHTTPOrCertificateErrors() {
+        var policy = DNSRecovery()
+        for error in [DouCunError.http(403) as Error, URLError(.serverCertificateUntrusted),
+                      URLError(.cancelled), URLError(.timedOut), URLError(.notConnectedToInternet)] {
+            XCTAssertFalse(policy.advance(error, enabled: true))
+        }
+        XCTAssertFalse(policy.advance(URLError(.dnsLookupFailed), enabled: false))
+        XCTAssertNil(policy.provider)
+    }
+}

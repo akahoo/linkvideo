@@ -243,3 +243,26 @@ enum SaveAlertPolicy {
         return "已存入 App \(saved) 项" + (failed > 0 ? "，\(failed) 项失败。" : "。")
     }
 }
+
+/// One instance per resource. Selecting a resolver does not add a download attempt.
+struct DNSRecovery {
+    enum Provider: String, CaseIterable {
+        case ali = "dns.alidns.com"
+        case tencent = "doh.pub"
+    }
+    private var used = 0
+    private(set) var provider: Provider?
+
+    static func isLookupFailure(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return code == .cannotFindHost || code == .dnsLookupFailed
+    }
+
+    mutating func advance(_ error: Error, enabled: Bool) -> Bool {
+        provider = nil
+        guard enabled, Self.isLookupFailure(error), used < Provider.allCases.count else { return false }
+        provider = Provider.allCases[used]
+        used += 1
+        return true
+    }
+}

@@ -8,6 +8,8 @@ struct ContentView: View {
     @AppStorage("autoSaveCopiedLinks") private var automaticSaving = true
     @AppStorage("completionAlerts") private var completionAlerts = true
     @AppStorage("liveProgress") private var liveProgress = true
+    @AppStorage("lastDNSMetric") private var lastDNSMetric = ""
+    @AppStorage("smartDns") private var smartDNS = true
     @AppStorage("systemDownloads") private var systemDownloads = true
     @State private var deniedAlerts = false
     @State private var showBrowser = false
@@ -249,9 +251,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.6.1 · Build 49.1 · 兼容版")
+                            Text("DouCun 3.7.0 · Build 50.1 · 兼容版")
 #else
-                            Text("DouCun 3.6.1 · Build 49")
+                            Text("DouCun 3.7.0 · Build 50")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -276,6 +278,14 @@ struct ContentView: View {
                     Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
                     Text("关闭重复提醒后，已保存的项目将直接跳过。")
+                }.disabled(store.busy)
+                Section {
+                    Toggle(isOn: $smartDNS) { SettingLabel("智能 DNS 容灾", "network") }
+                    if store.journal.enabled && !lastDNSMetric.isEmpty {
+                        LabeledContent("最近一次 DNS 耗时", value: lastDNSMetric)
+                    }
+                } footer: {
+                    Text("原生请求优先使用系统 DNS。域名解析失败时，App 在重试期间请求加密解析，备用服务为阿里公共 DNS 和腾讯 DNSPod。系统已有的加密解析可能优先使用。不修改手机网络设置。")
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $systemDownloads) { SettingLabel("后台下载", "arrow.down.circle") }

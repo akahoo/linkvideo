@@ -2,17 +2,19 @@
 
 复制抖音分享链接，回到 DouCun，将视频、图片和图集下载到 App。链接在本机解析，无需第三方解析服务。
 
-**3.6.1（Build 49）** · 支持 iOS / iPadOS 16 及以上
+**3.7.0（Build 50）** · 支持 iOS / iPadOS 16 及以上
 
-[下载 IPA](releases/v3.6.1-build49/DouCun-v49-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.6.1-build49)
+[下载 IPA](releases/v3.7.0-build50/DouCun-v50-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v3.7.0-build50)
 
 单视频优先切换备用链接，遇到 HTTP 403 或受限跳转时可在前台刷新同一作品，含首次最多下载 3 次。普通图集在前台可提前下载下一张，依次保存。IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-**Android 1.6.1（Build 13）** · Android 10 及以上
+**Android 1.7.0（Build 14）** · Android 10 及以上
 
-[下载 APK](releases/android-v13/DouCun-Android-v13.apk?raw=true) · [安装包校验值](releases/android-v13/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+[下载 APK](releases/android-v14/DouCun-Android-v14.apk?raw=true) · [安装包校验值](releases/android-v14/SHA256SUMS.txt) · [Android 说明](Android/README.md)
 
 下载 APK 即可安装或覆盖升级。普通图集支持按序预取，部分视频在网络短暂中断时可校验续传。保存视频时优先使用普通播放地址，跳过已知的水印接口。支持更多抖音视频分发地址。单视频优先切换备用链接，遇到 HTTP 403 或受限跳转时可在前台刷新同一作品，含首次最多下载 3 次。分享到微信时自动生成兼容视频副本。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片最多尝试合成 3 次，最后一次可使用无声兼容模式，同时保留独立视频，播放效果取决于系统相册。
+
+两端原生请求默认优先使用系统 DNS。解析失败时可通过 HTTPS 向阿里公共 DNS、腾讯 DNSPod 查询域名。可在保存设置中关闭「智能 DNS 容灾」。系统加密解析、浏览器及后台任务可能使用各自的网络设置。
 
 开启自动下载并允许粘贴后，每次复制一条新链接并切回 DouCun，作品会依次排队。在设置、分享或预览页也能自动下载，分享页会保留已有勾选。首页「下载队列」可移除等待项或重试失败项。新作品需要在前台解析。苹果端会合并确认属于同一作品的失败链接，下载跳转受阻时尝试重新获取该作品的播放地址。保存到相册时会跳过已有项目，只补存缺少项。iOS 会申请相册读写权限，以便确认之前导出的文件是否仍在相册。
 
