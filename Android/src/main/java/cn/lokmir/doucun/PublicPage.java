@@ -26,6 +26,8 @@ final class PublicPage {
             HttpURLConnection h=SmartDns.open(u,db);
             try{
                 h.setInstanceFollowRedirects(false);h.setConnectTimeout(4000);h.setReadTimeout(5000);
+                h.setUseCaches(false);
+                h.setRequestProperty("Cache-Control","no-cache");
                 h.setRequestProperty("User-Agent",MOBILE);
                 h.setRequestProperty("Accept-Language","zh-CN,zh;q=0.9");
                 status=h.getResponseCode();

@@ -147,6 +147,14 @@ public class Transfer extends Service {
             urls=Parser.videoURLs(urls);
             if(urls.length()==0)redirectIssue=true;
         }
+        if(task.optBoolean("standalone"))task.put("attempted",new JSONArray());
+        if(video&&urls.length()>0){
+            urls=Parser.current(urls,System.currentTimeMillis()/1000);
+            if(urls.length()==0){
+                redirectIssue=true;
+                throw new Problem("视频地址已过期，请刷新作品");
+            }
+        }
         if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
         boolean single=video&&task.optBoolean("standalone");
         int distinct=urls.length();
@@ -160,13 +168,19 @@ public class Transfer extends Service {
             PartialVideo partial=null;
             for(int i=0;i<urls.length()&&!stop;i++){
                 try{
+                    if(single&&redirectIssue&&i>0&&
+                        (i>=distinct||(!task.optBoolean("renewed")&&!work.isEmpty()&&work.equals(Parser.work(referer)))))break;
                     if(single&&i>=distinct){
-                        if(redirectIssue&&!task.optBoolean("renewed")&&!work.isEmpty()&&work.equals(Parser.work(referer)))break;
                         Thread.sleep(400L<<i);
                         if(stop)break;
                     }
                     if(!single||i==0||distinct>1)partial=video?new PartialVideo():null;
                     if(single&&(!reuse||i>0)){
+                        if(Parser.expiration(urls.getString(i))<=System.currentTimeMillis()/1000){
+                            redirectIssue=true;
+                            throw new Problem("视频地址已过期，请刷新作品");
+                        }
+                        task.getJSONArray("attempted").put(urls.getString(i));
                         videoAttempts++;
                         status="正在下载视频 "+videoAttempts+"/3";refresh();
                     }
@@ -227,7 +241,7 @@ public class Transfer extends Service {
             JSONObject twin=pending.optJSONObject(number);
             String motion=id.substring(0,id.length()-1)+"m";
             if(motion.equals(twin.optString("id"))){
-                JSONArray clips=Parser.videoURLs(twin.getJSONArray("urls"));
+                JSONArray clips=Parser.current(Parser.videoURLs(twin.getJSONArray("urls")),System.currentTimeMillis()/1000);
                 if(cached!=null)cached.delete();
                 cached=null;cachedId=null;
                 String phase="动态片段下载";
@@ -321,6 +335,10 @@ public class Transfer extends Service {
         // Only Parser.redirect can supply subsequent, validated delivery URLs.
         if(!Parser.allowed(raw,true))throw new Problem("媒体地址不支持");
         for(int hop=0;hop<=8;hop++){
+            if(video&&Parser.expiration(raw)<=System.currentTimeMillis()/1000){
+                if(!speculative)redirectIssue=true;
+                throw new Problem("视频地址已过期，请刷新作品");
+            }
             if(video && Parser.watermarked(java.net.URI.create(raw)))
                 throw new Problem("跳转到了带水印的视频地址，请刷新作品重试");
             URL url=new URL(raw);
@@ -362,7 +380,7 @@ public class Transfer extends Service {
                     }
                     raw=next;continue;
                 }
-                if(video&&code==403)redirectIssue=true;
+                if(video&&(code==403||code==410))redirectIssue=true;
                 if(code==429||code>=500)throw new IOException("服务暂不可用");
                 boolean append=resume&&code==206;
                 long len=h.getContentLengthLong();

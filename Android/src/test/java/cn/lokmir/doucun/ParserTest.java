@@ -156,4 +156,40 @@ public class ParserTest {
         assertEquals(480,MovieShare.height(640,480));
         assertEquals(720,MovieShare.height(1080,1080));
     }
+    @Test public void edgeOnlyAsVideoRedirect(){
+        String from="https://v3.douyinvod.com/video/x";
+        String to="https://v123456789012345678901234.free-lbv3.idouyinvod.com/video/x?sig=a%2Fb";
+        assertEquals(to,Parser.redirect(from,to,true,false));
+        assertEquals(from,Parser.redirect(to,from,true,false));
+        assertFalse(Parser.allowed(to,true));
+        assertNull(Parser.redirect(from,to,false,false));
+        assertNull(Parser.redirect(from,to.replace("https:","http:"),true,false));
+        assertNull(Parser.redirect(from,to.replace(".com/",".com.evil.org/"),true,false));
+        assertNull(Parser.redirect("https://www.douyin.com/video/x",to,true,false));
+    }
+    @Test public void signedURLSelectionPreservesBytes()throws Exception{
+        String base="https://v3.douyinvod.com/video/x?";
+        String old=base+"x-expires=1700000000",soon=base+"Expires=1700000030000";
+        String usable=base+"x-expires=1700000500&sig=a%2Fb",relative=base+"expire=60";
+        JSONArray result=Parser.current(new JSONArray().put(old).put(soon).put(usable).put(relative),1700000000L);
+        assertEquals(3,result.length());
+        assertEquals(usable,result.getString(0));
+        assertEquals(relative,result.getString(1));
+        assertEquals(soon,result.getString(2));
+    }
+    @Test public void refreshPrefersNewSignatureAndRetainsUnusedMirrors()throws Exception{
+        String id="123456789012",page="https://www.douyin.com/video/"+id;
+        String base="https://v3.douyinvod.com/video/a?sig=";
+        JSONObject old=Parser.item("1v",true,new JSONArray().put(base+"a").put(base+"b").put(base+"c"))
+            .put("standalone",true).put("attempted",new JSONArray().put(base+"a"));
+        JSONObject fresh=Parser.item("1v",true,new JSONArray().put(base+"expired&x-expires=1700000000").put(base+"new%2F1"))
+            .put("standalone",true);
+        JSONArray result=Parser.renewedVideo(id,page,new JSONArray().put(old),new JSONArray().put(fresh));
+        JSONArray urls=result.getJSONObject(0).getJSONArray("urls");
+        assertEquals(base+"new%2F1",urls.getString(0));
+        assertEquals(base+"b",urls.getString(1));
+        assertEquals(base+"c",urls.getString(2));
+        assertEquals(2,Parser.attempts(urls,1).length());
+        assertEquals(2,Parser.untried(old).length());
+    }
 }

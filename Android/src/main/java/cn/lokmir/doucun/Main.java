@@ -64,7 +64,9 @@ public class Main extends Activity {
         String pageUrl=db.p.getString("source","");
         if(!Parser.allowed(pageUrl,false)){toast("作品地址已失效，请放弃后重新粘贴");return;}
         wasBusy=true;
-        Transfer.begin(this,db.array("todo"),db.p.getString("work",""),PublicPage.MOBILE,pageUrl,db.p.getString("original",""),only);
+        JSONArray resume=db.array("todo");
+        if(resume.length()==1&&resume.optJSONObject(0)!=null)resume.optJSONObject(0).remove("renewed");
+        Transfer.begin(this,resume,db.p.getString("work",""),PublicPage.MOBILE,pageUrl,db.p.getString("original",""),only);
     }
     void controls(){
         if(!Transfer.busy||Transfer.stop)return;
@@ -327,7 +329,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.7.0  ·  Build 14\n版权所有@lokmir");break;
+                centered("DouCun Android 1.7.1  ·  Build 15\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -583,6 +585,7 @@ public class Main extends Activity {
         int token=++epoch;
         try{
             web=new WebView(this);WebSettings settings=web.getSettings();
+            if(refreshing)settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             settings.setUserAgentString(PublicPage.MOBILE);settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
             settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
             settings.setMediaPlaybackRequiresUserGesture(true);
@@ -727,7 +730,10 @@ public class Main extends Activity {
             if(old.length()==1&&old.optJSONObject(0)!=null&&old.optJSONObject(0).optBoolean("standalone")
                     &&!work.isEmpty()&&work.equals(Parser.work(page))){
                 try{
-                    old.getJSONObject(0).put("renewed",true);
+                    JSONObject originalTask=old.getJSONObject(0);
+                    JSONArray mirrors=Parser.untried(originalTask);
+                    if(mirrors.length()==0)throw new JSONException("no unused mirror");
+                    originalTask.put("urls",mirrors).put("renewed",true);
                     failed=false;
                     start(old,work,PublicPage.MOBILE,page,Transfer.videoAttempts);
                     return;

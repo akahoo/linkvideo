@@ -49,6 +49,12 @@ final class Parser {
         return id.isEmpty()?"":"https://www.douyin.com/"+kind+"/"+id;
     }
     private static final String DELIVERY="down-updatekh18.hbtl.cn";
+    // A delivery hop, never an initial URL. Require the indexed load balancer
+    // and a single opaque video node below it, not an arbitrary sibling.
+    private static final Pattern VOD_EDGE=Pattern.compile("v[a-z0-9]{20,62}\\.free-lbv[0-9]{1,2}\\.idouyinvod\\.com");
+    private static boolean edge(URI uri){
+        return uri!=null&&uri.getHost()!=null&&VOD_EDGE.matcher(uri.getHost().toLowerCase(Locale.ROOT)).matches();
+    }
     // Delivery nodes are never initial media URLs.
     private static boolean redirectEndpoint(String raw,boolean video){
         if(allowed(raw,true))return true;
@@ -56,6 +62,7 @@ final class Parser {
         URI uri=https(raw);
         if(uri==null)return false;
         String host=uri.getHost().toLowerCase(Locale.ROOT);
+        if(edge(uri))return uri.getRawPath().length()>1&&!watermarked(uri)&&uri.getRawFragment()==null;
         if(host.equals(DELIVERY))return uri.getRawPath().length()>1;
         if(!host.endsWith(".vegslb.com")&&!host.endsWith(".bdcgslb.com"))return false;
         try{
@@ -92,11 +99,46 @@ final class Parser {
                     (target.getRawQuery()==null?"":"?"+target.getRawQuery());
             }
             if(!redirectEndpoint(next,video)||next.equals(source)||video&&watermarked(target))return null;
-            if(DELIVERY.equalsIgnoreCase(target.getHost())&&
+            if((edge(target)||DELIVERY.equalsIgnoreCase(target.getHost()))&&
                 (!"https".equalsIgnoreCase(target.getScheme())||
                  !URI.create(source).getHost().toLowerCase(Locale.ROOT).endsWith(".douyinvod.com")))return null;
             return next;
         }catch(Exception bad){return null;}
+    }
+    // Only absolute Unix timestamps are meaningful here. Never reconstruct a signed URL.
+    static long expiration(String raw){
+        String query=URI.create(raw).getRawQuery();
+        if(query==null)return Long.MAX_VALUE;
+        long found=Long.MAX_VALUE;
+        for(String field:query.split("&")){
+            int eq=field.indexOf('=');
+            if(eq<0)continue;
+            String key=field.substring(0,eq).toLowerCase(Locale.ROOT);
+            if(!key.equals("x-expires")&&!key.equals("expires"))continue;
+            String value=field.substring(eq+1);
+            if(found!=Long.MAX_VALUE||!value.matches("[1-9][0-9]{9}([0-9]{3})?"))return Long.MAX_VALUE;
+            found=Long.parseLong(value)/(value.length()==13?1000:1);
+        }
+        return found;
+    }
+    static JSONArray current(JSONArray urls,long now)throws JSONException{
+        JSONArray valid=new JSONArray(),soon=new JSONArray();
+        for(int i=0;i<urls.length();i++){
+            String raw=urls.getString(i);
+            long end=expiration(raw);
+            if(end>now)(end-now<=60?soon:valid).put(raw);
+        }
+        for(int i=0;i<soon.length();i++)valid.put(soon.getString(i));
+        return valid;
+    }
+    static JSONArray untried(JSONObject task)throws JSONException{
+        Set<String> seen=new HashSet<>();
+        JSONArray attempted=task.optJSONArray("attempted"),result=new JSONArray();
+        if(attempted==null)return result;
+        for(int i=0;i<attempted.length();i++)seen.add(attempted.getString(i));
+        JSONArray valid=current(videoURLs(task.getJSONArray("urls")),System.currentTimeMillis()/1000);
+        for(int i=0;i<valid.length();i++)if(!seen.contains(valid.getString(i)))result.put(valid.getString(i));
+        return result;
     }
     // Input is the ordered, validated and deduplicated playback list.
     static JSONArray attempts(JSONArray urls,int used)throws JSONException{
@@ -110,7 +152,7 @@ final class Parser {
         JSONObject before=old.getJSONObject(0),next=fresh.getJSONObject(0);
         if(!before.optBoolean("standalone")||before.optBoolean("renewed")||!next.optBoolean("standalone"))return result;
         Set<String> seen=new HashSet<>();
-        JSONArray tried=before.getJSONArray("urls"),urls=videoURLs(next.getJSONArray("urls")),unused=new JSONArray();
+        JSONArray tried=before.getJSONArray("urls"),urls=current(videoURLs(next.getJSONArray("urls")),System.currentTimeMillis()/1000),unused=new JSONArray();
         for(int i=0;i<tried.length();i++)seen.add(tried.getString(i));
         for(int i=0;i<urls.length();i++)if(seen.add(urls.getString(i)))unused.put(urls.getString(i));
         // The same official playback entry can issue a fresh signed CDN route.
@@ -122,6 +164,12 @@ final class Parser {
                     &&raw.equals(playback(uri))){
                 unused.put(raw);break;
             }
+        }
+        // Keep untried mirrors after fresh signatures. A stale snapshot alone
+        // must not short-circuit the WebView refresh.
+        if(unused.length()>0){
+            JSONArray mirrors=untried(before);
+            for(int i=0;i<mirrors.length();i++)unused.put(mirrors.getString(i));
         }
         if(unused.length()>0)result.put(item("1v",true,unused).put("standalone",true).put("renewed",true));
         return result;
