@@ -248,7 +248,11 @@ struct ContentView: View {
                             }
                         }
                         VStack(spacing: 5) {
-                            Text("DouCun 3.5.3 · Build 47")
+#if DOUCUN_COMPAT
+                            Text("DouCun 3.6.0 · Build 48.1 · 兼容版")
+#else
+                            Text("DouCun 3.6.0 · Build 48")
+#endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
@@ -275,9 +279,11 @@ struct ContentView: View {
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $systemDownloads) { SettingLabel("后台下载", "arrow.down.circle") }
+#if !DOUCUN_COMPAT
                     if #available(iOS 16.1, *) {
                         Toggle(isOn: $liveProgress) { SettingLabel("锁屏与灵动岛进度", "timer") }
                     }
+#endif
                     Toggle(isOn: $completionAlerts) { SettingLabel("保存完成通知", "bell.badge") }
                         .onChange(of: completionAlerts) { enabled in
                             if enabled { Task { deniedAlerts = !(await SaveFeedback.requestAlerts()) } }
@@ -288,7 +294,7 @@ struct ContentView: View {
                         }
                     }
                 } header: { Text("下载与提醒") } footer: {
-                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。在设置、分享或预览页面返回 App 也会检查剪贴板。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间和实时活动更新频率。下载完成后发送通知。")
+                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。在设置、分享或预览页面返回 App 也会检查剪贴板。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间。下载完成后发送通知。")
                 }.disabled(store.busy)
             case .live:
                 Section {

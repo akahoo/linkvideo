@@ -47,18 +47,17 @@ python3 scripts/build-release.py --bundle-icons --skip-build
 
 脚本会核对之前保存的源码指纹和二进制校验信息。IPA 不含个人签名，需沿用原签名工具覆盖安装。
 
-## 离线回归
+## 发布前回归
 
-```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox -j 2
-node scripts/test-video-probe.cjs
-node scripts/test-media-capture.cjs
-python3 scripts/validate-config.py
-```
+`python3 scripts/test-regression.py` 离线运行 Swift 核心测试、网页解析与媒体捕获测试、项目配置检查和原生下载器测试。单独执行 `swift test --disable-sandbox -j 2` 即可验证核心逻辑。六个网页回归用例默认使用测试代码生成的脱敏结构，保留图集顺序、混合视频位置、候选地址数量和错误信息类型。无需网络或私有文件。
 
-本次 Swift 测试共 236 项，230 项通过，6 项缺少可选样本而跳过。含本地样本的网页解析与捕获测试分别通过 68 和 49 项。
+本机可在 `.validation/regression/files.json` 保存以下七个键到私有文件绝对路径的映射。回归脚本会额外运行原始样本回放。相同名称的环境变量可覆盖映射。显式配置的文件缺失时，检查会失败。
 
-Swift 可选环境变量：`DOUCUN_SAMPLE_HTML`、`DOUCUN_LIVEPHOTO_NETWORK_JSON`、`DOUCUN_SANTABARBARA_NETWORK_JSON`、`DOUCUN_WEBKIT_GALLERY_JSON`、`DOUCUN_WEBKIT_VIDEO_JSON`、`DOUCUN_GALLERY_HTML`、`DOUCUN_VIDEO_HTML`。这些样本只用于离线解析回归，不能证明当前网站或相册已重新验收。
+- `DOUCUN_SAMPLE_HTML`、`DOUCUN_GALLERY_HTML`、`DOUCUN_VIDEO_HTML` 对应不可用网页、图集错误页和视频错误页。
+- `DOUCUN_WEBKIT_GALLERY_JSON`、`DOUCUN_WEBKIT_VIDEO_JSON` 对应含 html、url 的 WebKit 页面记录。
+- `DOUCUN_LIVEPHOTO_NETWORK_JSON`、`DOUCUN_SANTABARBARA_NETWORK_JSON` 对应包含 slidesinfo 的 19 图和 12 项混排响应。
+
+`scripts/build-release.py` 在编译或复用已有构建前执行 `test-regression.py --release`。离线失败、Swift 测试跳过或六项指定用例缺失会阻止打包。在有完整本机配置时，脚本还会请求上述两个 WebKit 样本的公开页面，使用当前 HTML 重验。只请求限定的图集和视频页面，不跟随重定向，不携带登录信息。网页检查异常会单独告警，不影响离线打包。运行 `python3 scripts/test-regression.py --live` 可要求两页均通过，未能确认时返回 2。网页校验不涵盖执行网页 JavaScript、下载媒体或写入相册。原始样本和本机配置不进入发行包。
 
 ## 独立模拟器相册验收
 
@@ -136,3 +135,15 @@ python3 scripts/test-download-manager.py --video /absolute/path/test.mp4
 ## 发布
 
 默认仅在本地打包。维护者工作区启用自动发布后，打包验证通过的新构建会提交到 akahoo/linkvideo 的 main，分发目录为 releases/v版本-build构建号。使用 --local-only 可仅本地构建。发布不使用强制推送。若远端变更或网络不可用，保留本机产物与待发布清单，不将失败标记为成功。
+
+## 实时活动扩展的本地隔离测试
+
+当系统在加载实时活动扩展时崩溃，可在仓库根目录执行以下命令构建本地兼容包。
+
+```sh
+python3 scripts/build-release.py --direct-swiftc --bundle-icons --local-only --compat
+```
+
+构建产物位于 `dist/compat`，构建号增加 `.1` 后缀。编译条件 `DOUCUN_COMPAT` 排除实时活动调用和进度设置，包内保留分享扩展、下载完成通知和后台下载。该模式会重新编译并检查包内容，不更新发布清单、桌面文件或远程仓库。常规构建仍包含实时活动。
+
+测试时使用相同的签名账号和应用标识，记录安装时间。核实已安装的构建号，在设置页检查进度开关，打开首页并验证一次下载与完成通知。只比较安装之后新生成的扩展崩溃报告。兼容版无法验证锁屏或灵动岛实时活动本身。

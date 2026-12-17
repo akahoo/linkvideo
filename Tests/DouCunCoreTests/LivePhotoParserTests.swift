@@ -154,18 +154,17 @@ final class LivePhotoParserTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(deep.candidates.first).pairedVideoURLs.isEmpty)
     }
 
-    func testCurrentCapturedSlidesResponseDoesNotExposePairedClips() throws {
-        guard let path = ProcessInfo.processInfo.environment["DOUCUN_LIVEPHOTO_NETWORK_JSON"] else {
-            throw XCTSkip("Optional private page-issued response capture is not bundled.")
-        }
-        let capture = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any]
+    func testSlidesResponseDoesNotExposePairedClips() throws {
+        let capture = try JSONSerialization.jsonObject(with: ParserFixtures.data(ParserFixtures.slides)) as? [String: Any]
         let entries = try XCTUnwrap(capture?["entries"] as? [[String: Any]])
         let response = try XCTUnwrap(entries.first(where: { ($0["url"] as? String ?? "").contains("/web/api/v2/aweme/slidesinfo") })?["text"] as? String)
         let data = try XCTUnwrap(response.data(using: .utf8))
         let object = try JSONSerialization.jsonObject(with: data)
-        let result = VideoParser.parse(html: try html(object), pageURL: pageURL)
+        let source = ParserFixtures.supplied(ParserFixtures.slides) ? pageURL : try XCTUnwrap(URL(string: "https://www.iesdouyin.com/share/slides/\(ParserFixtures.id)/"))
+        let result = VideoParser.parse(html: try html(object), pageURL: source)
         let images = result.candidates.filter { $0.kind == .image }
-        XCTAssertEqual(images.count, 19)
+        XCTAssertEqual(result.candidates.count, 19)
+        XCTAssertEqual(images.map(\.imageIndex), (1...19).map(Optional.some))
         XCTAssertTrue(images.allSatisfy { !$0.hasPairedVideo })
         // This capture only establishes what the web source exposed, not the native app's source assets.
     }

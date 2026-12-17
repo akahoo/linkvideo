@@ -182,9 +182,8 @@ final class PhotoParserTests: XCTestCase {
         let html = "<audio><source src='\(video)'></audio>"
         XCTAssertTrue(VideoParser.parse(html: html).candidates.isEmpty)
     }
-    func testActualWebKitGalleryWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["DOUCUN_WEBKIT_GALLERY_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
+    func testWebKitGallerySnapshot() throws {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: ParserFixtures.data(ParserFixtures.gallery)) as? [String: Any])
         let html = try XCTUnwrap(object["html"] as? String)
         let url = try XCTUnwrap(URL(string: try XCTUnwrap(object["url"] as? String)))
         let parsed = VideoParser.parse(html: html, pageURL: url)
@@ -193,12 +192,10 @@ final class PhotoParserTests: XCTestCase {
         XCTAssertEqual(parsed.candidates.compactMap(\.imageIndex), Array(1...18))
         XCTAssertFalse(parsed.unavailable)
         XCTAssertNil(parsed.diagnostic)
-        XCTAssertTrue(parsed.title.contains("韩潮来袭"))
-        print("Actual WebKit gallery: \(parsed.candidates.count) photos; mirror counts \(parsed.candidates.map { $0.urls.count }); hosts \(Set(parsed.candidates.compactMap { $0.url.host }).sorted())")
+        XCTAssertTrue(parsed.title.contains(ParserFixtures.supplied(ParserFixtures.gallery) ? "韩潮来袭" : ParserFixtures.title))
     }
-    func testActualWebKitVideoWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["DOUCUN_WEBKIT_VIDEO_JSON"] else { throw XCTSkip("Private WebKit fixture is optional.") }
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
+    func testWebKitVideoSnapshot() throws {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: ParserFixtures.data(ParserFixtures.video)) as? [String: Any])
         let html = try XCTUnwrap(object["html"] as? String)
         let url = try XCTUnwrap(URL(string: try XCTUnwrap(object["url"] as? String)))
         let parsed = VideoParser.parse(html: html, pageURL: url)
@@ -206,12 +203,10 @@ final class PhotoParserTests: XCTestCase {
         XCTAssertTrue(parsed.candidates.allSatisfy { $0.kind == .video })
         XCTAssertFalse(parsed.unavailable)
         XCTAssertNil(parsed.diagnostic)
-        print("Actual WebKit video: \(parsed.candidates.count) video candidates; hosts \(Set(parsed.candidates.compactMap { $0.url.host }).sorted())")
     }
-    func testCapturedCurrentLinksWhenProvided() throws {
+    func testVisibleErrorPages() throws {
         for name in ["DOUCUN_GALLERY_HTML", "DOUCUN_VIDEO_HTML"] {
-            guard let path = ProcessInfo.processInfo.environment[name] else { throw XCTSkip("Private live fixtures are optional, never bundled.") }
-            let html = try String(contentsOfFile: path, encoding: .utf8)
+            let html = try String(decoding: ParserFixtures.data(name), as: UTF8.self)
             let result = VideoParser.parse(html: html)
             XCTAssertTrue(result.candidates.isEmpty, name)
             XCTAssertTrue(result.unavailable, name)

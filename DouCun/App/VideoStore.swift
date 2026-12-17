@@ -1094,7 +1094,9 @@ final class VideoStore: ObservableObject {
         guard !urls.isEmpty else {
             throw MediaOperationError(message: "目前只取得带水印的视频接口，暂未取得可用的普通播放版本。请打开作品页后重新检测。")
         }
-        var pending = Array(urls.prefix(8))
+        let single = candidate.kind == .video && candidate.albumIndex == nil
+        var plan = VideoAttempts(single ? urls : [])
+        var pending = single ? [] : Array(urls.prefix(8))
         var refreshReason: String?
         var redirected = Set<URL>()
         var rejectedRoute: FailureLog.Redirect?
@@ -1102,14 +1104,21 @@ final class VideoStore: ObservableObject {
         var referer = pageURL
         var transferCookies = cookies
         var retries = 0
-        while !pending.isEmpty {
-            let url = pending.removeFirst()
+        while single || !pending.isEmpty {
+            let url: URL
+            if single {
+                guard let next = plan.next() else { break }
+                url = next
+                batchProgress = "正在下载视频 \(plan.tried.count)/3"
+            } else {
+                url = pending.removeFirst()
+            }
             try Task.checkCancellation()
             var temporary: URL?
             var usedForeground = false
             do {
                 let file: URL
-                if !refreshed, let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
+                if !refreshed, (!single || plan.tried.count == 1), let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
                    TransferMeter.directCDN(url, kind: candidate.kind),
                    UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
                     do {
@@ -1119,7 +1128,7 @@ final class VideoStore: ObservableObject {
                     } catch {
                         if !applicationIsActive { beginBackgroundExecution() }
                         try Task.checkCancellation()
-                        if error is CancellationError || (error as? URLError)?.code == .cancelled ||
+                        if single || error is CancellationError || (error as? URLError)?.code == .cancelled ||
                             TransferMeter.retryDelay(error, attempt: 0) != nil { throw error }
                         // A signed endpoint may require the normal per-hop redirect and cookie flow.
                         usedForeground = true
@@ -1145,7 +1154,13 @@ final class VideoStore: ObservableObject {
                 if let temporary { TransferFiles.remove(temporary) }
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
-                if let delay = TransferMeter.retryDelay(error, attempt: retries) {
+                if single {
+                    if case DouCunError.http(403) = error { refreshReason = "视频地址返回 HTTP 403" }
+                    if !plan.exhausted && !plan.hasUnused {
+                        let delay = TransferMeter.retryDelay(error, attempt: plan.tried.count - 1) ?? 1
+                        try await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                    }
+                } else if let delay = TransferMeter.retryDelay(error, attempt: retries) {
                     imageAhead?.close()
                     retries += 1
                     diagnostics.append("网络暂时中断，自动重试第 \(retries) 次。")
@@ -1164,8 +1179,7 @@ final class VideoStore: ObservableObject {
 
                 }
             }
-            guard pending.isEmpty, let rejection = refreshReason, !refreshed,
-                  candidate.kind == .video, candidate.albumIndex == nil,
+            guard single, !plan.exhausted, !plan.hasUnused, let rejection = refreshReason, !refreshed,
                   albumCandidates.count == 1, albumCandidates.first?.id == candidate.id,
                   let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
                   applicationIsActive, !scheduledBackgroundWork, let browser = recoveryBrowser else { continue }
@@ -1177,9 +1191,10 @@ final class VideoStore: ObservableObject {
             do {
                 let snapshot = try await browser.resolveAutomatically(Self.canonicalWorkURL(from: page) ?? page, revision: cookieRevision)
                 try Task.checkCancellation()
-                pending = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
-                    candidates: snapshot.candidates, attempted: Array(urls.prefix(8)), redirected: redirected)
-                if !pending.isEmpty {
+                let fresh = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
+                    candidates: snapshot.candidates, attempted: plan.tried, redirected: redirected)
+                plan.refresh(fresh)
+                if !fresh.isEmpty {
                     referer = snapshot.page
                     transferCookies = snapshot.cookies
                     batchProgress = "正在尝试同一作品的备用地址…"

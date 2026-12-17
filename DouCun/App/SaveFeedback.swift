@@ -1,4 +1,6 @@
+#if !DOUCUN_COMPAT
 import ActivityKit
+#endif
 import UIKit
 import UserNotifications
 
@@ -48,6 +50,7 @@ final class SaveFeedback {
     }
 
     func publish() {
+#if !DOUCUN_COMPAT
         guard enabled, wantsActivity, #available(iOS 16.1, *) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if now - lastUpdate < 1 {
@@ -63,15 +66,18 @@ final class SaveFeedback {
         }
         lastUpdate = now
         LiveProgress.shared.send(.init(stage: stage, item: item, speed: lastRate, fraction: lastFraction))
+#endif
     }
 
     func finish(_ outcome: SaveStage, saved: Int, failed: Int) {
         enabled = false
         delayed?.cancel(); delayed = nil
         idle?.cancel()
+#if !DOUCUN_COMPAT
         if #available(iOS 16.1, *) {
             LiveProgress.shared.end()
         }
+#endif
         guard let message = SaveAlertPolicy.message(saved: saved, failed: failed,
                 finished: outcome == .completed || outcome == .failed,
                 enabled: UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) else { return }
@@ -92,6 +98,7 @@ final class SaveFeedback {
     }
 }
 
+#if !DOUCUN_COMPAT
 @available(iOS 16.1, *)
 @MainActor private final class LiveProgress {
     static let shared = LiveProgress()
@@ -129,3 +136,5 @@ final class SaveFeedback {
         }
     }
 }
+
+#endif

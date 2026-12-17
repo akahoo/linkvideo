@@ -504,3 +504,31 @@ public enum VideoDownloadPolicy {
         return (provided + equivalents).filter { seen.insert($0.absoluteString).inserted }
     }
 }
+
+/// One budget per standalone video, including system and refreshed requests.
+struct VideoAttempts {
+    private var urls: [URL]
+    private var index = 0
+    private(set) var tried: [URL] = []
+    var exhausted: Bool { tried.count >= 3 }
+    var hasUnused: Bool { index < urls.count }
+
+    init(_ urls: [URL]) {
+        self.urls = VideoDownloadPolicy.downloadURLs(urls)
+    }
+
+    mutating func refresh(_ fresh: [URL]) {
+        let valid = VideoDownloadPolicy.downloadURLs(fresh)
+        guard !valid.isEmpty else { return }
+        urls = valid.filter { !tried.contains($0) } + valid.filter { tried.contains($0) }
+        index = 0
+    }
+
+    mutating func next() -> URL? {
+        guard !exhausted, !urls.isEmpty else { return nil }
+        let url = urls[index % urls.count]
+        index += 1
+        tried.append(url)
+        return url
+    }
+}

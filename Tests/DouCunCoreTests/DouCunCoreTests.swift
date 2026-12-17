@@ -120,9 +120,8 @@ final class DouCunCoreTests: XCTestCase {
         }
         XCTAssertThrowsError(try MediaValidation.validateResponse(status: 200, mimeType: "video/mp4", expectedBytes: MediaValidation.maximumBytes + 1))
     }
-    func testSuppliedPageFixtureWhenRequested() throws {
-        guard let path = ProcessInfo.processInfo.environment["DOUCUN_SAMPLE_HTML"] else { throw XCTSkip("Live capture is optional and not bundled for privacy.") }
-        let html = try String(contentsOfFile: path, encoding: .utf8)
+    func testUnavailablePageFixture() throws {
+        let html = try String(decoding: ParserFixtures.data("DOUCUN_SAMPLE_HTML"), as: UTF8.self)
         let parsed = VideoParser.parse(html: html)
         XCTAssertTrue(parsed.unavailable)
         XCTAssertTrue(parsed.candidates.isEmpty)

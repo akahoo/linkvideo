@@ -113,14 +113,14 @@ final class MixedMediaParserTests: XCTestCase {
         }
     }
 
-    func testActualCapturedSantaBarbaraWorkWhenProvided() throws {
-        guard let path = ProcessInfo.processInfo.environment["DOUCUN_SANTABARBARA_NETWORK_JSON"] else { throw XCTSkip("Optional private live response not bundled.") }
-        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    func testMixedSlidesResponsePreservesClipPositions() throws {
+        let data = try ParserFixtures.data(ParserFixtures.mixed)
         let outer = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let entries = try XCTUnwrap(outer["entries"] as? [[String: Any]])
         let text = try XCTUnwrap(entries.first(where: { ($0["url"] as? String ?? "").contains("/slidesinfo") })?["text"] as? String)
-        let parsed = VideoParser.parse(html: "<script>window._ROUTER_DATA=\(text);</script>", pageURL: page)
-        XCTAssertEqual(parsed.candidates.count, 12)
+        let source = ParserFixtures.supplied(ParserFixtures.mixed) ? page : try XCTUnwrap(URL(string: "https://www.iesdouyin.com/share/slides/\(ParserFixtures.id)/"))
+        let parsed = VideoParser.parse(html: "<script>window._ROUTER_DATA=\(text);</script>", pageURL: source)
+        XCTAssertEqual(parsed.candidates.map { $0.imageIndex ?? $0.albumIndex }, (1...12).map(Optional.some))
         XCTAssertEqual(parsed.candidates.filter { $0.kind == .video }.map(\.albumIndex), [1, 3])
         XCTAssertEqual(parsed.candidates.filter { $0.kind == .image }.count, 10)
         XCTAssertTrue(parsed.candidates.allSatisfy { !$0.hasPairedVideo })

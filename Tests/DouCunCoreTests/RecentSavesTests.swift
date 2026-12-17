@@ -342,6 +342,20 @@ extension RecentSavesTests {
 }
 
 final class RefreshedVideoTests: XCTestCase {
+    func testSingleVideoSharesThreeAttemptsAcrossRefresh() {
+        let a = URL(string: "https://v3.douyinvod.com/a.mp4")!
+        let b = URL(string: "https://v4.douyinvod.com/b.mp4")!
+        let c = URL(string: "https://v5.douyinvod.com/c.mp4")!
+        var plan = VideoAttempts([a, a, b])
+        XCTAssertEqual(plan.next(), a)
+        XCTAssertEqual(plan.next(), b)
+        plan.refresh([b, c, a])
+        XCTAssertEqual(plan.next(), c)
+        XCTAssertNil(plan.next())
+        var single = VideoAttempts([a])
+        XCTAssertEqual((0..<4).compactMap { _ in single.next() }, [a, a, a])
+    }
+
     func testConfirmedPlaybackEntryCanIssueAnotherRouteWithoutChangingQuery() {
         let page = URL(string: "https://www.douyin.com/video/123456789")!
         let play = URL(string: "https://aweme.snssdk.com/aweme/v1/play/?video_id=sample_1&sig=a%2Fb")!

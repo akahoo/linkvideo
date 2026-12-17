@@ -1,3 +1,4 @@
+#if !DOUCUN_COMPAT
 import ActivityKit
 import Foundation
 
@@ -10,3 +11,4 @@ struct DownloadActivity: ActivityAttributes {
         var fraction: Double?
     }
 }
+#endif

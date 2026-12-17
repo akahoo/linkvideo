@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '3.5.3'
-BUILD = 47
+VERSION = '3.6.0'
+BUILD = 48
 APP_NAME = 'DouCun'
 
 
@@ -69,7 +69,7 @@ def install_bundle_icons(app):
     info_path.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 
 
-def verify_app(app):
+def verify_app(app, *, compat=False):
     info = plistlib.loads((app / 'Info.plist').read_bytes())
     assert info['CFBundleIdentifier'] == 'com.personal.LinkVideo'
     assert (info['CFBundleShortVersionString'], info['CFBundleVersion']) == (VERSION, str(BUILD))
@@ -98,11 +98,15 @@ def verify_app(app):
         names = info[key]['CFBundlePrimaryIcon']['CFBundleIconFiles']
         assert names and all(any(app.glob(name + '*.png')) for name in names)
     widget = app / 'PlugIns/DouCunLive.appex'
-    meta = plistlib.loads((widget / 'Info.plist').read_bytes())
-    assert info['NSSupportsLiveActivities'] and meta['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.Live'
-    assert meta['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension'
-    assert meta['CFBundleVersion'] == str(BUILD) and meta['CFBundleShortVersionString'] == VERSION
-    assert run(['xcrun', 'lipo', '-archs', str(widget / 'DouCunLive')]) == 'arm64'
+    if compat:
+        assert not widget.exists() and not info.get('NSSupportsLiveActivities')
+        assert b'ActivityKit.framework' not in binary.read_bytes()
+    else:
+        meta = plistlib.loads((widget / 'Info.plist').read_bytes())
+        assert info['NSSupportsLiveActivities'] and meta['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.Live'
+        assert meta['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension'
+        assert meta['CFBundleVersion'] == str(BUILD) and meta['CFBundleShortVersionString'] == VERSION
+        assert run(['xcrun', 'lipo', '-archs', str(widget / 'DouCunLive')]) == 'arm64'
     extension = app / 'PlugIns/DouCunShare.appex'
     extension_info = plistlib.loads((extension / 'Info.plist').read_bytes())
     assert extension_info['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.Share'
@@ -117,7 +121,7 @@ def verify_app(app):
     return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
             'formalPhotosPermission': 'read-write for album duplicate checks and manual export, legacy preview or share', 'testHooksExcludedFromRelease': True,
-            'personallySigned': False, 'shareExtensionBundled': True, 'liveActivityBundled': True, 'shareHandoffRequiresAppGroupSignature': True,
+            'personallySigned': False, 'shareExtensionBundled': True, 'liveActivityBundled': not compat, 'shareHandoffRequiresAppGroupSignature': True,
             'backgroundProcessingScheduledBySystem': True}
 
 
@@ -169,7 +173,7 @@ def build_share_extension(app, developer, live=False):
     extension.joinpath('Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
 
 
-def build_direct_swiftc(app, log):
+def build_direct_swiftc(app, log, *, compat=False):
     """Compile this dependency-free target when Xcode's build services are unavailable."""
     developer = Path(os.environ['DEVELOPER_DIR'])
     compiler = developer / 'Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc'
@@ -191,6 +195,7 @@ def build_direct_swiftc(app, log):
                '-Xlinker', '16.0', '-Xlinker', '18.2',
                '-Xlinker', '-no_adhoc_codesign', '-Xlinker', '-rpath',
                '-Xlinker', '@executable_path/Frameworks', '-Xlinker', '-dead_strip',
+               *(['-D', 'DOUCUN_COMPAT'] if compat else []),
                *map(str, sources), '-o', str(app / APP_NAME)]
     with log.open('w') as output:
         result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
@@ -203,6 +208,8 @@ def build_direct_swiftc(app, log):
         template = template.replace('$(' + key + ')', value)
     assert '$(' not in template
     info = plistlib.loads(template.encode())
+    if compat:
+        info.pop('NSSupportsLiveActivities', None)
     info.update({'MinimumOSVersion': '16.0', 'CFBundleSupportedPlatforms': ['iPhoneOS'],
                  'UIDeviceFamily': [1, 2]})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
@@ -219,14 +226,25 @@ def main():
     parser.add_argument('--skip-build', action='store_true', help='Package a previously verified build if its source fingerprint is unchanged.')
     parser.add_argument('--local-only', action='store_true', help='Do not publish this build.')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--compat', action='store_true', help='Local test IPA without Live Activities. Requires --local-only --direct-swiftc --bundle-icons.')
     args = parser.parse_args()
+    if args.compat:
+        global BUILD
+        if not args.local_only or not args.direct_swiftc or args.skip_build:
+            parser.error('compatibility builds require a clean direct local build')
+        BUILD = str(BUILD) + '.1'
+        args.output_dir = args.output_dir / 'compat'
+
     if args.direct_swiftc and not args.bundle_icons:
         parser.error('--direct-swiftc requires --bundle-icons')
     import publish_release
     publish_release.review_errors()
+    subprocess.run(['python3', str(ROOT / 'scripts/test-regression.py'), '--release'], cwd=ROOT, check=True)
     os.environ.setdefault('DEVELOPER_DIR', '/Applications/Xcode.app/Contents/Developer')
     LOGS.mkdir(exist_ok=True)
     mode = 'direct-swiftc' if args.direct_swiftc else ('bundle-icons' if args.bundle_icons else 'catalog')
+    if args.compat:
+        mode += '-compat'
     derived = ROOT / ('.build-release-doucun-' + mode)
     app = derived / 'Build/Products/Release-iphoneos/DouCun.app'
     receipt = LOGS / ('release-receipt-' + mode + '.json')
@@ -234,16 +252,19 @@ def main():
     if args.skip_build:
         previous = json.loads(receipt.read_text())
         assert previous['sourceFiles'] == fingerprint, 'Source changed; build again.'
-        verified = verify_app(app)
+        verified = verify_app(app, compat=args.compat)
         assert previous['artifact'] == verified, 'Build product changed; build again.'
     elif args.direct_swiftc:
         log = LOGS / 'release-direct-swiftc.log'
         print('Compiling Release arm64 with Xcode Swift compiler; log:', log, flush=True)
-        build_direct_swiftc(app, log)
+        if args.compat and app.exists():
+            shutil.rmtree(app)
+        build_direct_swiftc(app, log, compat=args.compat)
         build_share_extension(app, Path(os.environ['DEVELOPER_DIR']))
-        build_share_extension(app, Path(os.environ['DEVELOPER_DIR']), live=True)
+        if not args.compat:
+            build_share_extension(app, Path(os.environ['DEVELOPER_DIR']), live=True)
         install_bundle_icons(app)
-        verified = verify_app(app)
+        verified = verify_app(app, compat=args.compat)
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     else:
         command = ['xcodebuild', '-project', 'DouCun.xcodeproj', '-scheme', 'DouCun',
@@ -262,7 +283,7 @@ def main():
             raise SystemExit('\n'.join(lines[-12:]) + f'\nBuild exited {result.returncode}; no IPA packaged. See ' + str(log))
         if args.bundle_icons:
             install_bundle_icons(app)
-        verified = verify_app(app)
+        verified = verify_app(app, compat=args.compat)
         receipt.write_text(json.dumps({'sourceFiles': fingerprint, 'artifact': verified, 'iconMode': mode}, indent=2) + '\n')
     output = args.output_dir.resolve()
     automatic = publish_release.STATE.exists() and not args.local_only
@@ -281,6 +302,11 @@ def main():
         assert zipfile.Path(archive, 'Payload/DouCun.app/DouCun').exists()
         binary_entry = archive.getinfo('Payload/DouCun.app/DouCun')
         assert (binary_entry.external_attr >> 16) & 0o111
+    if args.compat:
+        subprocess.run(['python3', str(ROOT / 'scripts/test-compat-ipa.py'), str(ipa)], check=True)
+        (output / 'SHA256SUMS.txt').write_text(digest(ipa) + '  ' + ipa.name + '\n')
+        print(ipa)
+        return
     info_path = ROOT / 'BUILD-INFO.json'
     build_info = json.loads(info_path.read_text())
     build_info.update(verified)
