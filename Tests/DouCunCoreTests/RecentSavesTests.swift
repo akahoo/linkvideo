@@ -502,3 +502,36 @@ extension RecentSavesTests {
         XCTAssertFalse(entry.isVideo)
     }
 }
+
+final class MotionRecoveryTests: XCTestCase {
+    func testSeparateFailureCategories() {
+        for tag in ["网页动态检测未完成", "动态片段下载失败", "实况转码失败", "实况配对校验失败", "实况缓存失败"] {
+            XCTAssertEqual(FailureLog.classify([tag], permission: false, live: true), tag)
+        }
+    }
+}
+
+extension MotionRecoveryTests {
+    func testBothOriginalsRemainExportableUntilUpgrade() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let still = folder.appendingPathComponent("a.jpg")
+        let clip = folder.appendingPathComponent("a.mp4")
+        try Data([1,2]).write(to: still)
+        try Data([3,4,5]).write(to: clip)
+        let cache = RecentMediaCache(root: folder.appendingPathComponent("cache"))
+        let copy = try cache.store(still, motion: clip)
+        var history = RecentSaves()
+        for _ in 0..<2 {
+            history.add(work: "w", key: "p", cover: nil, video: false, duration: nil, live: false, cache: copy)
+        }
+        let files = try cache.albumItems(history.entries, in: folder.appendingPathComponent("stage"))
+        XCTAssertEqual(files.count, 2)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first { $0.video }).primary), Data([3,4,5]))
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first { !$0.video }).primary), Data([1,2]))
+        history.add(work: "w", key: "p", cover: nil, video: false, duration: nil, live: true, cache: copy)
+        XCTAssertEqual(history.entries.count, 1)
+        XCTAssertTrue(history.entries[0].live)
+    }
+}

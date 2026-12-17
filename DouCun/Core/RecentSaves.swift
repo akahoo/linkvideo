@@ -8,6 +8,10 @@ enum AlbumExport {
         var missing = [Int]()
         var existing = 0
         var unverified = 0
+        var separated = 0
+        var silent = 0
+        var unrecognized = 0
+        var unchecked = 0
     }
     static func fingerprint(_ item: RecentMediaCache.AlbumItem) throws -> String {
         func digest(_ url: URL) throws -> String {
@@ -132,7 +136,7 @@ struct RecentMediaCache: Sendable {
         let motion: URL?
     }
 
-    /// Prepare a complete selection before starting the single Photos transaction.
+    /// Prepare a complete selection before starting Photos transactions.
     func albumItems(_ entries: [RecentSaves.Entry], in folder: URL) throws -> [AlbumItem] {
         let fm = FileManager.default
         guard !entries.isEmpty, !fm.fileExists(atPath: folder.path) else { throw CocoaError(.fileWriteFileExists) }
@@ -244,9 +248,22 @@ struct RecentSaves: Codable {
     mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool,
                       assetID: String? = nil, position: Int? = nil, now: Date = Date(), cache: RecentMediaCache.Copy? = nil) {
         guard !work.isEmpty, !key.isEmpty else { return }
-        var group = entries.filter { $0.workID == work && !$0.keys.contains(key) }
+        // Store both originals atomically, then expose them as independent exportable items.
+        let companion = key + ":motion-original"
+        let split = !live && !video && cache?.motion != nil
+        var group = entries.filter {
+            $0.workID == work && !$0.keys.contains(key) &&
+            (!(split || live) || !$0.keys.contains(companion))
+        }
         entries.removeAll { ($0.workID ?? $0.id) == work }
-        group.append(Entry(id: work + "|" + key, workID: work, assetID: assetID, cache: cache, position: position,
+        var primary = cache
+        if split, let copy = cache, let clip = copy.motion {
+            primary = .init(primary: copy.primary, motion: nil, saved: copy.saved, poster: copy.poster)
+            let movie = RecentMediaCache.Copy(primary: clip, motion: nil, saved: copy.saved)
+            group.append(Entry(id: work + "|" + companion, workID: work, cache: movie, position: position,
+                               date: now, keys: [companion], video: true))
+        }
+        group.append(Entry(id: work + "|" + key, workID: work, assetID: assetID, cache: primary, position: position,
                            date: now, cover: cover, duration: duration, keys: [key], live: live, video: video))
         group.sort { ($0.position ?? Int.max) < ($1.position ?? Int.max) }
         entries.insert(contentsOf: group, at: 0)

@@ -47,6 +47,11 @@ struct FailureLog: Codable, Equatable {
     static func classify(_ messages: [String], permission: Bool, live: Bool) -> String {
         if permission { return "相册权限" }
         let text = messages.map { String($0.prefix(2048)) }.joined(separator: "\n")
+        for message in messages {
+            for tag in ["网页动态检测未完成", "动态片段下载失败", "内嵌动态片段检测失败", "实况转码失败", "实况配对校验失败", "实况缓存失败"] {
+                if message.hasPrefix(tag) { return tag }
+            }
+        }
         for category in MediaRedirectPolicy.UnsafeCategory.allCases {
             let tag = "unsafeDestination:" + category.rawValue
             if text.contains(tag) { return "跳转拒绝 " + tag }

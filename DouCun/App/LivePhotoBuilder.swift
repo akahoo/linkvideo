@@ -37,8 +37,15 @@ private enum LivePhotoBuildError: LocalizedError {
 /// separate integration check, not implied by successful resource preparation.
 /// All media decoding/writing runs off MainActor. Compatible with iOS 16.
 enum LivePhotoBuilder {
-    static func prepare(photoURL: URL, videoURL: URL) async throws -> LivePhotoResources {
-        let operation = LivePhotoEncodingOperation(photoURL: photoURL, videoURL: videoURL)
+    static func failureStage(_ error: Error) -> String {
+        switch error as? LivePhotoBuildError {
+        case .invalidPhoto, .invalidPair: return "实况配对校验失败"
+        default: return "实况转码失败"
+        }
+    }
+
+    static func prepare(photoURL: URL, videoURL: URL, attempt: Int = 1) async throws -> LivePhotoResources {
+        let operation = LivePhotoEncodingOperation(photoURL: photoURL, videoURL: videoURL, attempt: attempt)
         return try await withTaskCancellationHandler {
             let resources = try await operation.run()
             do {
@@ -130,6 +137,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         let sourceSize: CGSize
         let sourceTransform: CGAffineTransform
         let framesPerSecond: Int32
+        let passthrough: CMFormatDescription?
     }
 
     private let inputPhoto: URL
@@ -155,7 +163,12 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
     private var settled = false
     private var watchdog: DispatchWorkItem?
 
-    init(photoURL: URL, videoURL: URL) { inputPhoto = photoURL; inputVideo = videoURL }
+    private let attempt: Int
+    init(photoURL: URL, videoURL: URL, attempt: Int) {
+        inputPhoto = photoURL
+        inputVideo = videoURL
+        self.attempt = attempt
+    }
 
     private var isCancelled: Bool {
         cancellationLock.lock(); defer { cancellationLock.unlock() }
@@ -211,19 +224,28 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
             throw LivePhotoBuildError.unsupportedVideo
         }
         let clipSeconds = min(3, available.duration.seconds)
-        let selection = CMTimeRange(
+        let selection = available.duration.seconds <= 3 ? available : CMTimeRange(
             start: CMTimeAdd(available.start, CMTime(seconds: (available.duration.seconds - clipSeconds) / 2, preferredTimescale: 60000)),
             duration: CMTime(seconds: clipSeconds, preferredTimescale: 60000))
         let fps: Int32 = nominalRate.isFinite && nominalRate > 0 ? Int32(min(30, max(1, nominalRate.rounded()))) : 30
         // Audio is optional. Only the matching time intersection is retained; no
         // unrelated album soundtrack is ever substituted for missing motion.
-        let audio = (try? await asset.loadTracks(withMediaType: .audio))?.first
+        let audio = attempt == 3 ? nil : (try? await asset.loadTracks(withMediaType: .audio))?.first
         let audioRange: CMTimeRange?
         if let audio { audioRange = try? await audio.load(.timeRange) } else { audioRange = nil }
         try checkCancellation()
+        // The final attempt can rebuild just the metadata on an intact short AVC track.
+        // Never splice compressed frames at the midpoint of a longer recording.
+        var passthrough: CMFormatDescription?
+        if attempt == 3, trackRange.start == .zero, trackRange.duration == selection.duration,
+           selection.start == .zero, max(size.width, size.height) <= 1920,
+           let formats = try? await video.load(.formatDescriptions), formats.count == 1,
+           CMFormatDescriptionGetMediaSubType(formats[0]) == kCMVideoCodecType_H264 {
+            passthrough = formats[0]
+        }
         let source = SourceDescription(asset: asset, video: video, audio: audio, audioRange: audioRange,
                                        selection: selection, sourceSize: size, sourceTransform: transform,
-                                       framesPerSecond: fps)
+                                       framesPerSecond: attempt == 1 ? fps : 24, passthrough: passthrough)
         return try await withCheckedThrowingContinuation { pending in
             queue.async { [self] in
                 continuation = pending
@@ -246,7 +268,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 4096,
+                kCGImageSourceThumbnailMaxPixelSize: attempt == 1 ? 4096 : 1920,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary),
               let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
@@ -308,7 +330,8 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         guard upright.width.isFinite, upright.height.isFinite, upright.width > 0, upright.height > 0 else {
             throw LivePhotoBuildError.unsupportedVideo
         }
-        let scale = min(1, 1080 / min(upright.width, upright.height), 1920 / max(upright.width, upright.height))
+        let short: CGFloat = attempt == 1 ? 1080 : (attempt == 2 ? 720 : 480)
+        let scale = min(1, short / min(upright.width, upright.height), (short * 16 / 9) / max(upright.width, upright.height))
         let render = CGSize(width: max(2, floor(upright.width * scale / 2) * 2),
                             height: max(2, floor(upright.height * scale / 2) * 2))
         let normalized = source.sourceTransform
@@ -324,29 +347,38 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         videoComposition.renderSize = render
         videoComposition.frameDuration = CMTime(value: 1, timescale: source.framesPerSecond)
 
-        let read = try AVAssetReader(asset: composition)
+        let read = try AVAssetReader(asset: source.passthrough == nil ? composition : source.asset)
         let write = try AVAssetWriter(outputURL: movieURL, fileType: .mov)
         reader = read; writer = write
         read.timeRange = CMTimeRange(start: .zero, duration: duration)
-        let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: [picture], videoSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ])
-        videoOutput.videoComposition = videoComposition
+        let videoOutput: AVAssetReaderOutput
+        let videoInput: AVAssetWriterInput
+        if let format = source.passthrough {
+            videoOutput = AVAssetReaderTrackOutput(track: source.video, outputSettings: nil)
+            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+            videoInput.transform = source.sourceTransform
+        } else {
+            let compositor = AVAssetReaderVideoCompositionOutput(videoTracks: [picture], videoSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ])
+            compositor.videoComposition = videoComposition
+            videoOutput = compositor
+            let videoSettings: [String: Any] = [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: Int(render.width), AVVideoHeightKey: Int(render.height),
+                AVVideoCompressionPropertiesKey: [
+                    AVVideoAverageBitRateKey: Int(min(16_000_000, max(2_000_000, render.width * render.height * 5))),
+                    AVVideoProfileLevelKey: attempt == 1 ? AVVideoProfileLevelH264HighAutoLevel : AVVideoProfileLevelH264MainAutoLevel,
+                    AVVideoMaxKeyFrameIntervalDurationKey: 1,
+                    AVVideoAllowFrameReorderingKey: false
+                ]
+            ]
+            guard write.canApply(outputSettings: videoSettings, forMediaType: .video) else { throw LivePhotoBuildError.cannotEncode }
+            videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        }
         videoOutput.alwaysCopiesSampleData = false
         guard read.canAdd(videoOutput) else { throw LivePhotoBuildError.cannotEncode }
         read.add(videoOutput)
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: Int(render.width), AVVideoHeightKey: Int(render.height),
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: Int(min(16_000_000, max(2_000_000, render.width * render.height * 5))),
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-                AVVideoMaxKeyFrameIntervalDurationKey: 1,
-                AVVideoAllowFrameReorderingKey: false
-            ]
-        ]
-        guard write.canApply(outputSettings: videoSettings, forMediaType: .video) else { throw LivePhotoBuildError.cannotEncode }
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         videoInput.expectsMediaDataInRealTime = false
         guard write.canAdd(videoInput) else { throw LivePhotoBuildError.cannotEncode }
         write.add(videoInput)
@@ -418,7 +450,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         }
         videoInput.requestMediaDataWhenReady(on: queue) { [weak self, weak videoInput, weak videoOutput] in
             guard let self, let input = videoInput, let output = videoOutput else { return }
-            self.drain(output: output, input: input, video: true)
+            self.drain(output: output, input: input, video: true, compressed: source.passthrough != nil)
         }
         if let input = audioInput, let output = audioOutput {
             input.requestMediaDataWhenReady(on: queue) { [weak self, weak input, weak output] in
@@ -428,7 +460,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         }
     }
 
-    private func drain(output: AVAssetReaderOutput, input: AVAssetWriterInput, video: Bool) {
+    private func drain(output: AVAssetReaderOutput, input: AVAssetWriterInput, video: Bool, compressed: Bool = false) {
         guard !settled, !completedInputs.contains(ObjectIdentifier(input)) else { return }
         while input.isReadyForMoreMediaData {
             if isCancelled { fail(CancellationError()); return }
@@ -444,10 +476,10 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
             guard pts.isNumeric, pts.seconds.isFinite, pts >= .zero else { fail(LivePhotoBuildError.cannotEncode); return }
             if pts >= duration { complete(input); return }
             if video {
-                if let lastVideoPTS, pts <= lastVideoPTS { fail(LivePhotoBuildError.cannotEncode); return }
+                if !compressed, let lastVideoPTS, pts <= lastVideoPTS { fail(LivePhotoBuildError.cannotEncode); return }
                 if firstVideoPTS == nil {
-                    // The normalized composition/video compositor starts at zero.
-                    guard abs(pts.seconds) < 0.001 else { fail(LivePhotoBuildError.cannotEncode); return }
+                    // The compositor starts at zero. Compressed AVC can have a short presentation delay.
+                    guard abs(pts.seconds) < (compressed ? 0.25 : 0.001) else { fail(LivePhotoBuildError.cannotEncode); return }
                     firstVideoPTS = pts
                 }
                 lastVideoPTS = pts; encodedFrames += 1

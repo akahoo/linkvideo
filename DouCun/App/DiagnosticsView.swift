@@ -81,7 +81,15 @@ final class FailureJournal: ObservableObject {
 
     enum MediaAction: String { case share = "分享", album = "存入相册" }
 
-    func recordFailure(_ action: MediaAction, items: [RecentSaves.Entry], permission: Bool = false) {
+    enum MotionIssue: String {
+        case separated = "实况写入失败，已分开保存"
+        case recognition = "系统未识别为实况"
+        case unchecked = "无法确认系统实况识别结果"
+        case write = "实况相册写入失败"
+    }
+
+    func recordFailure(_ action: MediaAction, items: [RecentSaves.Entry], permission: Bool = false,
+                       motion: MotionIssue? = nil) {
         guard enabled, !items.isEmpty else { return }
         let videos = items.filter(\.isVideo).count
         var page: URL?
@@ -90,7 +98,7 @@ final class FailureJournal: ObservableObject {
             let route = items.allSatisfy { $0.isVideo && $0.position == nil } ? "video" : "note"
             page = URL(string: "https://www.douyin.com/\(route)/\(work)")
         }
-        let reason = permission ? "相册权限" : (action == .album ? "相册导出未完成" : "分享未完成")
+        let reason = permission ? "相册权限" : motion?.rawValue ?? (action == .album ? "相册导出未完成" : "分享未完成")
         append(stage: action.rawValue, reason: reason, web: false, images: items.count - videos,
                videos: videos, failed: 1, page: page, input: nil, redirect: nil)
     }

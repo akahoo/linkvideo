@@ -374,14 +374,38 @@ private actor AlbumWriter {
     static let shared = AlbumWriter()
     private let receiptsKey = "albumExportIDs.v1"
 
-    func save(_ entries: [RecentSaves.Entry], fullAccess: Bool) throws -> AlbumExport.Plan {
+    private var exporting = false
+
+    // Each transaction either commits all its resources or leaves no receipt.
+    private func commit(_ resources: [(String, RecentMediaCache.AlbumItem)]) throws -> [String:String] {
+        try Task.checkCancellation()
+        var created = [String:String]()
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            for (key, item) in resources {
+                let asset = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = item.primary.lastPathComponent
+                asset.addResource(with: item.video ? .video : .photo, fileURL: item.primary, options: options)
+                if let motion = item.motion {
+                    asset.addResource(with: .pairedVideo, fileURL: motion, options: nil)
+                }
+                created[key] = asset.placeholderForCreatedAsset?.localIdentifier
+            }
+        }
+        return created
+    }
+
+    func save(_ entries: [RecentSaves.Entry], fullAccess: Bool) async throws -> AlbumExport.Plan {
+        guard !exporting else { throw MediaOperationError(message: "上一次相册导出仍在进行。") }
+        exporting = true
+        defer { exporting = false }
         let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let files = try RecentMediaCache.local.albumItems(entries, in: folder)
         let keys = try files.map(AlbumExport.fingerprint)
         var receipts = UserDefaults.standard.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
         var present = Set<String>()
-        let known = keys.compactMap { receipts[$0] }
+        let known = keys.flatMap { [$0, $0 + ":clip"] }.compactMap { receipts[$0] }
         if !known.isEmpty {
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: known, options: nil)
             for i in 0..<assets.count { present.insert(assets.object(at: i).localIdentifier) }
@@ -410,29 +434,86 @@ private actor AlbumWriter {
                 }
             }
         }
-        let plan = AlbumExport.plan(keys: keys, receipts: receipts, present: present, fullAccess: fullAccess)
+        var plan = AlbumExport.plan(keys: keys, receipts: receipts, present: present, fullAccess: fullAccess)
         if plan.unverified > 0 {
             throw MediaOperationError(message: "有 \(plan.unverified) 项曾保存过，但当前权限无法确认是否已删除。请在设置中允许访问这些照片，再试一次。")
         }
         try Task.checkCancellation()
-        if !plan.missing.isEmpty {
-            var created = [String:String]()
-            try PHPhotoLibrary.shared().performChangesAndWait {
-                for i in plan.missing {
-                    let item = files[i]
-                    let asset = PHAssetCreationRequest.forAsset()
-                    let options = PHAssetResourceCreationOptions()
-                    options.originalFilename = item.primary.lastPathComponent
-                    asset.addResource(with: item.video ? .video : .photo, fileURL: item.primary, options: options)
-                    if let motion = item.motion {
-                        asset.addResource(with: .pairedVideo, fileURL: motion, options: nil)
+        func checkpoint(_ created: [String:String]) {
+            receipts.merge(created) { _, latest in latest }
+            UserDefaults.standard.set(receipts, forKey: receiptsKey)
+        }
+        checkpoint([:])
+        // Keep ordinary media in one batch. Isolate Live Photos so one rejected
+        // pair cannot roll back other assets or cause duplicates on retry.
+        let ordinary = plan.missing.filter { files[$0].motion == nil }
+        if !ordinary.isEmpty {
+            checkpoint(try commit(ordinary.map { (keys[$0], files[$0]) }))
+        }
+        var visited = Set<String>()
+        for i in files.indices {
+            guard visited.insert(keys[i]).inserted else { continue }
+            let item = files[i], key = keys[i], clipKey = key + ":clip"
+            guard let motion = item.motion else { continue }
+            let needPhoto = plan.missing.contains(i)
+            let separate = receipts[clipKey] != nil
+            if separate, let previousClip = receipts[clipKey] {
+                let needClip = !present.contains(previousClip)
+                if needClip && !fullAccess { throw MediaOperationError(message: "无法确认动态视频是否已保存，请检查相册权限。") }
+                var missing = [(String, RecentMediaCache.AlbumItem)]()
+                if needPhoto { missing.append((key, .init(primary: item.primary, video: false, motion: nil))) }
+                if needClip { missing.append((clipKey, .init(primary: motion, video: true, motion: nil))) }
+                if !missing.isEmpty { checkpoint(try commit(missing)); plan.separated += 1 }
+                continue
+            }
+            var saved = !needPhoto
+            for attempt in 1...3 where needPhoto {
+                try Task.checkCancellation()
+                var repaired: LivePhotoResources?
+                defer {
+                    if let repaired {
+                        TransferFiles.remove(repaired.photoURL)
+                        TransferFiles.remove(repaired.videoURL)
                     }
-                    created[keys[i]] = asset.placeholderForCreatedAsset?.localIdentifier
+                }
+                do {
+                    if attempt > 1 {
+                        repaired = try await LivePhotoBuilder.prepare(photoURL: item.primary, videoURL: motion, attempt: attempt)
+                    }
+                    let pair = repaired.map { RecentMediaCache.AlbumItem(primary: $0.photoURL, video: false, motion: $0.videoURL) } ?? item
+                    checkpoint(try commit([(key, pair)]))
+                    if attempt == 3 { plan.silent += 1 }
+                    saved = true
+                    break
+                } catch is CancellationError { throw CancellationError() }
+                catch {
+                    try Task.checkCancellation()
+                    let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                    guard access == .authorized || access == .limited else { throw error }
                 }
             }
-            receipts.merge(created) { _, latest in latest }
+            if !saved {
+                checkpoint(try commit([(key, .init(primary: item.primary, video: false, motion: nil)),
+                                       (clipKey, .init(primary: motion, video: true, motion: nil))]))
+                plan.separated += 1
+                continue
+            }
+            // Never retry a committed write. Photos can take time to index it.
+            var recognized: Bool?
+            for check in 0..<3 {
+                if check > 0 { try await Task.sleep(nanoseconds: 400_000_000) }
+                guard let id = receipts[key],
+                      let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { continue }
+                recognized = asset.mediaSubtypes.contains(.photoLive) &&
+                    PHAssetResource.assetResources(for: asset).contains { $0.type == .pairedVideo || $0.type == .fullSizePairedVideo }
+                if recognized == true { break }
+            }
+            if recognized == nil { plan.unchecked += 1 }
+            else if recognized == false {
+                plan.unrecognized += 1
+                checkpoint(try commit([(clipKey, .init(primary: motion, video: true, motion: nil))]))
+            }
         }
-        UserDefaults.standard.set(receipts, forKey: receiptsKey)
         return plan
     }
 }
@@ -681,10 +762,25 @@ struct RecentSharing: View {
             do {
                 let result = try await AlbumWriter.shared.save(items, fullAccess: access == .authorized)
                 if !result.missing.isEmpty { notice = "已保存到本地相册 \(result.missing.count) 项" }
-                if result.existing > 0 { albumResult = result }
+                var warnings = [String]()
+                if result.silent > 0 { warnings.append("\(result.silent) 项使用无声兼容模式") }
+                if result.separated > 0 {
+                    store.journal.recordFailure(.album, items: items.filter(\.live), motion: .separated)
+                    warnings.append("\(result.separated) 项实况已分开保存图片和视频")
+                }
+                if result.unrecognized > 0 {
+                    store.journal.recordFailure(.album, items: items.filter(\.live), motion: .recognition)
+                    warnings.append("\(result.unrecognized) 项未识别为实况，已补存视频")
+                }
+                if result.unchecked > 0 {
+                    store.journal.recordFailure(.album, items: items.filter(\.live), motion: .unchecked)
+                    warnings.append("\(result.unchecked) 项已写入，暂时无法确认实况状态")
+                }
+                if !warnings.isEmpty { notice = warnings.joined(separator: "；") }
+                else if result.existing > 0 { albumResult = result }
             } catch {
                 if !Task.isCancelled {
-                    store.journal.recordFailure(.album, items: items)
+                    store.journal.recordFailure(.album, items: items, motion: items.allSatisfy(\.live) ? .write : nil)
                     failure = "保存失败。\n" + error.localizedDescription
                 }
             }

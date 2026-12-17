@@ -249,9 +249,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.6.0 · Build 48.1 · 兼容版")
+                            Text("DouCun 3.6.1 · Build 49.1 · 兼容版")
 #else
-                            Text("DouCun 3.6.0 · Build 48")
+                            Text("DouCun 3.6.1 · Build 49")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -300,7 +300,7 @@ struct ContentView: View {
                 Section {
                     Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
                 } footer: {
-                    Text("优先保存为实况照片。配对失败时尝试将动态片段存为视频。只有静态图时会显示静态数量。")
+                    Text("优先保存为实况照片。最多尝试 3 次，最后一次可能无声。配对失败时分开保留已取得的原图和动态视频。只有静态图时会显示静态数量。")
                 }.disabled(store.busy)
             case .appearance:
                 Section {
@@ -511,7 +511,7 @@ struct ContentView: View {
             return "下载跳转未通过安全检查，请重新解析作品后重试"
         }
         if !store.failedItems.isEmpty { return "已保存 \(store.savedThisOperation) 项，\(store.failedItems.count) 项下载或保存失败" }
-        if store.staticFallbackCount > 0 { return "静态图片已保留，部分实况照片可重试" }
+        if store.staticFallbackCount > 0 { return store.motionVideoCount > 0 ? "已分别保留图片和动态视频，可重试实况" : "静态图片已保留，部分实况照片可重试" }
         if store.mediaAvailabilityWarning?.contains("实况动态未取得") == true {
             return "部分图片未取得实况片段，可重试。"
         }

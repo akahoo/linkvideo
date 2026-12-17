@@ -259,6 +259,7 @@ final class VideoStore: ObservableObject {
     }
 
     private(set) var motionVideoCount = 0
+    private var silentMotionCount = 0
     private(set) var animatedCount = 0
     private(set) var staticCount = 0
     var photoOutcome: String {
@@ -637,7 +638,20 @@ final class VideoStore: ObservableObject {
         do {
             let browserPage = originalSlidesPage ?? pageURL ?? url
             pageURL = browserPage
-            let result = try await browser.resolveAutomatically(browserPage, revision: cookieRevision)
+            let result: BrowserSnapshot
+            do {
+                result = try await browser.resolveAutomatically(browserPage, revision: cookieRevision)
+            } catch {
+                try Task.checkCancellation()
+                guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
+                      preferLive, initialPhotos != nil, applicationIsActive,
+                      let alternate = Self.canonicalWorkURL(from: browserPage),
+                      let work = AlbumSavePolicy.workID(from: browserPage) else { throw error }
+                diagnostics.append("正在从同一作品页重新检测动态片段。")
+                let fresh = try await browser.resolveAutomatically(alternate, revision: cookieRevision)
+                guard AlbumSavePolicy.workID(from: fresh.page) == work else { throw DouCunError.unsafeURL }
+                result = fresh
+            }
             try Task.checkCancellation()
             cookies = result.cookies
             var resolved = result.candidates
@@ -763,7 +777,7 @@ final class VideoStore: ObservableObject {
         beginBackgroundExecution()
         itemFailureStage = nil; failedRoute = nil
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
-        livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
+        silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
         notify("正在准备下载到 App…")
     }
@@ -881,6 +895,7 @@ final class VideoStore: ObservableObject {
                     if candidate.kind == .image { staticCount += 1 }
                     recordSuccessfulSave(key); savedThisOperation += 1
                 case .staticFallback:
+                    if copy?.motion != nil { motionVideoCount += 1 }
                     staticCount += 1
                     recordSuccessfulSave(key); savedThisOperation += 1; staticFallbackCount += 1
                     liveFallbackKeys.insert(key)
@@ -912,6 +927,8 @@ final class VideoStore: ObservableObject {
         } else {
             notify("已存入 App \(savedThisOperation) 项" + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
                    (skippedThisOperation > 0 ? "，跳过已保存 \(skippedThisOperation) 项" : "") +
+                   (silentMotionCount > 0 ? "；\(silentMotionCount) 项使用无声兼容模式" : "") +
+                   (motionVideoCount > 0 ? "；已单独保留 \(motionVideoCount) 个动态视频" : "") +
                    (staticFallbackCount > 0 ? "；\(staticFallbackCount) 项实况未完成，已保留静态照片，可重试实况。" : "") +
                    (motionInspectionIncomplete ? "；网页动态检测未完成，本次仅按已取得的静态资源保存，可手动处理后重试。" : "") +
                    (mediaAvailabilityWarning.map { "；部分作品媒体未取得：" + $0 } ?? "") +
@@ -959,31 +976,42 @@ final class VideoStore: ObservableObject {
             if let frame = preview.0 { thumbnails[key] = UIImage(cgImage: frame) }
         }
         var attemptedMotion = false
+        var motionStage = "动态片段下载失败"
         if preferLive, file.kind == .image {
             do {
                 if let video = try await motionResource(for: file, candidate: candidate) {
                     attemptedMotion = true
                     defer { TransferFiles.remove(video.url) }
                     try Task.checkCancellation()
-                    do {
-                        let pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url)
+                    motionStage = "实况缓存失败"
+                    for attempt in 1...3 {
+                        try Task.checkCancellation()
+                        stage = .preparing
+                        batchProgress = "正在合成实况照片 \(attempt)/3"
+                        let pair: LivePhotoResources
+                        do {
+                            pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url, attempt: attempt)
+                        } catch is CancellationError { throw CancellationError() }
+                        catch {
+                            try Task.checkCancellation()
+                            diagnostics.append(LivePhotoBuilder.failureStage(error) + "（第 \(attempt) 次）：" + error.localizedDescription)
+                            continue
+                        }
                         defer { TransferFiles.remove(pair.photoURL); TransferFiles.remove(pair.videoURL) }
                         let id = try await writeResource(pair.photoURL, motion: pair.videoURL)
-                        diagnostics.append("Live Photo 配对写入完成。")
+                        diagnostics.append("实况配对校验通过（第 \(attempt) 次）。")
+                        if attempt == 3 { silentMotionCount += 1 }
                         return (.live, id)
-                    } catch is CancellationError { throw CancellationError() }
-                    catch let error as URLError where error.code == .cancelled { throw CancellationError() }
-                    catch {
-                        diagnostics.append("实况配对失败，尝试保留原动态视频：\(error.localizedDescription)")
-                        let id = try await writeResource(video.url)
-                        return (.motionVideo, id)
                     }
+                    let originals = try await writeResource(file.url, motion: video.url)
+                    return (.staticFallback, originals)
                 }
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
                 attemptedMotion = true
-                diagnostics.append("动态片段未保存：\(error.localizedDescription)")
+                if error is EmbeddedMotionError { motionStage = "内嵌动态片段检测失败" }
+                diagnostics.append(motionStage + "：" + error.localizedDescription)
                 try Task.checkCancellation()
                 if preserveExistingStatic { return (.existingStatic, nil) }
             }
@@ -1013,6 +1041,11 @@ final class VideoStore: ObservableObject {
         } catch {
             throw MediaOperationError(message: "无法存入 App，请检查剩余空间或调高「最近保存」的缓存上限后重试。")
         }
+    }
+
+    private struct EmbeddedMotionError: LocalizedError {
+        let cause: Error
+        var errorDescription: String? { cause.localizedDescription }
     }
 
     private func motionResource(for photo: TemporaryMedia, candidate: VideoCandidate) async throws -> TemporaryMedia? {
@@ -1046,7 +1079,8 @@ final class VideoStore: ObservableObject {
             return clip
         } catch {
             TransferFiles.remove(clip.url)
-            throw error
+            try Task.checkCancellation()
+            throw EmbeddedMotionError(cause: error)
         }
     }
 
