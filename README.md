@@ -8,9 +8,9 @@
 
 单视频跳过明确过期的地址，遇到 HTTP 403、410 或受限跳转时在前台尝试刷新同一作品，优先使用新地址，含首次最多下载 3 次。普通图集在前台可提前下载下一张，依次保存。IPA 未签名，安装前请使用 Sideloadly 等工具签名。
 
-**Android 1.7.1（Build 15）** · Android 10 及以上
+**Android 1.8.0（Build 16）** · Android 10 及以上
 
-[下载 APK](releases/android-v15/DouCun-Android-v15.apk?raw=true) · [安装包校验值](releases/android-v15/SHA256SUMS.txt) · [Android 说明](Android/README.md)
+[下载 APK](releases/android-v16/DouCun-Android-v16.apk?raw=true) · [安装包校验值](releases/android-v16/SHA256SUMS.txt) · [Android 说明](Android/README.md)
 
 下载 APK 即可安装或覆盖升级。普通图集支持按序预取，部分视频在网络短暂中断时可校验续传。保存视频时优先使用普通播放地址，跳过已知的水印接口。支持更多抖音视频分发地址。单视频跳过明确过期的地址，遇到 HTTP 403、410 或受限跳转时在前台尝试刷新同一作品，优先使用新地址，含首次最多下载 3 次。分享到微信时自动生成兼容视频副本。支持剪贴板自动识别、图集保存、暂停与继续、单项重试、动态照片和 GIF、通知栏进度、预览与微信分享。动态照片最多尝试合成 3 次，最后一次可使用无声兼容模式，同时保留独立视频，播放效果取决于系统相册。
 
