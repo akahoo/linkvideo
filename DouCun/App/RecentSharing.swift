@@ -4,8 +4,127 @@ import UniformTypeIdentifiers
 
 import AVKit
 
+// One recognizer per sharing screen keeps tracking when a lazy row disappears.
+@MainActor
+final class ShareSwipe: NSObject, ObservableObject, UIGestureRecognizerDelegate {
+    final class Tile: UIView {
+        weak var swipe: ShareSwipe?
+        var id: String?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { swipe?.attach(self) }
+        }
+    }
+
+    private let tiles = NSHashTable<Tile>.weakObjects()
+    private let pan = UIPanGestureRecognizer()
+    private var anchor: Int?
+    private var last: Int?
+    private var original = [String]()
+    private var ids = [String?]()
+    private var timer: CADisplayLink?
+    var entries: [RecentSaves.Entry] = []
+    var selection: Binding<[String]>?
+
+    override init() {
+        super.init()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = self
+        pan.addTarget(self, action: #selector(track))
+    }
+
+    func attach(_ tile: Tile) {
+        tiles.add(tile)
+        var parent = tile.superview
+        while let view = parent {
+            if let scroll = view as? UIScrollView {
+                guard pan.view !== scroll else { return }
+                scroll.addGestureRecognizer(pan)
+                scroll.panGestureRecognizer.require(toFail: pan)
+                return
+            }
+            parent = view.superview
+        }
+    }
+
+    private func index(at point: CGPoint, in scroll: UIScrollView) -> Int? {
+        for tile in tiles.allObjects where tile.window != nil && tile.isUserInteractionEnabled {
+            if tile.bounds.contains(tile.convert(point, from: scroll)), let id = tile.id {
+                return entries.firstIndex { $0.id == id }
+            }
+        }
+        return nil
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let scroll = pan.view as? UIScrollView, !scroll.isDecelerating,
+              let start = index(at: touch.location(in: scroll), in: scroll),
+              entries[start].hasOriginalID else { return false }
+        anchor = start
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        let v = pan.velocity(in: pan.view)
+        return abs(v.x) > abs(v.y)
+    }
+
+    @objc private func track() {
+        switch pan.state {
+        case .began:
+            guard let anchor, let selection else { return }
+            original = selection.wrappedValue
+            ids = entries.map { $0.hasOriginalID ? $0.id : nil }
+            apply(anchor)
+            timer = CADisplayLink(target: self, selector: #selector(tick))
+            timer?.add(to: .main, forMode: .common)
+            updateEndpoint()
+        case .changed: updateEndpoint()
+        case .ended: updateEndpoint(); stop()
+        default: stop()
+        }
+    }
+
+    private func apply(_ end: Int) {
+        guard let anchor, last != end else { return }
+        last = end
+        selection?.wrappedValue = ShareSelection.swipe(original, ids: ids, from: anchor, to: end)
+    }
+
+    private func updateEndpoint() {
+        guard let scroll = pan.view as? UIScrollView else { return }
+        var point = pan.location(in: scroll)
+        point.y = min(max(point.y, scroll.bounds.minY + scroll.adjustedContentInset.top + 8),
+                      scroll.bounds.maxY - scroll.adjustedContentInset.bottom - 8)
+        if let end = index(at: point, in: scroll) { apply(end) }
+    }
+
+    @objc private func tick() {
+        guard let scroll = pan.view as? UIScrollView, scroll.window != nil else { stop(); return }
+        let y = pan.location(in: scroll).y - scroll.bounds.minY
+        let inset = scroll.adjustedContentInset
+        let bottom = scroll.bounds.height - inset.bottom
+        let distance = min(0, y - inset.top - 44) + max(0, y - bottom + 44)
+        guard distance != 0 else { return }
+        let step = min(44, max(-44, distance)) * 12 * CGFloat(timer?.duration ?? 0)
+        scroll.contentOffset.y = max(-inset.top, min(scroll.contentSize.height - bottom, scroll.contentOffset.y + step))
+        updateEndpoint()
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        anchor = nil
+        last = nil
+        ids = []
+        original = []
+    }
+}
+
 // Both screens use the same hit target, including the badge and selection circle.
 private struct ThumbnailTouch: UIViewRepresentable {
+    var swipe: ShareSwipe?
+    var id: String?
     let tap: () -> Void
     let hold: (Bool) -> Void
 
@@ -26,7 +145,8 @@ private struct ThumbnailTouch: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = ShareSwipe.Tile()
+        view.swipe = swipe
         view.backgroundColor = .clear
         let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
         press.minimumPressDuration = 0.35
@@ -40,6 +160,7 @@ private struct ThumbnailTouch: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.actions = self
+        (view as? ShareSwipe.Tile)?.id = id
         view.isUserInteractionEnabled = context.environment.isEnabled
     }
 }
@@ -266,6 +387,7 @@ private struct CachedPoster: View {
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
+    var swipe: ShareSwipe? = nil
     let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
     @AppStorage("palette") private var palette = Palette.sea
@@ -333,7 +455,7 @@ struct RecentRow: View {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: number != nil)
             .contentShape(Rectangle())
             .overlay {
-                ThumbnailTouch {
+                ThumbnailTouch(swipe: swipe, id: entry.id) {
                     if selectable { activate(entry) }
                 } hold: { down in
                     if down {
@@ -521,6 +643,7 @@ private actor AlbumWriter {
 struct RecentSharing: View {
     let store: VideoStore
     @State private var entries: [RecentSaves.Entry]
+    @StateObject private var swipe = ShareSwipe()
     @State private var refreshPending = false
     @AppStorage("palette") private var palette = Palette.sea
     @Environment(\.dismiss) private var dismiss
@@ -556,7 +679,9 @@ struct RecentSharing: View {
     private func refresh(_ recent: RecentSaves) {
         guard !usingSelection else { refreshPending = true; return }
         refreshPending = false
+        swipe.stop()
         entries = recent.entries
+        swipe.entries = entries
         let retained = recent.retainedSelection(selected)
         if selected != retained { selected = retained }
     }
@@ -571,13 +696,16 @@ struct RecentSharing: View {
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                         }
                         ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, play: { videoPreview = $0 }) { item in
+                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, swipe: swipe, play: { videoPreview = $0 }) { item in
                                 ShareSelection.toggle(item, in: &selected)
                             }.id(offset)
                         }
                     }.padding(.horizontal, 5).padding(.vertical, 6)
                 }.disabled(task != nil)
+                .onDisappear { swipe.stop() }
                 .onAppear {
+                    swipe.entries = entries
+                    swipe.selection = $selected
                     if let focusIndex, focusIndex >= 3 {
                         reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
                     }
@@ -610,7 +738,7 @@ struct RecentSharing: View {
                                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             Button("打开微信，从相册选取", action: openWeChat)
                         } else {
-                            Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "轻点选择，长按预览 · 实况仅分享静态图"))
+                            Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "横滑多选，长按预览 · 实况仅分享静态图"))
                                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                         }
                         HStack(spacing: 10) {

@@ -3,6 +3,16 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testSwipeRangeOrderAndReversal() {
+        let ids: [String?] = ["a", "b", nil, "d", "e", "f"]
+        let initial = ["e", "b"]
+        XCTAssertEqual(ShareSelection.swipe(initial, ids: ids, from: 0, to: 5), ["e", "b", "a", "d", "f"])
+        XCTAssertEqual(ShareSelection.swipe(initial, ids: ids, from: 5, to: 0), ["e", "b", "f", "d", "a"])
+        XCTAssertEqual(ShareSelection.swipe(initial, ids: ids, from: 4, to: 0), [])
+        XCTAssertEqual(ShareSelection.swipe(initial, ids: ids, from: 4, to: 3), ["b"])
+        XCTAssertEqual(ShareSelection.swipe(initial, ids: ids, from: 2, to: 4), initial)
+    }
+
     func testWeChatKeepsOriginalMoviesUnlessCompatibilityIsRequested() {
         let selection = [true, false, true]
         XCTAssertEqual(selection.map { ShareSelection.Route.media.representation(video: $0) },

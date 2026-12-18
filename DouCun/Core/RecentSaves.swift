@@ -321,6 +321,18 @@ struct RecentSaves: Codable {
 
 /// Resolve the whole selection before handing anything to another app.
 enum ShareSelection {
+    // Recompute from touch-down so reversing restores the previous order.
+    static func swipe(_ original: [String], ids: [String?], from start: Int, to end: Int) -> [String] {
+        guard ids.indices.contains(start), ids.indices.contains(end), let first = ids[start] else { return original }
+        let range = stride(from: start, through: end, by: start <= end ? 1 : -1).compactMap { ids[$0] }
+        if original.contains(first) {
+            let removed = Set(range)
+            return original.filter { !removed.contains($0) }
+        }
+        var seen = Set(original)
+        return original + range.filter { seen.insert($0).inserted }
+    }
+
     static func ordered(_ selected: [String], in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {
         guard !selected.isEmpty, Set(selected).count == selected.count else { return nil }
         let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
