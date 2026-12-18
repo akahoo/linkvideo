@@ -319,7 +319,7 @@ public class Main extends Activity {
             progress.setTextSize(13);progress.setMinHeight(dp(36));root.addView(progress,-1,-2);
             displayStatus(loading?resolutionStatus:Transfer.busy?Transfer.status+"   管理":"");
         }
-        ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
+        ScrollView scroll=name.equals("分享")?new GalleryScroll():new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=column();int pad=dp(name.equals("分享")?6:18);
         body.setPadding(pad,dp(6),pad,dp(24));scroll.addView(body,-1,-2);
@@ -329,7 +329,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.7.1  ·  Build 15\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.0  ·  Build 16\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -804,18 +804,119 @@ public class Main extends Activity {
         int n=selected.size();
         count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
-        if(albumHint!=null)albumHint.setText(n>0&&!canSave?"选中了旧版相册记录，重新下载后可导出":"长按预览 · 按勾选顺序分享");
+        if(albumHint!=null)albumHint.setText(n>0&&!canSave?"选中了旧版相册记录，重新下载后可导出":"横滑多选 · 长按预览 · 按勾选顺序分享");
         saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
-        for(TextView t:marks.values()){t.setText("");t.setBackground(circle(0x33000000));}
+        // During a swipe only redraw badges whose selection or rank changed.
+        for(Map.Entry<Uri,TextView> entry:marks.entrySet()){
+            TextView t=entry.getValue();
+            if(!selected.containsKey(entry.getKey())&&(t.length()>0||t.getBackground()==null)){
+                t.setText("");t.setBackground(circle(0x33000000));
+            }
+        }
         int i=0;
         for(Uri key:selected.keySet()){
-            i++;TextView t=marks.get(key);if(t!=null){t.setText(""+i);t.setBackground(circle(accent));t.setTextColor(dark?Color.BLACK:Color.WHITE);}
+            i++;TextView t=marks.get(key);
+            if(t!=null&&!String.valueOf(i).contentEquals(t.getText())){
+                t.setText(String.valueOf(i));t.setBackground(circle(accent));t.setTextColor(dark?Color.BLACK:Color.WHITE);
+            }
         }
     }
     GradientDrawable circle(int color){GradientDrawable d=shape(color,16);d.setStroke(dp(2),Color.WHITE);return d;}
+    // Decide direction before ScrollView intercepts. Once horizontal, cancel the
+    // child's pending click/long press and keep ownership across rows.
+    final class GalleryScroll extends ScrollView {
+        GridLayout grid;
+        final int slop=ViewConfiguration.get(Main.this).getScaledTouchSlop();
+        final LinkedHashMap<Uri,JSONObject> original=new LinkedHashMap<>();
+        float downX,downY,x,y;
+        int anchor=-1,last=-1;
+        boolean dragging;
+        GalleryScroll(){super(Main.this);}
+
+        int hit(float x,float y){
+            if(grid==null)return -1;
+            int gx=(int)x-body.getLeft()-grid.getLeft();
+            int gy=(int)y+getScrollY()-body.getTop()-grid.getTop();
+            Rect bounds=new Rect();
+            for(int i=0;i<grid.getChildCount();i++){
+                grid.getChildAt(i).getHitRect(bounds);
+                if(bounds.contains(gx,gy))return i;
+            }
+            return -1;
+        }
+        Thumb tile(int i){return (Thumb)((FrameLayout)grid.getChildAt(i)).getChildAt(0);}
+        void apply(int end){
+            if(end<0||end==last)return;
+            last=end;
+            boolean remove=original.containsKey(tile(anchor).source);
+            selected.clear();selected.putAll(original);
+            for(int i=anchor;;i+=end>anchor?1:-1){
+                Thumb t=tile(i);
+                if(!expired(t.item)){
+                    if(remove)selected.remove(t.source);
+                    else selected.putIfAbsent(t.source,t.item);
+                }
+                if(i==end)break;
+            }
+            mark();
+        }
+        void resetSwipe(){
+            removeCallbacks(edge);
+            anchor=last=-1;dragging=false;original.clear();
+        }
+        @Override protected void onDetachedFromWindow(){resetSwipe();super.onDetachedFromWindow();}
+        final Runnable edge=new Runnable(){
+            public void run(){
+                if(!dragging)return;
+                int band=dp(44);
+                float distance=Math.min(0,y-band)+Math.max(0,y-getHeight()+band);
+                if(distance==0)return;
+                int step=Math.round(Math.max(-band,Math.min(band,distance))/5);
+                if(step==0||!canScrollVertically(step))return;
+                scrollBy(0,step);
+                apply(hit(x,Math.max(dp(8),Math.min(getHeight()-dp(8),y))));
+                postOnAnimation(this);
+            }
+        };
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            x=event.getX();y=event.getY();
+            if(action==MotionEvent.ACTION_DOWN){
+                resetSwipe();downX=x;downY=y;
+                anchor=hit(x,y);
+                if(anchor>=0&&expired(tile(anchor).item))anchor=-1;
+            }
+            if(dragging){
+                if(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)apply(hit(x,y));
+                removeCallbacks(edge);
+                if(action==MotionEvent.ACTION_MOVE)postOnAnimation(edge);
+                else resetSwipe();
+                return true;
+            }
+            if(event.getPointerCount()>1)anchor=-1;
+            if(anchor>=0&&action==MotionEvent.ACTION_MOVE){
+                float dx=Math.abs(x-downX),dy=Math.abs(y-downY);
+                if(event.getEventTime()-event.getDownTime()>=ViewConfiguration.getLongPressTimeout()
+                        ||(dy>=dx&&dy>slop))anchor=-1;
+                else if(dx>slop&&dx>dy){
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);cancel.recycle();
+                    dragging=true;original.putAll(selected);buzz();
+                    int end=hit(x,y);apply(end<0?anchor:end);
+                    postOnAnimation(edge);
+                    return true;
+                }
+            }
+            return super.dispatchTouchEvent(event);
+        }
+    }
+
     void gallery(TextView title){
         count=title;marks.clear();
         GridLayout grid=grid();
+        GalleryScroll scroll=(GalleryScroll)body.getParent();
+        scroll.grid=grid;
         class Page implements Runnable {
             JSONArray recent=db.array("recent");
             int group,index;
@@ -840,13 +941,14 @@ public class Main extends Activity {
             if(latest.toString().equals(batch.recent.toString()))return;
             int shown=grid.getChildCount();
             batch.recent=latest;batch.group=0;batch.index=0;
+            scroll.resetSwipe();
             grid.removeAllViews();marks.clear();
             if(!awaiting&&!preparingShare&&movieShare==null)selected.values().removeIf(this::expired);
             do{batch.run();}while(grid.getChildCount()<shown&&batch.group<latest.length());
         };
         batch.more=action("加载更多",batch);add(batch.more,8);
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
-        TextView hint=label("长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
+        TextView hint=label("横滑多选 · 长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         albumHint=hint;footer.addView(hint,-1,dp(30));
         send=action("分享",()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());

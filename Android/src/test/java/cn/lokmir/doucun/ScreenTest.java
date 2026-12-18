@@ -46,6 +46,42 @@ public class ScreenTest {
             a.show("主页");assertEquals("未提交的草稿",a.input.getText().toString());
         }
     }
+    private void touch(Main.GalleryScroll scroll,int action,int index,int elapsed){
+        View cell=scroll.grid.getChildAt(index);
+        float x=scroll.grid.getLeft()+cell.getLeft()+cell.getWidth()/2f;
+        float y=scroll.grid.getTop()+cell.getTop()+cell.getHeight()/2f-scroll.getScrollY();
+        MotionEvent e=MotionEvent.obtain(100,100+elapsed,action,x,y,0);
+        try{scroll.dispatchTouchEvent(e);}finally{e.recycle();}
+    }
+    @Test public void swipeSelectsInOrderAcrossRowsAndRestoresOnBacktrack() throws Exception {
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            for(int i=0;i<6;i++)a.db.record("item"+i,"1p",
+                android.net.Uri.parse("content://media/images/"+i),i%2==0,0,null);
+            a.share(null);
+            Main.GalleryScroll scroll=(Main.GalleryScroll)a.body.getParent();
+            int exact=View.MeasureSpec.EXACTLY;
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(a.dp(360),exact),
+                View.MeasureSpec.makeMeasureSpec(a.dp(600),exact));
+            scroll.layout(0,0,a.dp(360),a.dp(600));
+            touch(scroll,MotionEvent.ACTION_DOWN,0,0);
+            touch(scroll,MotionEvent.ACTION_MOVE,2,40);
+            touch(scroll,MotionEvent.ACTION_MOVE,5,80);
+            assertEquals(6,a.selected.size());
+            touch(scroll,MotionEvent.ACTION_MOVE,3,120);
+            touch(scroll,MotionEvent.ACTION_UP,3,140);
+            assertEquals(4,a.selected.size());
+            for(int i=0;i<4;i++)assertEquals(String.valueOf(i+1),a.marks.get(scroll.tile(i).source).getText().toString());
+            touch(scroll,MotionEvent.ACTION_DOWN,2,0);
+            touch(scroll,MotionEvent.ACTION_MOVE,0,60);
+            touch(scroll,MotionEvent.ACTION_UP,0,90);
+            assertEquals(java.util.Collections.singleton(scroll.tile(3).source),a.selected.keySet());
+            touch(scroll,MotionEvent.ACTION_DOWN,0,0);
+            touch(scroll,MotionEvent.ACTION_MOVE,3,50);
+            touch(scroll,MotionEvent.ACTION_UP,4,90);
+            assertEquals(java.util.Collections.singleton(scroll.tile(3).source),a.selected.keySet());
+        }
+    }
     @Test public void returningToShareRefreshesListAndKeepsSelection()throws Exception{
         try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
             ReturningActivity a=controller.get();
