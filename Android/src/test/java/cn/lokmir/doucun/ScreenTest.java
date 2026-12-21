@@ -142,6 +142,21 @@ public class ScreenTest {
             assertNull(restarted.claim());
         }
     }
+    @Test public void queueHeaderShowsOnlyWaitingCountEvenWithFailures(){
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            a.downloads.finish("https://v.douyin.com/Failed/",true);
+            a.queueStatus();
+            assertEquals(View.VISIBLE,a.queueButton.getVisibility());
+            assertEquals("下载队列 · 等待 0 条  ›",a.queueButton.getText().toString());
+            assertTrue(a.downloads.offer("https://v.douyin.com/Waiting/",""));
+            a.queueStatus();
+            assertEquals("下载队列 · 等待 1 条  ›",a.queueButton.getText().toString());
+            assertEquals(1,a.downloads.errors().size());
+            a.downloads.retryAll();a.queueStatus();
+            assertEquals("下载队列 · 等待 2 条  ›",a.queueButton.getText().toString());
+        }
+    }
     @Test public void queueSkipsActiveAndRepeatedWorksAndAllowsRemoval()throws Exception{
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();

@@ -87,7 +87,7 @@ public class Main extends Activity {
         if(queueButton==null)return;
         int count=downloads.count(),errors=downloads.errors().size();
         queueButton.setVisibility(count+errors==0?View.GONE:View.VISIBLE);
-        queueButton.setText("下载队列 · 等待 "+count+" 条"+(errors>0?" · 失败 "+errors+" 条":"")+"  ›");
+        queueButton.setText("下载队列 · 等待 "+count+" 条  ›");
     }
     void manageDownloads(){
         ArrayList<String> links=new ArrayList<>(downloads.pending());
