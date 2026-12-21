@@ -27,6 +27,7 @@ final class ImageAhead implements AutoCloseable {
             }
         });
     }
+    boolean attempted(int position){return next!=null&&index==position;}
     File take(int position){
         if(next==null)return null;
         boolean interrupted=false;

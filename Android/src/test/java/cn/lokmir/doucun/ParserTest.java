@@ -11,6 +11,34 @@ public class ParserTest {
         assertEquals(0,Parser.attempts(urls,3).length());
         assertEquals(3,Parser.attempts(new JSONArray().put("a"),0).length());
     }
+    @Test public void switchOnlyPlainPlaybackLines()throws Exception{
+        String base="https://aweme.snssdk.com/aweme/v1/play/?video_id=abc_1&line=0&ratio=720p&logo_name=abc";
+        JSONArray plan=Parser.routes(new JSONArray().put(base),0);
+        assertEquals(3,plan.length());
+        for(int n=0;n<3;n++)assertEquals(base.replace("line=0","line="+n),plan.getString(n));
+        for(String raw:new String[]{base+"&token=x",base+"&line=0",base+"&video_id=b",base+"#fragment",
+            base.replace("play/","other/"),base.replace("aweme.","other."),base.replace("https:","http:")})
+            assertNull(Parser.alternateLine(raw,1));
+        assertNull(Parser.alternateLine(base,3));
+        assertEquals(1,Parser.routes(new JSONArray().put(base),2).length());
+    }
+    @Test public void exhaustedRefreshKeepsOnlySafeOriginalSources()throws Exception{
+        String original="https://v3.douyinvod.com/file.mp4";
+        JSONObject old=Parser.item("1v",true,new JSONArray().put(original))
+            .put("attempted",new JSONArray().put(original));
+        assertEquals(original,Parser.remainingRoutes(old).getString(0));
+        old.put("urls",new JSONArray().put(original+"?expires=1700000000").put("https://unknown.invalid/x"));
+        assertEquals(0,Parser.remainingRoutes(old).length());
+    }
+    @Test public void inspectionStaysOnSameWork(){
+        String note="https://www.douyin.com/note/1234567890123";
+        String mobile="https://m.douyin.com/share/note/1234567890123/";
+        assertEquals(mobile,Parser.inspectionPage(note));
+        assertEquals(note,Parser.inspectionPage(mobile));
+        String slides=note.replace("note","slides");
+        assertEquals(slides,Parser.inspectionPage(slides));
+        assertNull(Parser.inspectionPage("https://unknown.invalid/"));
+    }
     @Test public void errorLinksArePublicAndClean(){
         String id="1234567890123456789",shortURL="https://v.douyin.com/Mock-X_3/";
         String page="https://www.iesdouyin.com/share/video/"+id+"/?mid=23&signature=secret#text";

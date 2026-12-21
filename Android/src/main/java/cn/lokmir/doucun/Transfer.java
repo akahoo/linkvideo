@@ -15,6 +15,9 @@ public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
     int separateMotion;
+    int fileAttempts;
+    String pairedId;
+    int pairedAttempts;
     static volatile int videoAttempts;
     static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
     ImageAhead ahead;
@@ -71,7 +74,7 @@ public class Transfer extends Service {
         nm.createNotificationChannel(new NotificationChannel("progress","下载进度",NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel("result","保存结果",NotificationManager.IMPORTANCE_DEFAULT));
         background=db.on("background");
-        separateMotion=0;number=1;total=pending.length();
+        pairedId=null;pairedAttempts=0;separateMotion=0;number=1;total=pending.length();
         try{if(background)startForeground(1,notice("正在保存作品",false));}
         catch(RuntimeException e){
             busy=false;status="后台服务受限，请关闭后台下载后继续";db.checkpoint(all,work,referer,"paused");
@@ -88,13 +91,15 @@ public class Transfer extends Service {
                     sample=SystemClock.elapsedRealtime();bytes=0;
                     status="正在保存 "+number+"/"+total;refresh();
                     redirectIssue=false;
+                    fileAttempts=0;
+                    boolean prefetched=ahead.attempted(number);
                     File staged=ahead.take(number);
                     try{
                         if(!stop&&number%2==1&&number<total&&plain(task)&&plain(pending.optJSONObject(number))&&canOverlap()){
                             String url=pending.optJSONObject(number).optJSONArray("urls").optString(0);
                             ahead.start(number+1,getCacheDir(),file->download(url,file,false,true,null));
                         }
-                        save(task,staged);
+                        save(task,staged,prefetched);
                     }finally{if(staged!=null)staged.delete();}
                     done.add(task.getString("id"));
                     db.checkpoint(Tasks.remaining(all,done),work,referer,"running");
@@ -105,6 +110,7 @@ public class Transfer extends Service {
                     refreshVideo=redirectIssue&&videoAttempts<3&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof UnknownHostException?"DNS 解析失败":e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
+                    if(fileAttempts>=3)error="已尝试 3 次，停止重试 · "+error;
                     db.fail(Tasks.label(task.optString("id"))+" · "+error);
                 }
             }
@@ -115,7 +121,7 @@ public class Transfer extends Service {
             String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"+(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
-                try{if(db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
+                try{if(!refreshVideo&&db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
                 status=result;all=null;pending=null;referer=null;busy=false;
                 MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                 stopSelf(id);refresh();
@@ -124,6 +130,7 @@ public class Transfer extends Service {
         return START_NOT_STICKY;
     }
     public void onTimeout(int startId,int fgsType){halt(false);stopSelf();}
+    static class SizeProblem extends Problem {SizeProblem(){super("媒体过大");}}
     static class CacheProblem extends Problem {CacheProblem(String message){super(message);}}
     static class Problem extends IOException {Problem(String s){super(s);}}
     private boolean canOverlap(){
@@ -139,7 +146,8 @@ public class Transfer extends Service {
             &&task.optJSONArray("urls")!=null&&task.optJSONArray("urls").length()>0;
     }
     void save(JSONObject task)throws Exception{save(task,null);}
-    void save(JSONObject task,File staged)throws Exception{
+    void save(JSONObject task,File staged)throws Exception{save(task,staged,staged!=null);}
+    void save(JSONObject task,File staged,boolean prefetched)throws Exception{
         boolean video=task.getBoolean("video");
         JSONArray urls=task.getJSONArray("urls");
         // Recheck pending downloads persisted by earlier versions as well.
@@ -157,43 +165,44 @@ public class Transfer extends Service {
         }
         if(urls.length()==0)throw new Problem(video?"未取得普通播放地址，请刷新作品重试":"没有可用地址");
         boolean single=video&&task.optBoolean("standalone");
-        int distinct=urls.length();
-        if(single)urls=Parser.attempts(urls,videoAttempts);
+
         Exception error=new Problem("没有可用地址");
         File tmp=staged!=null?staged:File.createTempFile("media",".part",getCacheDir());
         String id=task.getString("id");
         boolean reuse=cached!=null&&cached.isFile()&&id.equals(cachedId);
         if(reuse){tmp.delete();tmp=cached;cached=null;}
         try{
+            int used=single?videoAttempts:id.equals(pairedId)?pairedAttempts:prefetched&&staged==null?1:0;
+            fileAttempts=used;
+            JSONArray plan=video?Parser.routes(urls,used):Parser.attempts(urls,used);
+            boolean validated=false;
             PartialVideo partial=null;
-            for(int i=0;i<urls.length()&&!stop;i++){
+            String previous=null;
+            // A validated motion clip can still be saved separately after the third download.
+            if(reuse)plan=new JSONArray().put(urls.getString(0));
+            for(int i=0;i<plan.length()&&!stop;i++){
                 try{
-                    if(single&&redirectIssue&&i>0&&
-                        (i>=distinct||(!task.optBoolean("renewed")&&!work.isEmpty()&&work.equals(Parser.work(referer)))))break;
-                    if(single&&i>=distinct){
+                    String entry=plan.getString(i);
+                    if(single&&redirectIssue&&i>0&&!task.optBoolean("renewed")
+                            &&Parser.alternateLine(urls.getString(0),1)==null
+                            &&!work.isEmpty()&&work.equals(Parser.work(referer)))break;
+                    if(entry.equals(previous)){
                         Thread.sleep(400L<<i);
                         if(stop)break;
+                    }else partial=video?new PartialVideo():null;
+                    previous=entry;
+                    if(video&&Parser.expiration(entry)<=System.currentTimeMillis()/1000){
+                        redirectIssue=true;
+                        throw new Problem("视频地址已过期，请刷新作品");
                     }
-                    if(!single||i==0||distinct>1)partial=video?new PartialVideo():null;
-                    if(single&&(!reuse||i>0)){
-                        if(Parser.expiration(urls.getString(i))<=System.currentTimeMillis()/1000){
-                            redirectIssue=true;
-                            throw new Problem("视频地址已过期，请刷新作品");
+                    if(!reuse){
+                        fileAttempts++;
+                        if(single){
+                            task.getJSONArray("attempted").put(entry);
+                            videoAttempts=fileAttempts;
                         }
-                        task.getJSONArray("attempted").put(urls.getString(i));
-                        videoAttempts++;
-                        status="正在下载视频 "+videoAttempts+"/3";refresh();
-                    }
-                    for(int attempt=0;;attempt++){
-                        try{if((!reuse&&staged==null)||i>0)download(urls.getString(i),tmp,video,false,partial);break;}
-                        catch(IOException e){
-                            if(ahead!=null)ahead.slowDown();
-                            if(single||e instanceof Problem||attempt>=2||stop)throw e;
-                            // Prefer a ready alternate over waiting on an unreachable host three times.
-                            if(attempt==0&&i+1<urls.length()&&(e instanceof ConnectException||e instanceof UnknownHostException
-                                ||e instanceof SocketTimeoutException&&tmp.length()==0))throw e;
-                            Thread.sleep(400L<<attempt);
-                        }
+                        status=(fileAttempts==1?"正在下载":"正在自动重试")+(video?"视频 ":"图片 ")+fileAttempts+"/3";refresh();
+                        if(staged==null||i>0)download(entry,tmp,video,false,partial);
                     }
                     String mime;long duration=0;
                     if(video){
@@ -211,6 +220,7 @@ public class Transfer extends Service {
                         if(o.outWidth<=0||o.outHeight<=0||mime==null||!mime.startsWith("image/"))throw new Problem("图片无效");
                     }
                     if(stop)throw new InterruptedIOException();
+                    validated=true;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
                     db.record(work,task.getString("id"),uri,video,duration,copy);
@@ -219,11 +229,8 @@ public class Transfer extends Service {
                 }catch(CacheProblem e){throw e;}
                 catch(IOException|RuntimeException e){
                     error=e;
-                    if(staged!=null&&i==0){
-                        staged=null;
-                        if(ahead!=null)ahead.slowDown();
-                        i--; // Invalid speculative response. Retry via the ordinary path once.
-                    }
+                    if(ahead!=null)ahead.slowDown();
+                    if(validated||e instanceof SizeProblem||stop)throw e;
                 }
             }
             throw error;
@@ -244,6 +251,8 @@ public class Transfer extends Service {
                 JSONArray clips=Parser.current(Parser.videoURLs(twin.getJSONArray("urls")),System.currentTimeMillis()/1000);
                 if(cached!=null)cached.delete();
                 cached=null;cachedId=null;
+                pairedId=motion;pairedAttempts=0;
+                clips=Parser.routes(clips,0);
                 String phase="动态片段下载";
                 for(int attempt=0;attempt<3&&!stop;attempt++){
                     File combined=null,cover=null,converted=null;
@@ -253,7 +262,8 @@ public class Transfer extends Service {
                             phase="动态片段下载";
                             if(clips.length()==0)throw new IOException();
                             if(cached==null)cached=File.createTempFile("clip",".part",getCacheDir());
-                            download(clips.getString(attempt%clips.length()),cached,true);
+                            pairedAttempts++;
+                            download(clips.getString(attempt),cached,true);
                             phase="动态片段检测";
                             MediaMetadataRetriever r=new MediaMetadataRetriever();
                             try{
@@ -300,7 +310,8 @@ public class Transfer extends Service {
                         return cacheDownload(combined,"image/jpeg");
                     }catch(Exception e){
                         if(stop)throw new InterruptedIOException();
-                        if(e instanceof CacheProblem||attempt==2){
+                        if(e instanceof SizeProblem)pairedAttempts=3;
+                        if(e instanceof CacheProblem||e instanceof SizeProblem||attempt==2){
                             separateMotion++;
                             db.fail(phase+"失败（第"+(attempt+1)+"次），改为分别保存");
                             break;
@@ -400,7 +411,7 @@ public class Transfer extends Service {
                     while((n=in.read(data))!=-1){
                         if(stop)throw new InterruptedIOException();
                         count+=n;
-                        if(count>(video?500L:30L)*1024*1024)throw new Problem("媒体过大");
+                        if(count>(video?500L:30L)*1024*1024)throw new SizeProblem();
                         out.write(data,0,n);
                         if(speculative){
                             if(SystemClock.elapsedRealtime()-started>20000)throw new SocketTimeoutException();

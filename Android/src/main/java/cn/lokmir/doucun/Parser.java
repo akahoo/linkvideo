@@ -146,6 +146,46 @@ final class Parser {
         for(int i=0;urls.length()>0&&i<3-used;i++)plan.put(urls.getString(i%urls.length()));
         return plan;
     }
+    static String alternateLine(String raw,int line){
+        URI uri=https(raw);
+        if(line<1||line>2||uri==null||uri.getRawFragment()!=null||!raw.equals(playback(uri)))return null;
+        String[] fields=uri.getRawQuery().split("&",-1);
+        Set<String> keys=new HashSet<>();
+        int selector=-1;
+        for(int i=0;i<fields.length;i++){
+            String field=fields[i];
+            if(!field.matches("(video_id|line|ratio|logo_name)=[a-zA-Z0-9_-]{1,128}")||
+               !keys.add(field.substring(0,field.indexOf('='))))return null;
+            if(field.equals("line=0"))selector=i;
+        }
+        if(selector<0)return null;
+        fields[selector]="line="+line;
+        return raw.substring(0,raw.indexOf('?')+1)+String.join("&",fields);
+    }
+    static JSONArray routes(JSONArray urls,int used)throws JSONException{
+        if(urls.length()==0)return new JSONArray();
+        String first=urls.getString(0);
+        JSONArray choices=new JSONArray().put(first);
+        for(int n=1;n<=2;n++){
+            String next=alternateLine(first,n);
+            if(next!=null)choices.put(next);
+        }
+        if(choices.length()==1)return attempts(urls,used);
+        return attempts(choices,used);
+    }
+    static JSONArray remainingRoutes(JSONObject task)throws JSONException{
+        JSONArray mirrors=untried(task);
+        if(mirrors.length()>0)return mirrors;
+        // Only the original validated entries can be replayed. Never reuse a rejected Location.
+        return current(videoURLs(task.getJSONArray("urls")),System.currentTimeMillis()/1000);
+    }
+    static String inspectionPage(String current){
+        if(!allowed(current,false))return null;
+        String canonical=logLink(current);
+        if(canonical.isEmpty()||work(canonical).isEmpty()||canonical.contains("/slides/"))return current;
+        if(!canonical.equals(current))return canonical;
+        return canonical.replace("https://www.douyin.com/","https://m.douyin.com/share/")+"/";
+    }
     static JSONArray renewedVideo(String work,String page,JSONArray old,JSONArray fresh)throws JSONException{
         JSONArray result=new JSONArray();
         if(work.isEmpty()||!allowed(page,false)||!work.equals(work(page))||old.length()!=1||fresh.length()!=1)return result;

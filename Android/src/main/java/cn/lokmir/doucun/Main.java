@@ -37,7 +37,7 @@ public class Main extends Activity {
     Thread reader;
     JSONObject snapshot;
     String expected="",source="",route="",original="";
-    boolean alternate;
+    int pageAttempts;
     int httpStatus;
     boolean failed;
 
@@ -329,7 +329,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.0  ·  Build 16\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.1  ·  Build 17\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -576,7 +576,7 @@ public class Main extends Activity {
         lastClip=link;warning="";Transfer.status="";loading=true;
         source=link;
         original=refreshing?db.p.getString("original",link):Parser.logLink(link);
-        failed=false;alternate=false;snapshot=null;expected=Parser.work(link);route="分享页";httpStatus=0;
+        failed=false;pageAttempts=1;snapshot=null;expected=Parser.work(link);route="分享页";httpStatus=0;
         if(input!=null){input.setEnabled(false);progress.setTextSize(16);progress.setMinHeight(dp(46));}
         resolving("正在解析作品   取消");
         loadPage(link);
@@ -677,9 +677,11 @@ public class Main extends Activity {
         prepare(tasks,key.isEmpty()?Integer.toHexString(lastClip.hashCode()):key,PublicPage.MOBILE,url);
     }
     void finishPage(String url,String probe,String message){
-        String next=PublicPage.canonical(url);
-        if(!alternate&&next!=null&&Parser.work(next).equals(expected)){
-            alternate=true;route="作品页";resolving("正在尝试作品页   取消");
+        String next=Parser.inspectionPage(url);
+        if(pageAttempts<3&&resumed&&next!=null&&Parser.work(next).equals(expected)){
+            pageAttempts++;route="作品页";
+            resolving("正在自动重新解析 "+pageAttempts+"/3   取消");
+            web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
             browse(next,probe);return;
         }
         if(snapshot!=null)try{accept(snapshot,Parser.plan(snapshot,db.on("motion")));return;}catch(JSONException ignored){}
@@ -731,8 +733,8 @@ public class Main extends Activity {
                     &&!work.isEmpty()&&work.equals(Parser.work(page))){
                 try{
                     JSONObject originalTask=old.getJSONObject(0);
-                    JSONArray mirrors=Parser.untried(originalTask);
-                    if(mirrors.length()==0)throw new JSONException("no unused mirror");
+                    JSONArray mirrors=Parser.remainingRoutes(originalTask);
+                    if(mirrors.length()==0)throw new JSONException("no usable source");
                     originalTask.put("urls",mirrors).put("renewed",true);
                     failed=false;
                     start(old,work,PublicPage.MOBILE,page,Transfer.videoAttempts);
