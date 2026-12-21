@@ -359,6 +359,8 @@ final class ImageAhead {
         }
     }
 
+    func attempted(_ index: Int) -> Bool { slot == index }
+
     func take(at index: Int) async -> URL? {
         guard let job = pending else { return nil }
         let expected = slot

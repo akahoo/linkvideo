@@ -507,6 +507,37 @@ public enum VideoDownloadPolicy {
         return parts
     }
 
+    static func inspectionPages(_ original: URL) -> [URL] {
+        let repeated = Array(repeating: original, count: 3)
+        guard let id = AlbumSavePolicy.workID(from: original),
+              let kind = original.pathComponents.first(where: { ["note", "video"].contains($0) }),
+              let desktop = URL(string: "https://www.douyin.com/\(kind)/\(id)"),
+              let mobile = URL(string: "https://m.douyin.com/share/\(kind)/\(id)/"),
+              AlbumSavePolicy.workID(from: desktop) == id, AlbumSavePolicy.workID(from: mobile) == id
+        else { return repeated }
+        return original == desktop ? [original, mobile, desktop] : [original, desktop, mobile]
+    }
+
+    /// Only change the explicit line selector on a plain public playback entry.
+    /// Signed URLs, CDN destinations and unknown query parameters are immutable.
+    static func alternateLine(_ url: URL, number: Int) -> URL? {
+        guard (1...2).contains(number), var parts = playbackComponents(url),
+              ["/aweme/v1/play", "/aweme/v1/play/"].contains(parts.percentEncodedPath),
+              parts.fragment == nil, let query = parts.percentEncodedQuery else { return nil }
+        var fields = query.components(separatedBy: "&")
+        var seen = Set<String>()
+        for field in fields {
+            let pair = field.components(separatedBy: "=")
+            guard pair.count == 2, ["line", "ratio", "video_id", "logo_name"].contains(pair[0]),
+                  seen.insert(pair[0]).inserted,
+                  pair[1].range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil else { return nil }
+        }
+        guard let index = fields.firstIndex(of: "line=0") else { return nil }
+        fields[index] = "line=\(number)"
+        parts.percentEncodedQuery = fields.joined(separator: "&")
+        return parts.url
+    }
+
     public static func playbackEquivalent(of url: URL) -> URL? {
         guard isWatermarkedEndpoint(url), var parts = playbackComponents(url) else { return nil }
         // Keep the host, video ID, all query bytes, signatures and quality exactly.
@@ -526,16 +557,24 @@ public enum VideoDownloadPolicy {
     }
 }
 
-/// One budget per standalone video, including system and refreshed requests.
+/// One budget per media file, including prefetch, system and refreshed requests.
 struct VideoAttempts {
     private var urls: [URL]
+    private let kind: MediaKind
+    private var preferred: URL?
     private(set) var tried: [URL] = []
     var exhausted: Bool { tried.count >= 3 }
     var hasUnused: Bool { urls.contains { !tried.contains($0) } }
-    var hasCurrent: Bool { !VideoDownloadPolicy.current(urls).isEmpty }
+    var hasCurrent: Bool { !current(urls).isEmpty }
 
-    init(_ urls: [URL]) {
-        self.urls = VideoDownloadPolicy.current(VideoDownloadPolicy.downloadURLs(urls))
+    init(_ urls: [URL], kind: MediaKind = .video, prefetched: Bool = false) {
+        self.kind = kind
+        self.urls = kind == .video ? VideoDownloadPolicy.current(VideoDownloadPolicy.downloadURLs(urls)) : urls
+        if prefetched, let first = self.urls.first { tried.append(first) }
+    }
+
+    private func current(_ candidates: [URL]) -> [URL] {
+        kind == .video ? VideoDownloadPolicy.current(candidates) : candidates
     }
 
     mutating func reject(_ url: URL) {
@@ -543,16 +582,35 @@ struct VideoAttempts {
     }
 
     mutating func refresh(_ fresh: [URL]) {
-        // Keep untried mirrors even when the refreshed page only returned one URL.
-        let remaining = urls.filter { !tried.contains($0) }
-        urls = VideoDownloadPolicy.current(VideoDownloadPolicy.downloadURLs(fresh + remaining))
+        // A failed page refresh must not consume the remaining transfer budget.
+        let replaced = tried.last.map { !urls.contains($0) } ?? false
+        urls = current(VideoDownloadPolicy.downloadURLs(fresh + urls))
+        if replaced { preferred = urls.first { !tried.contains($0) } }
+    }
+
+    mutating func switchLine() -> Bool {
+        guard kind == .video, !exhausted else { return false }
+        for origin in tried {
+            for line in 1...2 {
+                guard let alternate = VideoDownloadPolicy.alternateLine(origin, number: line),
+                      !tried.contains(alternate) else { continue }
+                preferred = alternate
+                if !urls.contains(alternate) { urls.append(alternate) }
+                return true
+            }
+        }
+        return false
     }
 
     mutating func next() -> URL? {
         guard !exhausted else { return nil }
-        urls = VideoDownloadPolicy.current(urls)
+        urls = current(urls)
         guard !urls.isEmpty else { return nil }
-        let i = urls.firstIndex { !tried.contains($0) } ?? 0
+        let hosts = Set(tried.compactMap { $0.host?.lowercased() })
+        let i = urls.firstIndex { $0 == preferred }
+            ?? urls.firstIndex { !hosts.contains($0.host?.lowercased() ?? "") }
+            ?? urls.firstIndex { !tried.contains($0) } ?? 0
+        preferred = nil
         let url = urls.remove(at: i)
         urls.append(url)
         tried.append(url)

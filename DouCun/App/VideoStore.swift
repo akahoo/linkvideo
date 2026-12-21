@@ -277,6 +277,7 @@ final class VideoStore: ObservableObject {
     }
     private var skippedThisOperation = 0
     private var failedThisOperation = 0
+    private var exhaustedTransfers = 0
     private var forcedRetryKeys = Set<String>()
     private var resolutionRetry: PendingAlbumSave?
     private var operationCancelled = false
@@ -680,20 +681,33 @@ final class VideoStore: ObservableObject {
         do {
             let browserPage = originalSlidesPage ?? pageURL ?? url
             pageURL = browserPage
-            let result: BrowserSnapshot
-            do {
-                result = try await browser.resolveAutomatically(browserPage, revision: cookieRevision)
-            } catch {
+            let work = AlbumSavePolicy.workID(from: browserPage)
+            let pages = initialPhotos == nil || preferLive
+                ? VideoDownloadPolicy.inspectionPages(browserPage) : [browserPage]
+            var snapshot: BrowserSnapshot?
+            for (index, target) in pages.enumerated() {
                 try Task.checkCancellation()
-                guard !(error is CancellationError), (error as? URLError)?.code != .cancelled,
-                      preferLive, initialPhotos != nil, applicationIsActive,
-                      let alternate = Self.canonicalWorkURL(from: browserPage),
-                      let work = AlbumSavePolicy.workID(from: browserPage) else { throw error }
-                diagnostics.append("正在从同一作品页重新检测动态片段。")
-                let fresh = try await browser.resolveAutomatically(alternate, revision: cookieRevision)
-                guard AlbumSavePolicy.workID(from: fresh.page) == work else { throw DouCunError.unsafeURL }
-                result = fresh
+                if index > 0 {
+                    guard applicationIsActive, !scheduledBackgroundWork else { break }
+                    batchProgress = "正在自动重新解析作品 \(index + 1)/3"
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                do {
+                    let result = try await browser.resolveAutomatically(target, revision: cookieRevision)
+                    if let work, AlbumSavePolicy.workID(from: result.page) != work { throw DouCunError.unsafeURL }
+                    if initialPhotos != nil && !result.candidates.contains(where: { $0.kind == .image }) {
+                        throw DouCunError.noVideo
+                    }
+                    snapshot = result
+                    break
+                } catch {
+                    try Task.checkCancellation()
+                    if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+                    if case DouCunError.unsafeURL = error { throw error }
+                    if index + 1 == pages.count { throw error }
+                }
             }
+            guard let result = snapshot else { throw DouCunError.noVideo }
             try Task.checkCancellation()
             cookies = result.cookies
             var resolved = result.candidates
@@ -818,7 +832,7 @@ final class VideoStore: ObservableObject {
         stage = .ready
         beginBackgroundExecution()
         itemFailureStage = nil; failedRoute = nil
-        savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0
+        savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0; exhaustedTransfers = 0
         silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
         notify("正在准备下载到 App…")
@@ -967,19 +981,21 @@ final class VideoStore: ObservableObject {
         if savedThisOperation == 0 && failedThisOperation == 0 && skippedThisOperation > 0 && staticFallbackCount == 0 && !motionInspectionIncomplete && mediaAvailabilityWarning == nil {
             notify("这些项目已保存过，本次已跳过。")
         } else {
-            notify("已存入 App \(savedThisOperation) 项" + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
+            let attemptsNotice = exhaustedTransfers > 0 ? "；已有 \(exhaustedTransfers) 个文件尝试 3 次仍失败，已停止重试。" : ""
+            notify("已存入 App \(savedThisOperation) 项" + attemptsNotice + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
                    (skippedThisOperation > 0 ? "，跳过已保存 \(skippedThisOperation) 项" : "") +
                    (silentMotionCount > 0 ? "；\(silentMotionCount) 项使用无声兼容模式" : "") +
                    (motionVideoCount > 0 ? "；已单独保留 \(motionVideoCount) 个动态视频" : "") +
                    (staticFallbackCount > 0 ? "；\(staticFallbackCount) 项实况未完成，已保留静态照片，可重试实况。" : "") +
                    (motionInspectionIncomplete ? "；网页动态检测未完成，本次仅按已取得的静态资源保存，可手动处理后重试。" : "") +
                    (mediaAvailabilityWarning.map { "；部分作品媒体未取得：" + $0 } ?? "") +
-                   (failedThisOperation > 0 ? "；\(failedThisOperation) 项保存失败，可用下方按钮重试。" : " 临时文件已清理。"),
+                   (failedThisOperation > 0 ? "；\(failedThisOperation) 项保存失败。" : " 临时文件已清理。"),
                    error: failedThisOperation > 0 || staticFallbackCount > 0 || motionInspectionIncomplete || mediaAvailabilityWarning != nil)
         }
     }
 
     private func downloadAndSave(_ candidate: VideoCandidate, key: String, index: Int, preserveExistingStatic: Bool = false) async throws -> (PhotoSaveOutcome, RecentMediaCache.Copy?) {
+        let prefetched = imageAhead?.attempted(index) == true
         let staged = index.isMultiple(of: 2) ? nil : await imageAhead?.take(at: index)
         let file: TemporaryMedia
         if let staged {
@@ -992,10 +1008,10 @@ final class VideoStore: ObservableObject {
                 TransferFiles.remove(staged)
                 imageAhead?.close()
                 try Task.checkCancellation()
-                file = try await downloadValidated(candidate)
+                file = try await downloadValidated(candidate, prefetched: prefetched)
             }
         } else {
-            file = try await downloadValidated(candidate)
+            file = try await downloadValidated(candidate, prefetched: prefetched)
         }
         defer { TransferFiles.remove(file.url) }
         if file.kind == .image {
@@ -1158,7 +1174,7 @@ final class VideoStore: ObservableObject {
         guard !protected, playable, !tracks.isEmpty else { throw DouCunError.invalidDownload }
     }
 
-    private func downloadValidated(_ candidate: VideoCandidate) async throws -> TemporaryMedia {
+    private func downloadValidated(_ candidate: VideoCandidate, prefetched: Bool = false) async throws -> TemporaryMedia {
         stage = .downloading
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--test-live-scenario") {
@@ -1171,9 +1187,8 @@ final class VideoStore: ObservableObject {
             throw MediaOperationError(message: "目前只取得带水印的视频接口，暂未取得可用的普通播放版本。请打开作品页后重新检测。")
         }
         let single = candidate.kind == .video && candidate.albumIndex == nil
-        var plan = VideoAttempts(single ? urls : [])
+        var plan = VideoAttempts(urls, kind: candidate.kind, prefetched: prefetched)
         let available = candidate.kind == .video ? VideoDownloadPolicy.current(urls) : urls
-        var pending = single ? [] : Array(available.prefix(8))
         if available.isEmpty {
             lastError = DouCunError.expiredVideo
             diagnostics.append("视频地址已过期")
@@ -1184,21 +1199,25 @@ final class VideoStore: ObservableObject {
         var refreshed = false
         var referer = pageURL
         var transferCookies = cookies
-        var retries = 0
+        var refreshCount = 0
         var dns = DNSRecovery()
-        while single || !pending.isEmpty {
-            if single, !plan.exhausted, !refreshed,
+        while !plan.exhausted {
+            let priorRefreshCount = refreshCount
+            if single, refreshCount < 2,
                let rejection = refreshReason ?? (plan.hasCurrent ? nil : "视频地址已过期"),
                albumCandidates.count == 1, albumCandidates.first?.id == candidate.id,
                let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
                applicationIsActive, !scheduledBackgroundWork, let browser = recoveryBrowser {
+                refreshCount += 1
                 refreshed = true
                 usedAutomaticWeb = true
                 diagnostics.append(rejection)
                 batchProgress = "正在重新获取视频地址…"
                 try Task.checkCancellation()
                 do {
-                    let snapshot = try await browser.resolveAutomatically(Self.canonicalWorkURL(from: page) ?? page, revision: cookieRevision)
+                    let mobile = URL(string: "https://m.douyin.com/share/video/\(id)/")
+                    let target = refreshCount == 1 ? Self.canonicalWorkURL(from: page) ?? page : mobile ?? page
+                    let snapshot = try await browser.resolveAutomatically(target, revision: cookieRevision)
                     try Task.checkCancellation()
                     guard !snapshot.hasStructuredAlbum, !snapshot.hasStructuredImages else { throw DouCunError.noVideo }
                     let fresh = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
@@ -1214,35 +1233,28 @@ final class VideoStore: ObservableObject {
                 catch { diagnostics.append("备用地址获取失败：" + error.localizedDescription) }
             }
             refreshReason = nil
-            let url: URL
-            if single {
-                guard let next = plan.next() else { break }
-                url = next
-                batchProgress = "正在下载视频 \(plan.tried.count)/3"
-            } else {
-                url = pending.removeFirst()
+            guard let url = plan.next() else {
+                if refreshCount > priorRefreshCount && refreshCount < 2 {
+                    continue
+                }
+                break
+            }
+            let label = candidate.kind == .image ? "图片" : "视频"
+            if single || plan.tried.count > 1 {
+                let action = plan.tried.count == 1 ? "正在下载" : "正在自动重试"
+                batchProgress = "\(action)\(label) \(plan.tried.count)/3"
             }
             try Task.checkCancellation()
             var temporary: URL?
             var usedForeground = false
             do {
                 let file: URL
-                if dns.provider == nil, !refreshed, (!single || plan.tried.count == 1), let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
+                if dns.provider == nil, !refreshed, plan.tried.count == 1, let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
                    TransferMeter.directCDN(url, kind: candidate.kind),
                    UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
-                    do {
-                        file = try await SystemTransfers.shared.download(url, key: transferKey(job, key),
-                            kind: candidate.kind, referer: referer, meter: downloader)
-                        if !applicationIsActive { beginBackgroundExecution() }
-                    } catch {
-                        if !applicationIsActive { beginBackgroundExecution() }
-                        try Task.checkCancellation()
-                        if single || error is CancellationError || (error as? URLError)?.code == .cancelled ||
-                            TransferMeter.retryDelay(error, attempt: 0) != nil { throw error }
-                        // A signed endpoint may require the normal per-hop redirect and cookie flow.
-                        usedForeground = true
-                        file = try await downloader.download(url, kind: candidate.kind, referer: referer, cookies: transferCookies)
-                    }
+                    defer { if !applicationIsActive { beginBackgroundExecution() } }
+                    file = try await SystemTransfers.shared.download(url, key: transferKey(job, key),
+                        kind: candidate.kind, referer: referer, meter: downloader)
                 } else {
                     usedForeground = true
                     file = try await withResolver(dns.provider) {
@@ -1269,56 +1281,45 @@ final class VideoStore: ObservableObject {
                     diagnostics.append("DNS 解析失败")
                     imageAhead?.close()
                 }
-                // Reuse the existing retry budget. DNS fallback must never add a fourth video request.
+                if case DouCunError.tooLarge = error { throw error }
+                if case DouCunError.imageTooLarge = error { throw error }
                 _ = dns.advance(error, enabled: smartDNS)
-                if single {
-                    if case DouCunError.http(let code) = error, [403, 410].contains(code) {
-                        refreshReason = "视频地址返回 HTTP \(code)"
-                        // A system task has no page session. Only a fresh confirmation
-                        // of this origin can authorize one retry in the foreground.
-                        if code == 403 && !usedForeground { redirected.insert(url) }
-                        plan.reject(url)
-                        continue
-                    }
-                    if case DouCunError.expiredVideo = error {
-                        refreshReason = "视频地址已过期"
-                        plan.reject(url)
-                        continue
-                    }
-                    if case DouCunError.unsafeURL = error, !usedForeground {
-                        refreshReason = "系统下载未通过跳转校验，重新确认原始地址"
-                        redirected.insert(url)
-                        plan.reject(url)
-                        continue
-                    }
-                    if let refusal = error as? MediaRedirectError, refusal.reason.canRefreshVideo {
-                        plan.reject(url)
-                    }
-                    if !plan.exhausted && plan.hasCurrent && !plan.hasUnused {
-                        let delay = TransferMeter.retryDelay(error, attempt: plan.tried.count - 1) ?? 1
-                        try await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                    }
-                } else if let delay = TransferMeter.retryDelay(error, attempt: retries) {
-                    imageAhead?.close()
-                    retries += 1
-                    diagnostics.append("网络暂时中断，自动重试第 \(retries) 次。")
-                    try await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                    TransferMeter.requeue(url, after: error, pending: &pending)
-                    continue
-                }
                 if let refusal = error as? MediaRedirectError {
                     if refusal.reason == .untrustedDestination {
                         redirected.insert(url)
                         rejectedRoute = refusal.route
                     }
                     if refusal.reason.canRefreshVideo { refreshReason = refusal.detail }
+                } else if case DouCunError.http(let code) = error, [403, 410].contains(code) {
+                    refreshReason = "视频地址返回 HTTP \(code)"
+                    if !usedForeground { redirected.insert(url) }
+                } else if case DouCunError.expiredVideo = error {
+                    refreshReason = "视频地址已过期"
+                    plan.reject(url)
+                } else if case DouCunError.unsafeURL = error, !usedForeground {
+                    refreshReason = "重新确认原始地址"
+                    redirected.insert(url)
                 } else if usedForeground && downloader.upgradedRedirect {
                     refreshReason = "视频跳转升级为 HTTPS 后下载或校验失败"
+                }
+                guard !plan.exhausted else { break }
+                if candidate.kind == .image { imageAhead?.close() }
+                if plan.switchLine() {
+                    diagnostics.append("原播放线路不可用，自动切换同一作品的播放线路。")
+                    refreshReason = nil
+                }
+                if !plan.hasUnused {
+                    let delay = TransferMeter.retryDelay(error, attempt: plan.tried.count - 1) ?? 1
+                    try await Task.sleep(nanoseconds: delay * 1_000_000_000)
                 }
             }
         }
         try Task.checkCancellation()
-        if refreshed { needsManualWeb = true }
+        if plan.exhausted {
+            exhaustedTransfers += 1
+            diagnostics.append("本项已自动尝试 3 次，停止下载。")
+        }
+        if refreshed || rejectedRoute != nil { needsManualWeb = true }
         if let rejectedRoute { failedRoute = rejectedRoute }
         throw lastError
     }

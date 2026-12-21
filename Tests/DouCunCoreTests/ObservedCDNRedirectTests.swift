@@ -88,3 +88,71 @@ extension ObservedCDNRedirectTests {
         XCTAssertNil(denied.next())
     }
 }
+
+extension ObservedCDNRedirectTests {
+    func testAutomaticRecoveryAfterRejectedRoute() {
+        var plan = VideoAttempts([source])
+        XCTAssertEqual(plan.next(), source)
+        plan.refresh([])
+        XCTAssertEqual(plan.next(), source)
+        plan.refresh([])
+        XCTAssertEqual(plan.next(), source)
+        XCTAssertNil(plan.next())
+    }
+
+    func testSwitchesHostBeforeRetryingSameDeliveryRoute() {
+        let same = source.appendingPathComponent("alt")
+        let other = URL(string: "https://v4.douyinvod.com/video/x")!
+        var plan = VideoAttempts([source, same, other])
+        XCTAssertEqual(plan.next(), source)
+        plan.refresh([same, source])
+        XCTAssertEqual(plan.next(), other)
+        XCTAssertEqual(plan.next(), same)
+        XCTAssertNil(plan.next())
+    }
+}
+
+extension ObservedCDNRedirectTests {
+    func testPlaybackSwitchUsesOnlyUnsignedPublicEntry() throws {
+        let base = "https://aweme.snssdk.com/aweme/v1/play/?line=0&ratio=720p&video_id=test_1&logo_name=abc"
+        let url = try XCTUnwrap(URL(string: base))
+        var plan = VideoAttempts([url])
+        XCTAssertEqual(plan.next(), url)
+        for n in 1...2 {
+            XCTAssertTrue(plan.switchLine())
+            XCTAssertEqual(plan.next()?.absoluteString, base.replacingOccurrences(of: "line=0", with: "line=\(n)"))
+        }
+        XCTAssertNil(plan.next())
+        for raw in [base + "&sig=x", base + "&line=0", base + "&video_id=x", base + "#x",
+                    base.replacingOccurrences(of: "snssdk.com", with: "snssdk.com.example"),
+                    base.replacingOccurrences(of: "play/", with: "other/")] {
+            var blocked = VideoAttempts([try XCTUnwrap(URL(string: raw))])
+            _ = blocked.next()
+            XCTAssertFalse(blocked.switchLine())
+        }
+    }
+
+    func testAlbumTransfersIncludePrefetchAndStopAtThree() {
+        let images = (1...8).map { URL(string: "https://p\($0).douyinpic.com/image.jpg")! }
+        var plan = VideoAttempts(images, kind: .image, prefetched: true)
+        XCTAssertEqual(plan.next(), images[1])
+        XCTAssertEqual(plan.next(), images[2])
+        XCTAssertNil(plan.next())
+        var photo = VideoAttempts([images[0]], kind: .image)
+        XCTAssertEqual((0...3).compactMap { _ in photo.next() }.count, 3)
+    }
+}
+
+extension ObservedCDNRedirectTests {
+    func testWebRetriesKeepOriginalWorkAndSlidesRoute() throws {
+        for kind in ["note", "video", "slides"] {
+            let original = try XCTUnwrap(URL(string: "https://www.douyin.com/\(kind)/123456789"))
+            let pages = VideoDownloadPolicy.inspectionPages(original)
+            XCTAssertEqual(pages.count, 3)
+            XCTAssertEqual(pages.first, original)
+            XCTAssertTrue(pages.allSatisfy { AlbumSavePolicy.workID(from: $0) == "123456789" })
+            if kind == "slides" { XCTAssertTrue(pages.allSatisfy { $0 == original }) }
+            else { XCTAssertNotEqual(pages[1], original) }
+        }
+    }
+}
