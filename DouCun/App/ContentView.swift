@@ -251,9 +251,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.1 · Build 53.1 · 兼容版")
+                            Text("DouCun 3.8.2 · Build 54.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.1 · Build 53")
+                            Text("DouCun 3.8.2 · Build 54")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -378,7 +378,6 @@ struct ContentView: View {
                     Label("下载队列", systemImage: "list.number")
                     Spacer()
                     Text("等待 \(store.downloads.waiting.count) 条")
-                    if !store.downloads.failed.isEmpty { Text("失败 \(store.downloads.failed.count) 条").foregroundStyle(.orange) }
                 }.font(.subheadline)
             }
         }
