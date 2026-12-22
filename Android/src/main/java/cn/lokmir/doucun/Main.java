@@ -329,7 +329,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.1  ·  Build 17\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.2  ·  Build 18\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
