@@ -38,6 +38,7 @@ public class Main extends Activity {
     JSONObject snapshot;
     String expected="",source="",route="",original="";
     int pageAttempts;
+    final FailureTrace pageTrace=new FailureTrace();
     int httpStatus;
     boolean failed;
 
@@ -467,6 +468,7 @@ public class Main extends Activity {
                 });
             }catch(Exception error){
                 runOnUiThread(()->{
+                    db.fail("核对相册失败 · "+error.getClass().getSimpleName(),"","");
                     if(!isDestroyed()&&!isFinishing()){wait.dismiss();toast("无法核对相册，未删除任何内容");}
                     finishRemoval();
                 });
@@ -592,7 +594,7 @@ public class Main extends Activity {
                 cacheSettings();break;
             case "故障记录":
                 toggle("自动记录失败","logs");JSONArray logs=db.array("errors");
-                note("记录和导出的汇总包含对应作品链接，长按可复制。分享前请检查内容。");
+                note("汇总包含作品链接、网页检测结果、重试域名、状态码和耗时，不含媒体请求路径或签名。分享前请检查内容。");
                 option("导出故障汇总",logs.length()+" 条",()->{
                     try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"DouCun.txt"),9);}
                     catch(Exception e){toast("没有可用的文件管理器");}
@@ -642,7 +644,7 @@ public class Main extends Activity {
     // The automatic download path never needs a home screen input field.
     void resolvePage(String link,boolean manual){
         if(!Parser.allowed(link,false))return;
-        manualPage=manual;
+        pageTrace.reset();manualPage=manual;
         lastClip=link;warning="";Transfer.status="";loading=true;
         source=link;
         original=refreshing?db.p.getString("original",link):Parser.logLink(link);
@@ -693,6 +695,7 @@ public class Main extends Activity {
                         if(token!=epoch)return;
                         try{
                             JSONObject r=new JSONObject(value);
+                            if(db.on("logs"))pageTrace.page(r,0);
                             JSONArray items=Parser.plan(r,db.on("motion"));
                             if(items.length()>0&&source.equals(r.optString("page"))&&(!autoRenew||replacement(r,items).length()>0)){
                                 if(!r.optBoolean("hasStructuredImages")||!db.on("motion")){
@@ -768,6 +771,7 @@ public class Main extends Activity {
                 String url=r.getString("page"),key=Parser.work(url);
                 if(!Parser.allowed(url,false)||!url.equals(web.getUrl())||(!expected.isEmpty()&&!expected.equals(key)))throw new JSONException("page");
                 if(db.on("motion"))Parser.supplementMotion(r,snapshot);
+                if(db.on("logs"))pageTrace.page(r,round+1);
                 JSONArray tasks=Parser.plan(r,db.on("motion"));
                 String hint=r.optString("diagnostic","");
                 if(!hint.isEmpty()&&hint.length()<400)message=hint;
@@ -796,7 +800,7 @@ public class Main extends Activity {
     void failure(String reason){
         boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
-        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason,source,original);
+        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason+" · 网页轮次 "+pageAttempts+pageTrace.summary(),source,original);
         if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<3&&!Transfer.stop){
             JSONArray old=db.array("todo");
             String work=db.p.getString("work",""),page=db.p.getString("source","");
@@ -852,6 +856,7 @@ public class Main extends Activity {
             if(input!=null)input.setText("");
             draft="";
         }
+        Transfer.pageReport=db.on("logs")?" · 初始 HTTP "+httpStatus+" · 网页轮次 "+pageAttempts+pageTrace.summary():"";
         wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null,used);
         finishPageTask(false);
     }
@@ -1055,7 +1060,10 @@ public class Main extends Activity {
                     existing>0?"系统相册里已有 "+existing+" 项，已补存缺少的 "+saved+" 项。":"已保存到本地相册 "+saved+" 项";
             }
             catch(FileNotFoundException missing){message=missing.getMessage();}
-            catch(Exception failed){message="无法检查或写入相册，请检查可用空间和权限后重试。";}
+            catch(Exception failed){
+                db.fail("手动存入相册失败 · "+failed.getClass().getSimpleName()+" · 选择 "+snapshot.size()+" 项","","");
+                message="无法检查或写入相册，请检查可用空间和权限后重试。";
+            }
             String result=message;
             int count=saved;
             runOnUiThread(()->{

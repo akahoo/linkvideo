@@ -83,6 +83,7 @@ final class DownloadRemoval {
                     removed++;
                 }
             }catch(Exception failed){
+                cache.db.fail("删除相册内容未完成 · "+failed.getClass().getSimpleName()+" · 已删除 "+removed+"/"+rows.size(),"","");
                 return "手机相册已删除 "+removed+" 项，其余未完成。App 缓存已保留，请检查权限后重试。";
             }
             long left=cache.sweep(true,true,System.currentTimeMillis());

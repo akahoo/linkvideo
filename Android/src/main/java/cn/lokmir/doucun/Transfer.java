@@ -14,6 +14,8 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
+    static String pageReport="";
+    final FailureTrace trace=new FailureTrace();
     int separateMotion,exported,exportFailures;
     int fileAttempts;
     String pairedId;
@@ -42,6 +44,7 @@ public class Transfer extends Service {
         new Handler(Looper.getMainLooper()).post(()->{if(changed!=null)changed.run();});
     }
     static void begin(Activity a,JSONArray plan,String key,String ua,String page,String original,String only){
+        pageReport=" · 恢复任务";
         begin(a,plan,key,ua,page,original,only,0);
     }
     static void begin(Activity a,JSONArray plan,String key,String ua,String page,String original,String only,int used){
@@ -90,7 +93,7 @@ public class Transfer extends Service {
                 try{
                     sample=SystemClock.elapsedRealtime();bytes=0;
                     status="正在保存 "+number+"/"+total;refresh();
-                    redirectIssue=false;
+                    trace.reset();redirectIssue=false;
                     fileAttempts=0;
                     boolean prefetched=ahead.attempted(number);
                     File staged=ahead.take(number);
@@ -111,7 +114,10 @@ public class Transfer extends Service {
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof UnknownHostException?"DNS 解析失败":e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     if(fileAttempts>=3)error="已尝试 3 次，停止重试 · "+error;
-                    db.fail(Tasks.label(task.optString("id"))+" · "+error);
+                    db.fail(Tasks.label(task.optString("id"))+" · "+error+pageReport
+                        +"\n备用地址 "+Math.max(0,task.optJSONArray("urls")==null?0:task.optJSONArray("urls").length()-1)
+                        +" · "+(task.optBoolean("renewed")?"已刷新":refreshVideo?"准备刷新":"常规下载")
+                        +" · 后台服务 "+(background?"开":"关")+trace.summary());
                 }
             }
             ahead.close();
@@ -184,8 +190,10 @@ public class Transfer extends Service {
             // A validated motion clip can still be saved separately after the third download.
             if(reuse)plan=new JSONArray().put(urls.getString(0));
             for(int i=0;i<plan.length()&&!stop;i++){
+                String entry=plan.getString(i);
+                long startedAt=SystemClock.elapsedRealtime();
+                trace.begin();
                 try{
-                    String entry=plan.getString(i);
                     if(single&&redirectIssue&&i>0&&!task.optBoolean("renewed")
                             &&Parser.alternateLine(urls.getString(0),1)==null
                             &&!work.isEmpty()&&work.equals(Parser.work(referer)))break;
@@ -230,12 +238,16 @@ public class Transfer extends Service {
                     JSONObject saved=db.record(work,id,uri,video,duration,copy);
                     if(export){
                         try{exported+=new MediaCache(db).saveToAlbum(Collections.singletonList(saved));}
-                        catch(IOException|RuntimeException failed){exportFailures++;}
+                        catch(IOException|RuntimeException failed){
+                            exportFailures++;
+                            db.fail("自动存入相册失败 · "+failed.getClass().getSimpleName()+" · App 已缓存");
+                        }
                     }
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
                 }catch(CacheProblem e){throw e;}
                 catch(IOException|RuntimeException e){
+                    if(db!=null&&db.on("logs"))trace.failed(fileAttempts,entry,e,SystemClock.elapsedRealtime()-startedAt,tmp.length());
                     error=e;
                     if(ahead!=null)ahead.slowDown();
                     if(validated||e instanceof SizeProblem||stop)throw e;
@@ -378,6 +390,7 @@ public class Transfer extends Service {
             try{
                 if(stop)throw new InterruptedIOException();
                 int code=h.getResponseCode();
+                if(!speculative&&db!=null&&db.on("logs"))trace.response(code,hop,raw);
                 if(resume&&code!=206&&code!=200){
                     partial.reset();
                     if(code==416||code==412||code==400)throw new IOException("Range rejected");
