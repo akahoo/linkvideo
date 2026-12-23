@@ -275,10 +275,10 @@ struct ContentView: View {
             case .saving:
                 Section {
                     Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动下载", "arrow.down.to.line") }
-                    Toggle(isOn: $autoAlbumVideos) { SettingLabel("分享视频自动存入相册", "photo.on.rectangle") }
+                    Toggle(isOn: $autoAlbumVideos) { SettingLabel("下载视频自动存入手机相册", "photo.on.rectangle") }
                     Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
-                    Text("通过分享或剪贴板自动下载的新视频会同时存入系统相册，已下载过的视频自动跳过。关闭重复提醒后，手动下载也会跳过已缓存项目。")
+                    Text("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。关闭重复提醒后，手动下载也会跳过已缓存项目。")
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $smartDNS) { SettingLabel("智能 DNS 容灾", "network") }
@@ -608,7 +608,7 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("下载的完整媒体、封面与记录保存在本机。分享视频自动存入相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
+                Text("下载的完整媒体、封面与记录保存在本机。下载视频自动存入手机相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("已缓存的项目会自动跳过，过期或清除后可以重新下载。")
                     .font(.caption).foregroundStyle(.secondary)

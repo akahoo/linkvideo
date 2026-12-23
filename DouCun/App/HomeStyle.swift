@@ -262,7 +262,9 @@ struct FeatureCard: View {
                 Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+            // Reserve the same caption height so neighbouring card titles align.
+            Text(detail.isEmpty ? " " : detail).font(.caption).foregroundStyle(.secondary)
+                .accessibilityHidden(detail.isEmpty)
                 .lineSpacing(3).lineLimit(2...)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 7)
         }

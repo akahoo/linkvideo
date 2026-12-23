@@ -121,6 +121,10 @@ public struct AlbumSaveLedger: Codable, Sendable {
     }
 
     public func contains(_ key: String) -> Bool { membership.contains(key) }
+    func shouldExportVideo(_ key: String, enabled: Bool) -> Bool {
+        enabled && key.contains(":video:") && !contains(key)
+    }
+
     public func containsLivePhoto(_ key: String) -> Bool { livePhotoItemKeys.contains(key) }
 
     public mutating func recordLivePhoto(_ key: String) {

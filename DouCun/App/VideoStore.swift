@@ -373,7 +373,7 @@ final class VideoStore: ObservableObject {
     private func checkpoint(_ selected: [VideoCandidate], force: Bool) {
         guard let pageURL else { return }
         pendingSave = PendingAlbumSave(page: pageURL, remainingKeys: selected.map(itemKey), force: force,
-                                      fromShare: pendingSave?.fromShare, createdAt: pendingSave?.createdAt ?? Date())
+                                      createdAt: pendingSave?.createdAt ?? Date())
         persistPendingSave()
     }
 
@@ -480,7 +480,7 @@ final class VideoStore: ObservableObject {
         debugSaveRequests += 1
         if automatic { debugAutomaticRequests += 1 }
         recoveryBrowser = browser
-        pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false, fromShare: automatic)
+        pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false)
         // Establish the active checkpoint before dropping a page from the waiting list.
         let durable = persistPendingSave()
         if downloads.waiting.contains(url) || downloads.failed.contains(url) {
@@ -939,9 +939,8 @@ final class VideoStore: ObservableObject {
                 if outcome != .existingStatic {
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
-                let exportVideo = candidate.kind == .video && ledgerHealthy &&
-                    pendingSave?.shouldExportVideo(enabled: UserDefaults.standard.object(forKey: "autoAlbumVideos") as? Bool ?? true,
-                                                   alreadyDownloaded: ledger.contains(key)) == true
+                let exportVideo = ledgerHealthy && ledger.shouldExportVideo(key,
+                    enabled: UserDefaults.standard.object(forKey: "autoAlbumVideos") as? Bool ?? true)
                 switch outcome {
                 case .live:
                     recordSuccessfulSave(key, livePhoto: true); savedThisOperation += 1; livePhotoSavedCount += 1

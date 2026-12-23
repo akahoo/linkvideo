@@ -32,9 +32,7 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
-    @Test public void onlyNewSharedVideosAutoExport()throws Exception{
-        assertFalse(db.shouldExportVideo("work","1v"));
-        db.p.edit().putBoolean("sharedTransfer",true).apply();
+    @Test public void onlyNewVideosAutoExport()throws Exception{
         assertTrue(db.shouldExportVideo("work","1v"));
         assertFalse(db.shouldExportVideo("work","1m"));
         assertFalse(db.shouldExportVideo("work","1p"));

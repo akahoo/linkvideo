@@ -140,10 +140,7 @@ public class ScreenTest {
             restarted.retryAll();assertEquals(second,restarted.claim());
             restarted.finish(second,false);
             assertNull(restarted.claim());
-            assertTrue(restarted.offer(first,"",true));
-            DownloadQueue manualQueue=new DownloadQueue(new Store(a));
-            assertEquals(first,manualQueue.claim());
-            assertTrue(manualQueue.manual());        }
+        }
     }
     @Test public void queueHeaderShowsOnlyWaitingCountEvenWithFailures(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
@@ -296,7 +293,7 @@ public class ScreenTest {
             }
             a.show("保存设置");
             assertTrue(new Store(a).on("autoAlbumVideos"));
-            find(a.body,"分享视频自动存入相册").performClick();
+            find(a.body,"下载视频自动存入手机相册").performClick();
             assertFalse(new Store(a).on("autoAlbumVideos"));
             find(a.body,"回到 App 时自动下载").performClick();
             assertFalse(new Store(a).on("auto"));

@@ -107,10 +107,9 @@ public class Main extends Activity {
         if(links.size()>count)list.setPositiveButton("重试失败项",(a,n)->{downloads.retryAll();queueStatus();drain();});
         list.show();
     }
-    boolean enqueue(String link){return enqueue(link,false);}
-    boolean enqueue(String link,boolean manual){
+    boolean enqueue(String link){
         boolean active=loading||Transfer.busy||choosingDuplicate||pending();
-        boolean added=downloads.offer(link,active?original:"",manual);
+        boolean added=downloads.offer(link,active?original:"");
         if(added&&active)toast("已加入下载队列，等待 "+downloads.count()+" 条");
         queueStatus();return added;
     }
@@ -511,8 +510,8 @@ public class Main extends Activity {
         switch(name){
             case "保存设置":
                 toggle("回到 App 时自动下载","auto");
-                toggle("分享视频自动存入相册","autoAlbumVideos");
-                note("通过分享或剪贴板自动下载的新视频会同时存入系统相册，已下载过的视频自动跳过。");
+                toggle("下载视频自动存入手机相册","autoAlbumVideos");
+                note("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。");
                 toggle("重复保存提醒","ask");note("每次切回 App 时，在设置、分享和预览页也会检查新复制的抖音链接。关闭重复提醒后会跳过已缓存项目。");
                 add(label(" 下载与提醒",15,sub,true),24);toggle("后台下载","background");toggle("通知栏与锁屏进度","progress");toggle("保存完成通知","notify");
                 toggle("智能 DNS 容灾","smartDns");
@@ -560,7 +559,7 @@ public class Main extends Activity {
         if(input==null||choosingDuplicate)return;
         if(loading||Transfer.busy||pending()&&!refreshing){
             String pasted=Parser.link(loading||input.length()==0?clipboard():input.getText().toString());
-            if(pasted!=null&&enqueue(pasted,true)){
+            if(pasted!=null&&enqueue(pasted)){
                 if(!loading)input.setText("");
                 host.post(this::drain);
             }else if(pending()&&!Transfer.busy&&!loading)recovery();
@@ -787,8 +786,6 @@ public class Main extends Activity {
             if(input!=null)input.setText("");
             draft="";
         }
-        // Refreshed URLs reuse the original transfer's source.
-        if(!pending())db.p.edit().putBoolean("sharedTransfer",queuedPage&&!downloads.manual()).apply();
         wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null,used);
         finishPageTask(false);
     }

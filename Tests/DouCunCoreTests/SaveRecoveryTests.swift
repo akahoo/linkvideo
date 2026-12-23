@@ -4,14 +4,14 @@ import XCTest
 final class SaveRecoveryTests: XCTestCase {
     private let page = URL(string: "https://www.douyin.com/note/123456")!
 
-    func testSharedVideoExportAfterRecovery() throws {
-        let job = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: nil, force: false, fromShare: true))
-        let restored = try PendingAlbumSave.decode(JSONEncoder().encode(job))
-        XCTAssertTrue(restored.shouldExportVideo(enabled: true, alreadyDownloaded: false))
-        XCTAssertFalse(restored.shouldExportVideo(enabled: false, alreadyDownloaded: false))
-        XCTAssertFalse(restored.shouldExportVideo(enabled: true, alreadyDownloaded: true))
-        let manual = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: nil, force: false))
-        XCTAssertFalse(manual.shouldExportVideo(enabled: true, alreadyDownloaded: false))
+    func testAutoExportOnlyNewVideos() throws {
+        var ledger = AlbumSaveLedger()
+        let key = "v1:123456:video:1"
+        XCTAssertTrue(ledger.shouldExportVideo(key, enabled: true))
+        XCTAssertFalse(ledger.shouldExportVideo(key, enabled: false))
+        XCTAssertFalse(ledger.shouldExportVideo("v1:123456:image:1", enabled: true))
+        ledger.record(key)
+        XCTAssertFalse(ledger.shouldExportVideo(key, enabled: true))
     }
 
     private func image(_ index: Int, signature: String = "fresh") -> VideoCandidate {
