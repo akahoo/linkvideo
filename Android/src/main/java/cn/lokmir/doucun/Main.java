@@ -767,6 +767,7 @@ public class Main extends Activity {
                 JSONObject r=new JSONObject(s);
                 String url=r.getString("page"),key=Parser.work(url);
                 if(!Parser.allowed(url,false)||!url.equals(web.getUrl())||(!expected.isEmpty()&&!expected.equals(key)))throw new JSONException("page");
+                if(db.on("motion"))Parser.supplementMotion(r,snapshot);
                 JSONArray tasks=Parser.plan(r,db.on("motion"));
                 String hint=r.optString("diagnostic","");
                 if(!hint.isEmpty()&&hint.length()<400)message=hint;

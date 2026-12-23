@@ -166,6 +166,15 @@ final class Parser {
         if(urls.length()==0)return new JSONArray();
         String first=urls.getString(0);
         JSONArray choices=new JSONArray().put(first);
+        // Use a distinct, already validated mirror before spending the entire budget on one endpoint.
+        if(alternateLine(first,1)!=null){
+            for(int i=1;i<urls.length();i++){
+                String mirror=urls.getString(i);
+                if(allowed(mirror,true)&&!https(first).getHost().equalsIgnoreCase(https(mirror).getHost())){
+                    choices.put(mirror);break;
+                }
+            }
+        }
         for(int n=1;n<=2;n++){
             String next=alternateLine(first,n);
             if(next!=null)choices.put(next);
@@ -276,6 +285,35 @@ final class Parser {
     }
     static JSONObject item(String id,boolean video,JSONArray urls)throws JSONException{
         return new JSONObject().put("id",id).put("video",video).put("urls",video?videoURLs(urls):urls);
+    }
+    // The matching public-page snapshot can retain a clip missing from the final WebView response.
+    static void supplementMotion(JSONObject result,JSONObject snapshot)throws JSONException{
+        if(snapshot==null||!result.optBoolean("hasStructuredImages")||!snapshot.optBoolean("hasStructuredImages"))return;
+        String id=work(result.optString("page"));
+        if(id.isEmpty()||!id.equals(work(snapshot.optString("page"))))return;
+        JSONArray current=result.getJSONArray("candidates"),prior=snapshot.getJSONArray("candidates");
+        for(int i=0;i<current.length();i++){
+            JSONObject image=current.getJSONObject(i);
+            if(!"image".equals(image.optString("kind"))||image.optInt("imageIndex")<=0)continue;
+            URI url=https(image.optString("url"));
+            if(url==null||!allowed(url.toString(),true))continue;
+            String stem=url.getRawPath().split("~",2)[0];
+            if(stem.length()<12)continue;
+            JSONObject match=null;
+            for(int j=0;j<prior.length();j++){
+                JSONObject other=prior.getJSONObject(j);
+                if(!"image".equals(other.optString("kind"))||image.optInt("imageIndex")!=other.optInt("imageIndex"))continue;
+                URI previous=https(other.optString("url"));
+                if(previous==null||!allowed(previous.toString(),true)||!stem.equals(previous.getRawPath().split("~",2)[0]))continue;
+                if(match!=null){match=null;break;}
+                match=other;
+            }
+            if(match==null||match.optJSONArray("pairedVideoURLs")==null)continue;
+            JSONArray clips=new JSONArray();
+            append(clips,image.optJSONArray("pairedVideoURLs"));
+            append(clips,match.optJSONArray("pairedVideoURLs"));
+            image.put("pairedVideoURLs",videoURLs(clips));
+        }
     }
     static JSONArray plan(JSONObject result,boolean motion)throws JSONException{
         JSONArray entries=result.getJSONArray("candidates"),tasks=new JSONArray(),single=new JSONArray();

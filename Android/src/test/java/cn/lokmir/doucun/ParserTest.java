@@ -11,6 +11,32 @@ public class ParserTest {
         assertEquals(0,Parser.attempts(urls,3).length());
         assertEquals(3,Parser.attempts(new JSONArray().put("a"),0).length());
     }
+    @Test public void tryIndependentMirrorBeforeRepeatingPlaybackHost()throws Exception{
+        String base="https://aweme.snssdk.com/aweme/v1/play/?video_id=abc_1&line=0";
+        String mirror="https://v3.douyinvod.com/a.mp4?signature=abc%2F1";
+        JSONArray plan=Parser.routes(new JSONArray().put(base).put(mirror),0);
+        assertEquals(base,plan.getString(0));assertEquals(mirror,plan.getString(1));
+        assertEquals(base.replace("line=0","line=1"),plan.getString(2));
+        assertEquals(3,plan.length());
+    }
+    @Test public void recoverOnlyMatchingMotionFromStaticPage()throws Exception{
+        String page="https://www.douyin.com/note/1234567890123";
+        String photo="https://p3.douyinpic.com/photokey123456~preview.jpg";
+        String clip="https://v3.douyinvod.com/motion.mp4";
+        JSONObject item=new JSONObject().put("kind","image").put("imageIndex",1).put("url",photo);
+        JSONObject current=new JSONObject().put("page",page).put("hasStructuredImages",true)
+            .put("candidates",new JSONArray().put(item));
+        JSONObject original=new JSONObject(current.toString());
+        JSONObject prior=original.getJSONArray("candidates").getJSONObject(0);
+        prior.put("pairedVideoURLs",new JSONArray().put(clip));
+        original.put("page",page+"1");
+        Parser.supplementMotion(current,original);assertFalse(item.has("pairedVideoURLs"));
+        original.put("page",page);prior.put("imageIndex",2);
+        Parser.supplementMotion(current,original);assertFalse(item.has("pairedVideoURLs"));
+        prior.put("imageIndex",1).put("url",photo.replace("preview","original"));
+        Parser.supplementMotion(current,original);
+        assertEquals(clip,item.getJSONArray("pairedVideoURLs").getString(0));
+    }
     @Test public void switchOnlyPlainPlaybackLines()throws Exception{
         String base="https://aweme.snssdk.com/aweme/v1/play/?video_id=abc_1&line=0&ratio=720p&logo_name=abc";
         JSONArray plan=Parser.routes(new JSONArray().put(base),0);
