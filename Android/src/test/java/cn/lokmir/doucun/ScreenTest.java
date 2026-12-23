@@ -295,10 +295,10 @@ public class ScreenTest {
             assertTrue(a.deleteLocal.isEnabled());assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
         }
     }
-    @Test public void terracottaDefaultAndLegacyTones(){
+    @Test public void hazeDefaultAndLegacyTones(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
-            assertEquals(0xffc47553,a.themeColor);
+            assertEquals(0xff8399ad,a.themeColor);
             assertEquals(18,Main.tones.length);
             for(int i=0;i<Main.tones.length;i++){
                 a.db.p.edit().putInt("tone",i).apply();
@@ -318,7 +318,7 @@ public class ScreenTest {
             a.db.p.edit().putInt("tone",0).putInt("mode",1).apply();
             a.show("主页");assertEquals(0xff28645c,a.themeColor);
             a.db.p.edit().putInt("tone",999).apply();
-            a.show("主页");assertEquals(0xffc47553,a.themeColor);
+            a.show("主页");assertEquals(0xff8399ad,a.themeColor);
         }
     }
     @Test public void settingsAndHome(){
@@ -333,8 +333,10 @@ public class ScreenTest {
             recent.getPaint().getTextBounds("最",0,1,glyph);
             assertEquals(a.dp(2)+8+a.dp(1),recent.getX()+glyph.left,0.5f);
             View recentArrow=((ViewGroup)recent.getParent()).getChildAt(1);
-            assertEquals(recent.getTextSize()/3f,recentArrow.getHeight(),0.5f);
-            assertEquals(recent.getY()+recent.getHeight()/2f,recentArrow.getY()+recentArrow.getHeight()/2f,1f);
+            assertEquals(recent.getTextSize()*.4f,recentArrow.getHeight(),0.5f);
+            recent.getPaint().getTextBounds("最近保存",0,4,glyph);
+            float center=recent.getY()+(glyph.isEmpty()?recent.getHeight()/2f:recent.getBaseline()+glyph.exactCenterY());
+            assertEquals(center,recentArrow.getY()+recentArrow.getHeight()/2f,1f);
             TextView removal=(TextView)find(a.body,"删除所有内容");
             View trash=((ViewGroup)removal.getParent()).getChildAt(0);
             assertEquals(recent.getTextSize(),removal.getTextSize(),0.5f);

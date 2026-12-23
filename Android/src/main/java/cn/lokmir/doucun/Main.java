@@ -45,7 +45,7 @@ public class Main extends Activity {
     final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私"};
     final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     // Indices 0–2 are persisted by older versions.
-    static final int DEFAULT_TONE=4;
+    static final int DEFAULT_TONE=5;
     int themeColor,themeInk;
     static final String[] tones={"松针","午夜蓝","桑葚","青瓷","陶土","雨青","石榴","杏茶","麦金","橄榄","鼠尾草","孔雀青","冰川蓝","群青","暮蓝","藤萝","豆沙","石墨"};
     static final int[] palette={0xff28645C,0xff344B70,0xff754966,0xff80B5AA,0xffC47553,0xff8399AD,0xff9E424B,0xffE1AA76,0xffD1B363,0xff828C58,0xffA5BCA1,0xff246679,0xff89BDDA,0xff4665A4,0xff5C568E,0xffAA94C5,0xffD4959F,0xff525962};
@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.24  ·  Build 40\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.25  ·  Build 41\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -537,10 +537,16 @@ public class Main extends Activity {
             recentLink.addView(recentTitle);
             ImageView arrow=new ImageView(this);
             arrow.setImageResource(R.drawable.recent_chevron);
-            int arrowHeight=Math.round(recentTitle.getTextSize()/3f);
+            int arrowHeight=Math.round(recentTitle.getTextSize()*.4f);
             LinearLayout.LayoutParams arrowParams=lp(Math.round(arrowHeight*.8f),arrowHeight);
             arrowParams.setMarginStart(dp(6));
             recentLink.addView(arrow,arrowParams);
+            Rect titleBounds=new Rect();
+            recentTitle.getPaint().getTextBounds("最近保存",0,4,titleBounds);
+            recentLink.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+                float center=recentTitle.getTop()+recentTitle.getBaseline()+titleBounds.exactCenterY();
+                if(!titleBounds.isEmpty())arrow.setTranslationY(center-arrow.getTop()-arrow.getHeight()/2f);
+            });
             click(recentLink,()->share(null));
             panel.addView(recentLink,-1,-2);
             if(recent.length()==0)panel.addView(label("下载后可在这里预览，点「分享」可选取文件存入相册。",13,sub,false));
