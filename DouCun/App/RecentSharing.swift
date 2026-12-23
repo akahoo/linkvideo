@@ -764,6 +764,8 @@ actor AlbumWriter {
                 plan.separated += 1
                 continue
             }
+            // An add-only export may create a Live Photo but cannot inspect it.
+            if addOnly && !fullAccess { plan.unchecked += 1; continue }
             // Never retry a committed write. Photos can take time to index it.
             var recognized: Bool?
             for check in 0..<3 {

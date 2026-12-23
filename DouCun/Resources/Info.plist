@@ -25,7 +25,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>创建 DouCun 相簿并归类下载内容，核对已保存的图片和视频，按你的选择补存或删除 DouCun 下载内容。预览或分享旧记录时读取你选择的原件。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>将新下载的视频和你选择保存的内容添加到系统相册。</string>
+	<string>将新下载的图片和视频和你选择保存的内容添加到系统相册。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

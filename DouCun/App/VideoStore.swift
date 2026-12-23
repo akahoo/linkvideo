@@ -186,7 +186,7 @@ final class VideoStore: ObservableObject {
     private var ledger = AlbumSaveLedger()
     private var ledgerHealthy = true
     private(set) var savedThisOperation = 0
-    private(set) var exportedVideos = 0
+    private(set) var exportedItems = 0
     private(set) var albumWarning = ""
     private var preferLive: Bool { UserDefaults.standard.object(forKey: "preferLive") as? Bool ?? true }
     private static let legacyURL = URL.cachesDirectory.appendingPathComponent("DouCun-recent.plist")
@@ -933,7 +933,7 @@ final class VideoStore: ObservableObject {
         if journal.enabled {
             trace.page("环境 · " + (applicationIsActive ? "前台" : "后台") + " · 实况 " + (preferLive ? "开" : "关") + " · 智能 DNS 开")
         }
-        exportedVideos = 0; albumWarning = ""
+        exportedItems = 0; albumWarning = ""
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0; exhaustedTransfers = 0
         silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
@@ -1043,7 +1043,7 @@ final class VideoStore: ObservableObject {
                 if outcome != .existingStatic {
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
-                let exportVideo = AlbumSavePolicy.shouldExportVideo(key,
+                let exportMedia = outcome != .existingStatic && AlbumSavePolicy.shouldExportMedia(key,
                     enabled: UserDefaults.standard.object(forKey: "autoAlbumVideos") as? Bool ?? true)
                 switch outcome {
                 case .live:
@@ -1066,19 +1066,22 @@ final class VideoStore: ObservableObject {
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
                 markProcessed(key)
-                if exportVideo, let entry = cached(key) {
-                    let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                if exportMedia, let entry = cached(key) {
+                    var access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                    if access == .notDetermined {
+                        access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    }
                     if access == .authorized || access == .limited {
                         do {
                             let canVerify = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
                             let plan = try await AlbumWriter.shared.save([entry], fullAccess: canVerify, addOnly: true)
-                            exportedVideos += plan.missing.count
+                            exportedItems += plan.missing.count
                             if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
                                 await AlbumWriter.shared.organize(requestAccess: true)
                             }
                         } catch {
                             exportFailures += 1
-                            albumWarning = "视频未全部存入相册，请检查可用空间后在分享页手动保存。"
+                            albumWarning = "部分内容未存入相册，请检查可用空间后在分享页手动保存。"
                             journal.recordFailure(.album, items: [entry], permission: false, error: error, automatic: true)
                         }
                     } else {
@@ -1086,9 +1089,9 @@ final class VideoStore: ObservableObject {
                         albumWarning = "未获得添加照片权限，请在系统设置中允许后到分享页手动保存。"
                         journal.recordFailure(.album, items: [entry], permission: true, automatic: true)
                     }
-                } else if exportVideo {
+                } else if exportMedia {
                     exportFailures += 1
-                    albumWarning = "视频缓存不可用，未存入相册，请检查缓存上限后重新下载。"
+                    albumWarning = "媒体缓存不可用，未存入相册，请检查缓存上限后重新下载。"
                 }
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
@@ -1115,8 +1118,8 @@ final class VideoStore: ObservableObject {
         } else {
             let attemptsNotice = exhaustedTransfers > 0 ? "；已有 \(exhaustedTransfers) 个文件尝试 3 次仍失败，已停止重试。" : ""
             notify("已存入 App \(savedThisOperation) 项" + attemptsNotice +
-                   (exportedVideos > 0 ? "，已存入相册 \(exportedVideos) 个视频" : "") +
-                   (exportFailures > 0 ? "；\(exportFailures) 个视频未存入相册，请检查权限和空间后在分享页手动保存。" : "") +
+                   (exportedItems > 0 ? "，已存入相册 \(exportedItems) 项" : "") +
+                   (exportFailures > 0 ? "；\(exportFailures) 项未存入相册，请检查权限和空间后在分享页手动保存。" : "") +
                    (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
                    (skippedThisOperation > 0 ? "，跳过已保存 \(skippedThisOperation) 项" : "") +
                    (silentMotionCount > 0 ? "；\(silentMotionCount) 项使用无声兼容模式" : "") +

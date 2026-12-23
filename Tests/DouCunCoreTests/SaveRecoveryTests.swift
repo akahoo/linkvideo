@@ -7,24 +7,53 @@ final class SaveRecoveryTests: XCTestCase {
     func testCacheRecordCannotSuppressAlbumRetry() throws {
         var ledger = AlbumSaveLedger()
         let key = "v1:123456:video:1"
-        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo(key, enabled: true))
-        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo(key, enabled: false))
-        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo("v1:123456:image:1", enabled: true))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportMedia(key, enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportMedia(key, enabled: false))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportMedia("v1:123456:image:1", enabled: true))
         ledger.record(key)
         XCTAssertTrue(ledger.contains(key))
-        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo(key, enabled: true))
-        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo("v2:123456:video:2", enabled: true))
-        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo("invalid:video:1", enabled: true))
-        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo(key, enabled: false))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportMedia(key, enabled: true))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportMedia("v2:123456:video:2", enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportMedia("invalid:video:1", enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportMedia(key, enabled: false))
         let retry = AlbumExport.plan(keys: ["movie"], receipts: [:], present: [], fullAccess: false)
         XCTAssertEqual(retry.missing, [0])
+    }
+
+    func testGalleryAutoExportUsesEveryImageAndSkipsExistingContent() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = RecentMediaCache(root: dir.appendingPathComponent("media"))
+        var recent = RecentSaves()
+        var fingerprints = [String]()
+        for index in 1...5 {
+            let key = AlbumSavePolicy.itemKey(workID: "123456", candidate: image(index))
+            XCTAssertTrue(AlbumSavePolicy.shouldExportMedia(key, enabled: true))
+            XCTAssertFalse(AlbumSavePolicy.shouldExportMedia(key, enabled: false))
+            let file = dir.appendingPathComponent("photo-\(index).jpg")
+            try Data([UInt8(index)]).write(to: file)
+            let copy = try cache.store(file)
+            recent.add(work: "123456", key: key, cover: nil, video: false, duration: nil,
+                       live: false, position: index, cache: copy)
+            let entry = try XCTUnwrap(recent.entries.first { $0.keys.contains(key) })
+            let resource = try XCTUnwrap(cache.albumItems([entry], in: dir.appendingPathComponent("out-\(index)")).first)
+            XCTAssertFalse(resource.video)
+            fingerprints.append(try AlbumExport.fingerprint(resource))
+        }
+        XCTAssertEqual(recent.homeCovers.count, 1)
+        XCTAssertEqual(Set(fingerprints).count, 5)
+        let plan = AlbumExport.plan(keys: fingerprints, receipts: [fingerprints[1]: "existing"],
+                                    present: ["existing"], fullAccess: false)
+        XCTAssertEqual(plan.missing, [0, 2, 3, 4])
+        XCTAssertFalse(AlbumSavePolicy.shouldExportMedia("v3:123456:video:1", enabled: true))
     }
 
     func testConfirmationUsesCommittedAlbumCount() {
         XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 0, exported: 0), "未存入APP")
         XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 3, exported: 0), "已存入APP")
         XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 1, exported: 1), "已存入APP，已存入本地相册")
-        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 3, exported: 1), "已存入APP，已存入本地相册 1 个视频")
+        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 3, exported: 1), "已存入APP，已存入本地相册 1 项")
     }
 
     private func image(_ index: Int, signature: String = "fresh") -> VideoCandidate {

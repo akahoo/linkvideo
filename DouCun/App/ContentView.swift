@@ -20,7 +20,7 @@ struct ContentView: View {
 
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("palette") private var palette = Palette.defaultTheme
-    @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
+    @AppStorage("autoAlbumVideos") private var autoAlbumMedia = true
     @AppStorage("preferLive") private var preferLive = true
     @AppStorage("historyEnabled") private var historyEnabled = true
     @Environment(\.colorScheme) private var scheme
@@ -299,9 +299,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.19 · Build 71.1 · 兼容版")
+                            Text("DouCun 3.8.20 · Build 72.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.19 · Build 71")
+                            Text("DouCun 3.8.20 · Build 72")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -322,9 +322,9 @@ struct ContentView: View {
             switch topic {
             case .saving:
                 Section {
-                    Toggle(isOn: $autoAlbumVideos) { SettingLabel("下载视频自动存入手机相册", "photo.on.rectangle") }
+                    Toggle(isOn: $autoAlbumMedia) { SettingLabel("图片和视频自动存入手机相册", "photo.on.rectangle") }
                 } footer: {
-                    Text("开启后，下载或重新下载视频时会尝试存入相册。关闭后仅存入 App。已有缓存可在分享页手动保存。")
+                    Text("开启后，下载或重新下载时会逐项将图片和视频存入相册。关闭后仅存入 App。已有缓存可在分享页手动保存。")
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
@@ -532,7 +532,7 @@ struct ContentView: View {
             } else if success {
                 VStack(alignment: .leading, spacing: 6) {
                     SaveConfirmation(message: AlbumSavePolicy.saveMessage(
-                        saved: store.savedThisOperation, exported: store.exportedVideos))
+                        saved: store.savedThisOperation, exported: store.exportedItems))
                     if !store.albumWarning.isEmpty {
                         Label(store.albumWarning, systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(.orange)
@@ -686,7 +686,7 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("返回前台时按设置自动检查抖音链接。点输入框会预览剪贴板文字，点选后填入，单条抖音作品链接会开始下载。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("下载的完整媒体、封面与记录保存在本机。下载视频自动存入手机相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
+                Text("下载的完整媒体、封面与记录保存在本机。图片和视频自动存入手机相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("已缓存的项目会自动跳过，过期或清除后可以重新下载。")
                     .font(.caption).foregroundStyle(.secondary)
