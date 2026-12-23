@@ -73,10 +73,10 @@ struct ContentView: View {
                 DouCunMasthead {
                     Button { showSettings = true } label: {
                         HomeGlyph(kind: .settings)
-                            .stroke(Color(red: 0.10, green: 0.10, blue: 0.14),
+                            .stroke(Color.primary,
                                     style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                             .frame(width: 24, height: 24)
-                            .frame(width: 44, height: 44).background(.white, in: Circle())
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }.accessibilityLabel("设置")
                 }
@@ -246,13 +246,13 @@ struct ContentView: View {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
                     } label: {
-                        HomeActionCard(download: true, tint: palette.accent(.light))
+                        HomeActionCard(download: true, palette: palette)
                     }
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
                     Group {
                         Button { editing = false; openSharing() } label: {
-                            HomeActionCard(download: false, tint: palette.accent(.light))
+                            HomeActionCard(download: false, palette: palette)
                         }
                         .disabled(store.recent.entries.isEmpty)
                         .accessibilityHint("打开全部保存项目，自由选择")
@@ -304,9 +304,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.8 · Build 60.1 · 兼容版")
+                            Text("DouCun 3.8.9 · Build 61.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.8 · Build 60")
+                            Text("DouCun 3.8.9 · Build 61")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)

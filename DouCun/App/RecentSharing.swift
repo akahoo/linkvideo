@@ -890,20 +890,19 @@ struct RecentSharing: View {
                     Text(notice ?? "微信没弹出联系人？可在聊天中点「＋」→「相册」选择原件。")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("打开微信，从相册选取", action: openWeChat)
-                } else {
-                    Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "横滑多选，长按预览 · 实况仅分享静态图"))
+                } else if let message = notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : nil) {
+                    Text(message)
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                 }
                 HStack(spacing: 10) {
-                    iconButton("保存到本地", "square.and.arrow.down", palette.accent(shareScheme), action: saveToAlbum)
+                    iconButton("保存到本地", "square.and.arrow.down", .primary, action: saveToAlbum)
                         .disabled(!canSaveToAlbum)
-                    iconButton("删除", "trash", .red, action: reviewSelected)
+                    iconButton("删除", "trash", shareScheme == .dark
+                               ? Color(red: 1, green: 0.7, blue: 0.72) : Color(red: 0.52, green: 0.14, blue: 0.18),
+                               action: reviewSelected)
                         .disabled(selected.isEmpty)
-                    Button { showShareOptions = true } label: {
-                        Image(systemName: "square.and.arrow.up").font(.title3.weight(.semibold))
-                    }
-                    .accessibilityLabel("分享")
-                    .buttonStyle(PrimaryCapsule(color: palette.button, foreground: palette.foreground)).disabled(selected.isEmpty)
+                    iconButton("分享", "square.and.arrow.up", .primary) { showShareOptions = true }
+                        .disabled(selected.isEmpty)
                 }
                 .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
                     Button("分享原文件") {
@@ -926,10 +925,15 @@ struct RecentSharing: View {
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 16).padding(.vertical, 10)
         .frame(maxWidth: 560)
-        .modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: 32, style: .continuous)))
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background {
+            if progress != nil || fileIndex != nil || notice != nil ||
+                continuation?.offerWeChatFallback == true || (!selected.isEmpty && !canSaveToAlbum) {
+                RoundedRectangle(cornerRadius: 24).fill(.thinMaterial)
+            }
+        }
+        .padding(.horizontal, 4).padding(.bottom, 4)
     }
 
     private var pickerContent: some View {
@@ -1040,13 +1044,8 @@ struct RecentSharing: View {
     }
 
     private func iconButton(_ title: String, _ symbol: String, _ tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(tint.opacity(0.13)))
-                .contentShape(Capsule())
-        }
-        .tint(tint)
+        Button(action: action) { Image(systemName: symbol) }
+        .buttonStyle(GlassActionStyle(tint: tint))
         .accessibilityLabel(Text(title))
     }
 

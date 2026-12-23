@@ -191,23 +191,37 @@ struct FloatingSurface<S: Shape>: ViewModifier {
     }
 }
 
-struct PrimaryCapsule: ButtonStyle {
-    let color: Color
-    let foreground: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+struct GlassActionStyle: ButtonStyle {
+    let tint: Color
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorScheme) private var scheme
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline).padding(.horizontal, 18).padding(.vertical, 8)
+        let dark = scheme == .dark
+        return configuration.label
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(tint.opacity(enabled ? 1 : 0.4))
             .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(enabled ? foreground : Color.secondary)
             .background {
-                Capsule().fill(enabled ? color : Color(uiColor: .tertiarySystemFill))
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.07), .clear, .black.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
+                Capsule().fill(opaque ? AnyShapeStyle(Color(uiColor: .secondarySystemBackground)) : AnyShapeStyle(.thinMaterial))
+                    .overlay {
+                        Capsule().fill(LinearGradient(colors: [
+                            .white.opacity(dark ? 0.17 : 0.38), .white.opacity(0.02),
+                            .black.opacity(0.04), .white.opacity(0.12)
+                        ], startPoint: .top, endPoint: .bottom))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(LinearGradient(colors: [
+                            .white.opacity(0.78), .white.opacity(0.12), .white.opacity(0.48)
+                        ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(dark ? 0.22 : 0.14), radius: 6, y: 3)
             }
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.84 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
@@ -274,7 +288,7 @@ struct DouCunMasthead<Accessory: View>: View {
     }
 }
 
-/// Shared 50-unit paths. The same download shape is used in Settings.
+/// Shared 50-unit paths. Home and settings use distinct download icons.
 struct HomeGlyph: Shape {
     enum Kind { case download, share, trash, settings }
     let kind: Kind
@@ -381,16 +395,15 @@ struct HomeGlyph: Shape {
 
 struct HomeActionCard: View {
     let download: Bool
-    let tint: Color
+    let palette: Palette
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         HomeGlyph(kind: download ? .download : .share)
-            .fill(download ? Color(white: 0.315) : Color.white)
+            .fill(palette.foreground)
+            .frame(width: 22, height: 22)
             .frame(width: 40, height: 40)
-            .frame(width: 80, height: 80)
-            .background(download ? Color.white : tint, in: Circle())
-            .shadow(color: .black.opacity(0.09), radius: 6, y: 2)
-            .frame(maxWidth: .infinity, minHeight: 112)
+            .background(palette.button, in: Circle())
+            .frame(maxWidth: .infinity, minHeight: 56)
             .opacity(enabled ? 1 : 0.55)
             .contentShape(Rectangle())
             .accessibilityLabel(download ? "下载视频" : "分享内容")
@@ -417,15 +430,14 @@ struct RemovalTitle: View {
     var body: some View {
         HStack(alignment: .center, spacing: 9) {
             HomeGlyph(kind: .trash)
-                .fill(Color(white: 0.315), style: FillStyle(eoFill: true))
+                .fill(style: FillStyle(eoFill: true))
                 .frame(width: side, height: side)
-                .padding(8).background(.white, in: Circle())
                 .accessibilityHidden(true)
             Text("删除所有内容")
-                .foregroundStyle(scheme == .dark ? Color(red: 0.85, green: 0.61, blue: 0.62)
-                                  : Color(red: 0.525, green: 0.247, blue: 0.275))
                 .multilineTextAlignment(.center)
         }
+        .foregroundStyle(scheme == .dark ? Color(red: 0.85, green: 0.61, blue: 0.62)
+                         : Color(red: 0.525, green: 0.247, blue: 0.275))
     }
 }
 
@@ -440,20 +452,12 @@ struct FeatureCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if symbol == "square.and.arrow.down" {
-                    HomeGlyph(kind: .download)
-                        .fill(scheme == .dark ? Color.primary : Color(white: 0.315))
-                        .frame(width: iconSize + 4, height: iconSize + 4)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: iconSize, weight: .regular))
-                        .foregroundStyle(.primary.opacity(0.70))
-                }
-            }
-            .frame(height: iconSize + 4)
-            .padding(.bottom, 10)
-            .accessibilityHidden(true)
+            Image(systemName: symbol)
+                .font(.system(size: iconSize, weight: .regular))
+                .foregroundStyle(.primary.opacity(0.70))
+                .frame(height: iconSize + 4)
+                .padding(.bottom, 10)
+                .accessibilityHidden(true)
             HStack(spacing: 5) {
                 Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.85))
                 Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
