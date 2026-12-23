@@ -333,10 +333,10 @@ public class ScreenTest {
             recent.getPaint().getTextBounds("最",0,1,glyph);
             assertEquals(a.dp(2)+8+a.dp(1),recent.getX()+glyph.left,0.5f);
             View recentArrow=((ViewGroup)recent.getParent()).getChildAt(1);
-            assertEquals(recent.getTextSize()*.4f,recentArrow.getHeight(),0.5f);
+            assertEquals(recent.getTextSize()*.48f,recentArrow.getHeight(),0.5f);
             recent.getPaint().getTextBounds("最近保存",0,4,glyph);
             float center=recent.getY()+(glyph.isEmpty()?recent.getHeight()/2f:recent.getBaseline()+glyph.exactCenterY());
-            assertEquals(center,recentArrow.getY()+recentArrow.getHeight()/2f,1f);
+            assertEquals(center+a.dp(1),recentArrow.getY()+recentArrow.getHeight()/2f,0.01f);
             TextView removal=(TextView)find(a.body,"删除所有内容");
             View trash=((ViewGroup)removal.getParent()).getChildAt(0);
             assertEquals(recent.getTextSize(),removal.getTextSize(),0.5f);

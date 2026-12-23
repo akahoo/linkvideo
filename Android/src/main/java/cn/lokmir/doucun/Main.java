@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.25  ·  Build 41\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.26  ·  Build 42\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -537,7 +537,7 @@ public class Main extends Activity {
             recentLink.addView(recentTitle);
             ImageView arrow=new ImageView(this);
             arrow.setImageResource(R.drawable.recent_chevron);
-            int arrowHeight=Math.round(recentTitle.getTextSize()*.4f);
+            int arrowHeight=Math.round(recentTitle.getTextSize()*.48f);
             LinearLayout.LayoutParams arrowParams=lp(Math.round(arrowHeight*.8f),arrowHeight);
             arrowParams.setMarginStart(dp(6));
             recentLink.addView(arrow,arrowParams);
@@ -545,7 +545,8 @@ public class Main extends Activity {
             recentTitle.getPaint().getTextBounds("最近保存",0,4,titleBounds);
             recentLink.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
                 float center=recentTitle.getTop()+recentTitle.getBaseline()+titleBounds.exactCenterY();
-                if(!titleBounds.isEmpty())arrow.setTranslationY(center-arrow.getTop()-arrow.getHeight()/2f);
+                if(titleBounds.isEmpty())center=recentTitle.getTop()+recentTitle.getHeight()/2f;
+                arrow.setTranslationY(center+dp(1)-arrow.getTop()-arrow.getHeight()/2f);
             });
             click(recentLink,()->share(null));
             panel.addView(recentLink,-1,-2);
