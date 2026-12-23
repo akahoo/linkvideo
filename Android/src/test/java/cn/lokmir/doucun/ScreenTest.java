@@ -346,7 +346,11 @@ public class ScreenTest {
                 TextView caption=(TextView)((ViewGroup)icon.getParent()).getChildAt(1);
                 assertEquals(expected,caption.getText().toString());
                 assertTrue(caption.isClickable());
-                assertTrue(caption.getTop()>=icon.getBottom());
+                assertEquals(a.dp(7),caption.getTop()-icon.getBottom()+icon.getPaddingBottom());
+                assertEquals(icon.getLeft(),caption.getLeft());
+                assertEquals(icon.getWidth(),caption.getWidth());
+                int center=action.getLeft()+icon.getLeft()+icon.getWidth()/2;
+                assertTrue(Math.abs(Math.abs(center-strip.getWidth()/2)-a.dp(40))<=2);
                 assertEquals(Gravity.CENTER,caption.getGravity() & Gravity.CENTER);
                 assertNotNull(icon.getDrawable());assertTrue(icon.isClickable());
                 assertEquals(a.dp(48),icon.getHeight());

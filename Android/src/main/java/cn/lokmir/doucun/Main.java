@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.14  ·  Build 30\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.15  ·  Build 31\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -414,8 +414,10 @@ public class Main extends Activity {
     }
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(0,dp(6),0,dp(6));
+        box.setGravity(download?Gravity.END:Gravity.START);
+        int width=Math.max(dp(48),sp(30));
+        int inset=Math.max(0,(dp(80)-width)/2);
+        box.setPaddingRelative(download?0:inset,0,download?inset:0,dp(16));
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
         button.setBackground(null);
@@ -423,22 +425,22 @@ public class Main extends Activity {
         String title=download?"保存":"分享";
         button.setContentDescription(title);
         button.setTag(download?"下载视频":"分享内容");
-        int diameter=dp(48), gap=diameter-dp(20);
-        button.setPadding(gap/2,gap/2,gap-gap/2,gap-gap/2);
+        int diameter=dp(48), gap=width-dp(20);
+        button.setPadding(gap/2,diameter-dp(20)-dp(7),gap-gap/2,dp(7));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setElevation(0);
         button.setOnClickListener(v->run.run());
         button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,new InsetDrawable(shape(Color.WHITE,20),dp(4))));
         box.setOnClickListener(v->button.performClick());
         box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        box.addView(button,diameter,diameter);
+        box.addView(button,width,diameter);
         TextView caption=label(title,13,ink,false);
         caption.setGravity(Gravity.CENTER);
         caption.setIncludeFontPadding(false);
-        caption.setPadding(0,dp(2),0,dp(4));
+        caption.setTextSize(12.5f);
         caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         caption.setOnClickListener(v->button.performClick());
-        box.addView(caption,LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);
+        box.addView(caption,width,LinearLayout.LayoutParams.WRAP_CONTENT);
         return box;
     }
     View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 主题色":details[i],()->show(topics[i]));}
@@ -451,13 +453,12 @@ public class Main extends Activity {
         }
         click(box,run);return box;
     }
-    LinearLayout pair(View a,View b){
+    void pair(View a,View b){
         LinearLayout r=row();r.setBaselineAligned(false);
         r.addView(a,new LinearLayout.LayoutParams(0,-2,1));
         r.addView(new Space(this),dp(12),1);
         r.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         add(r,12);
-        return r;
     }
     void progressAction(){
         if(Transfer.busy){controls();return;}
@@ -505,7 +506,11 @@ public class Main extends Activity {
         });
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        LinearLayout actions=pair(homeAction(true,this::save),homeAction(false,()->share(null)));
+        LinearLayout actions=row();
+        actions.setBaselineAligned(false);
+        actions.addView(homeAction(true,this::save),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(homeAction(false,()->share(null)),new LinearLayout.LayoutParams(0,-2,1));
+        add(actions,12);
         actions.setBackground(shape(card,999));
         actions.setClipToOutline(true);
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
