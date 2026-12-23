@@ -406,15 +406,20 @@ struct HomeActionCard: View {
     let palette: Palette
     @Environment(\.isEnabled) private var enabled
     var body: some View {
-        HomeGlyph(kind: download ? .download : .share)
-            .fill(palette.foreground)
-            .frame(width: 20, height: 20)
-            .frame(width: 40, height: 40)
-            .background(palette.button, in: Circle())
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .opacity(enabled ? 1 : 0.55)
-            .contentShape(Rectangle())
-            .accessibilityLabel(download ? "下载视频" : "分享内容")
+        VStack(spacing: 6) {
+            HomeGlyph(kind: download ? .download : .share)
+                .fill(palette.foreground)
+                .frame(width: 20, height: 20)
+                .frame(width: 40, height: 40)
+                .background(palette.button, in: Circle())
+            Text(download ? "保存" : "分享")
+                .font(.footnote)
+                .foregroundStyle(.primary)
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .opacity(enabled ? 1 : 0.55)
+        .contentShape(Rectangle())
     }
 }
 
