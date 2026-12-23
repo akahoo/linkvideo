@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    @ScaledMetric(relativeTo: .headline) private var homeLabelSize: CGFloat = 46.0 / 3.0
+    @ScaledMetric(relativeTo: .body) private var pasteBaseSize: CGFloat = 17
+    // 「最」的左侧留白在 46 px 字号下为 2 px。只移动标题内容，保留整行点击区域。
+    private var recentInkInset: CGFloat { homeLabelSize * 2 / 46 }
+
     @StateObject private var store = AppServices.shared.store
     @StateObject private var browser = AppServices.shared.browser
     @StateObject private var clipboard = ClipboardController()
@@ -208,7 +213,11 @@ struct ContentView: View {
                     if store.input.isEmpty {
                         PasteButton(payloadType: String.self) { strings in
                             acceptPaste(strings.joined(separator: " "))
-                        }.labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small).tint(palette.accent(.light))
+                        }
+                        .labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small)
+                        .tint(palette.accent(.light))
+                        // 原生粘贴控件使用系统正文字号，等比缩放以保留系统粘贴授权。
+                        .scaleEffect(homeLabelSize / pasteBaseSize, anchor: .trailing)
                     } else {
                         Button { store.input = ""; editing = true } label: {
                             Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -290,9 +299,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.15 · Build 67.1 · 兼容版")
+                            Text("DouCun 3.8.16 · Build 68.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.15 · Build 67")
+                            Text("DouCun 3.8.16 · Build 68")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -459,7 +468,9 @@ struct ContentView: View {
                 HStack {
                     if store.removingDownloads { ProgressView() }
                     RemovalTitle()
-                }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .font(.system(size: homeLabelSize, weight: .medium))
+                .frame(maxWidth: .infinity, minHeight: 48)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                     .contentShape(Capsule())
             }
@@ -474,18 +485,17 @@ struct ContentView: View {
         }
     }
 
-    @ScaledMetric(relativeTo: .headline) private var recentTitleSize: CGFloat = 46.0 / 3.0
-
     private var recentSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Button { editing = false; openSharing() } label: {
                     HStack(alignment: .center, spacing: 6) {
                         Text("最近保存")
-                            .font(.system(size: recentTitleSize, weight: .semibold))
+                            .font(.system(size: homeLabelSize, weight: .semibold))
                             .foregroundStyle(Color.primary)
                         RecentChevron()
                     }
+                    .offset(x: -recentInkInset)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }

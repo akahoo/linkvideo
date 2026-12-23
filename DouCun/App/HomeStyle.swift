@@ -407,24 +407,18 @@ struct HomeActionCard: View {
     let palette: Palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .footnote) private var captionSize: CGFloat = 12.5
-    private var alignment: Alignment {
-        if typeSize >= .xxLarge { return .center }
-        return download ? .trailing : .leading
-    }
     var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 6) {
             HomeGlyph(kind: download ? .download : .share)
                 .fill(palette.accent(scheme))
                 .frame(width: 20, height: 20)
+                .frame(width: 40, height: 40)
             Text(download ? "保存" : "分享")
-                .font(.system(size: captionSize))
+                .font(.footnote)
                 .foregroundStyle(.primary)
         }
-        .padding(.vertical, 14)
-        .frame(minWidth: 66)
-        .frame(maxWidth: .infinity, alignment: alignment)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
         .opacity(enabled ? 1 : 0.55)
         .contentShape(Rectangle())
     }
