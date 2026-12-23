@@ -42,8 +42,8 @@ public class Main extends Activity {
     int httpStatus;
     boolean failed;
 
-    final String[] topics={"保存设置","实况照片","外观与反馈","最近保存","故障记录","使用与隐私"};
-    final String[] details={"自动下载、相册与重复提醒","保存动态片段","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
+    final String[] topics={"保存设置","外观与反馈","最近保存","故障记录","使用与隐私"};
+    final String[] details={"手机相册与实况照片","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     // Indices 0–2 are persisted by older versions.
     static final int DEFAULT_TONE=3;
     int themeColor,themeInk;
@@ -62,7 +62,7 @@ public class Main extends Activity {
     int step;
     boolean awaiting,queueWx;
     long clipStamp;
-    boolean deferred,refreshing;
+    boolean refreshing;
     Runnable refreshGallery;
     String resolutionStatus="";
     boolean manualPage;
@@ -141,14 +141,10 @@ public class Main extends Activity {
         if(removing)return;
         if(!resumed||isFinishing()||isDestroyed()||!foregroundWindow())return;
         if(checkClip){
-            checkClip=false;deferred=db.on("auto");recoverOnReturn=!Transfer.busy&&pending();
-        }
-        if(deferred){
-            deferred=false;
-            if(db.on("auto")){
-                ClipData clip=readClip();
-                if(clip!=null)inspectCopy(Parser.link(clipText(clip)),clip.getDescription().getTimestamp());
-            }
+            checkClip=false;
+            recoverOnReturn=!Transfer.busy&&pending();
+            ClipData clip=readClip();
+            if(clip!=null)inspectCopy(Parser.link(clipText(clip)),clip.getDescription().getTimestamp());
         }
         if(loading||Transfer.busy||choosingDuplicate)return;
         if(Transfer.refreshVideo&&pending()){update.run();return;}
@@ -261,22 +257,15 @@ public class Main extends Activity {
     void incoming(Intent i){
         if(Intent.ACTION_SEND.equals(i.getAction())){
             String s=i.getStringExtra(Intent.EXTRA_TEXT);i.setAction(null);
-            if(s!=null&&(Transfer.busy||loading||pending()||choosingDuplicate||downloads.count()>0||db.on("auto"))){
+            if(s!=null){
                 String link=Parser.link(s);
                 if(link==null){toast("请分享一条抖音作品链接");return;}
                 enqueue(link);host.post(this::drain);return;
-            }
-            if(s!=null){
-                show("主页");input.setText(s);lastClip=Parser.link(s);
             }
         }
     }
     protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
     protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
-    protected void onStop(){
-        if(Transfer.busy&&!Transfer.stop&&!db.on("background")&&!isChangingConfigurations())Transfer.halt(false);
-        super.onStop();
-    }
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
         if(focus)drain();
@@ -394,7 +383,8 @@ public class Main extends Activity {
             case "分享": gallery(title);break;
             case "设置":
                 add(label(" 设置",18,ink,true),14);
-                for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
+                pair(tile(0),null);
+                for(int i=1;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):null);
                 centered("DouCun Android 1.8.10  ·  Build 26\n版权所有@lokmir");break;
             default: settings(name);
         }
@@ -442,7 +432,7 @@ public class Main extends Activity {
         box.addView(button,diameter,diameter);
         return box;
     }
-    View tile(int i){return tile(i,topics[i],i==2?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
+    View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
@@ -514,7 +504,7 @@ public class Main extends Activity {
         if(!warning.isEmpty())note(warning);
         queueButton=action("下载队列",this::manageDownloads);
         queueButton.setBackground(shape(card,16));add(queueButton,6);queueStatus();
-        if(checkClip||deferred||downloads.count()>0)host.post(this::drain);
+        if(checkClip||downloads.count()>0)host.post(this::drain);
         if(db.on("history")){
             LinearLayout recentLink=row();
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -627,7 +617,6 @@ public class Main extends Activity {
         s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         s.setOnCheckedChangeListener((b,value)->{
             db.p.edit().putBoolean(key,value).apply();
-            if(value&&(key.equals("notify")||key.equals("progress")))permission();
         });add(s,9);
     }
     void permission(){
@@ -721,17 +710,8 @@ public class Main extends Activity {
     void settings(String name){
         switch(name){
             case "保存设置":
-                toggle("回到 App 时自动下载","auto");
                 toggle("下载视频自动存入手机相册","autoAlbumVideos");
                 note("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。");
-                toggle("重复保存提醒","ask");note("每次切回 App 时，在设置、分享和预览页也会检查新复制的抖音链接。关闭重复提醒后会跳过已缓存项目。");
-                add(label(" 下载与提醒",15,sub,true),24);toggle("后台下载","background");toggle("通知栏与锁屏进度","progress");toggle("保存完成通知","notify");
-                toggle("智能 DNS 容灾","smartDns");
-                note("原生请求优先使用系统 DNS，解析失败时通过 HTTPS 向阿里公共 DNS、腾讯 DNSPod 查询域名。不会更改手机设置。");
-                if(db.on("logs")&&db.p.contains("dnsResult"))note("上次解析 · "+db.p.getString("dnsResult",""));
-                option("系统通知设置","",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())));
-                note("网页解析期间请保持前台。后台下载需要显示服务通知，省电策略可能中断任务。");break;
-            case "实况照片":
                 toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
             case "外观与反馈":
@@ -983,7 +963,7 @@ public class Main extends Activity {
         }
         for(int i=0;i<tasks.length();i++)if(!known.contains(key+"."+tasks.optJSONObject(i).optString("id")))fresh.put(tasks.opt(i));
         displayStatus("");
-        if(!queuedPage&&fresh.length()<tasks.length()&&db.on("ask")){
+        if(!queuedPage&&fresh.length()<tasks.length()){
             choosingDuplicate=true;
             dialog("已有保存记录").setMessage("有 "+(tasks.length()-fresh.length())+" 项曾经保存过。")
                 .setPositiveButton("重新保存全部",(d,i)->start(tasks,key,ua,url))
@@ -996,7 +976,7 @@ public class Main extends Activity {
     }
     void start(JSONArray plan,String key,String ua,String url,int used){
         if(plan.length()==0){displayStatus("已跳过重复项目");finishPageTask(false);return;}
-        if(db.on("notify")&&!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
+        if(!db.p.getBoolean("asked",false)){db.p.edit().putBoolean("asked",true).apply();permission();}
         retry=lastClip;
         if(manualPage){
             if(input!=null)input.setText("");

@@ -37,7 +37,6 @@ public class Transfer extends Service {
     static String work,agent,referer;
     Store db;
     NotificationManager nm;
-    boolean background;
     long sample,bytes;
     int number,total;
     static void refresh(){
@@ -56,7 +55,7 @@ public class Transfer extends Service {
         new Store(a).checkpoint(all,key,page,"running",original);
         Intent i=new Intent(a,Transfer.class);
         try{
-            if(new Store(a).on("background"))a.startForegroundService(i);else a.startService(i);
+            a.startForegroundService(i);
         }catch(Exception e){busy=false;status="无法启动下载，请保持应用在前台并重试";}
         refresh();
     }
@@ -67,7 +66,7 @@ public class Transfer extends Service {
             .setSmallIcon(done?android.R.drawable.stat_sys_download_done:android.R.drawable.stat_sys_download)
             .setContentTitle("DouCun").setContentText(text).setContentIntent(open).setOnlyAlertOnce(true)
             .setAutoCancel(done).setOngoing(!done);
-        if(!done && db.on("progress"))b.setProgress(total,number-1,false);
+        if(!done)b.setProgress(total,number-1,false);
         return b.build();
     }
     public int onStartCommand(Intent intent,int flags,int id){
@@ -76,11 +75,10 @@ public class Transfer extends Service {
         nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("progress","下载进度",NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel("result","保存结果",NotificationManager.IMPORTANCE_DEFAULT));
-        background=db.on("background");
         pairedId=null;pairedAttempts=0;separateMotion=exported=exportFailures=0;number=1;total=pending.length();
-        try{if(background)startForeground(1,notice("正在保存作品",false));}
+        try{startForeground(1,notice("正在保存作品",false));}
         catch(RuntimeException e){
-            busy=false;status="后台服务受限，请关闭后台下载后继续";db.checkpoint(all,work,referer,"paused");
+            busy=false;status="后台服务受限，请检查系统后台权限后重试";db.checkpoint(all,work,referer,"paused");
             stopSelf(id);refresh();return START_NOT_STICKY;
         }
         new Thread(()->{
@@ -117,7 +115,7 @@ public class Transfer extends Service {
                     db.fail(Tasks.label(task.optString("id"))+" · "+error+pageReport
                         +"\n备用地址 "+Math.max(0,task.optJSONArray("urls")==null?0:task.optJSONArray("urls").length()-1)
                         +" · "+(task.optBoolean("renewed")?"已刷新":refreshVideo?"准备刷新":"常规下载")
-                        +" · 后台服务 "+(background?"开":"关")+trace.summary());
+                        +" · 后台服务 开"+trace.summary());
                 }
             }
             ahead.close();
@@ -129,8 +127,8 @@ public class Transfer extends Service {
                 +(exportFailures>0?" · "+exportFailures+" 个视频未存入相册，请检查空间和权限后在分享页手动保存":"")
                 +(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
-                if(background)stopForeground(STOP_FOREGROUND_REMOVE);
-                try{if(!refreshVideo&&db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                try{if(!refreshVideo&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
                 status=result;all=null;pending=null;referer=null;busy=false;
                 MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                 stopSelf(id);refresh();
@@ -444,7 +442,7 @@ public class Transfer extends Service {
                             status=String.format(Locale.CHINA,"正在保存 %d/%d · %.1f MB/s",number,total,bytes*1000.0/(now-sample)/1048576)
                                 +(len>0?" · "+count*100/len+"%":"");
                             sample=now;bytes=0;
-                            if(background&&db.on("progress"))nm.notify(1,notice(status,false));
+                            nm.notify(1,notice(status,false));
                             refresh();
                         }
                     }

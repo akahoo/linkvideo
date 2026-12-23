@@ -118,12 +118,10 @@ public class ScreenTest {
             assertEquals(1,a.selected.size());
         }
     }
-    @Test public void returningNeedsFocusAndAutomaticDownloads(){
+    @Test public void returningNeedsFocusAndIgnoresLegacyOffSwitch(){
         try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
             ReturningActivity a=controller.get();
             a.show("设置");a.db.p.edit().putBoolean("auto",false).apply();
-            a.returned("https://v.douyin.com/First/");assertEquals(0,a.reads);
-            a.db.p.edit().putBoolean("auto",true).apply();
             a.focused=false;a.checkClip=true;a.drain();assertEquals(0,a.reads);
             a.focused=true;a.resumed=false;a.drain();assertEquals(0,a.reads);
             a.resumed=true;a.returned("普通文本");assertTrue(a.started.isEmpty());
@@ -335,9 +333,10 @@ public class ScreenTest {
                 assertEquals(a.dp(55),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
                 assertEquals(a.dp(55),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
             }
-            String[] check={"回到 App 时自动下载","同时保存动态片段","显示模式","显示最近保存","自动记录失败","设置软件权限"};
+            String[] check={"下载视频自动存入手机相册","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
                 a.show("设置");layout(a);
+                assertNull(find(a.body,"实况照片 ›"));
                 View tile=(View)find(a.body,a.topics[n]+" ›").getParent();
                 assertTrue(tile.getHeight()>=a.dp(140)&&tile.getWidth()>0);
                 assertTrue(tile.performClick());layout(a);
@@ -345,13 +344,19 @@ public class ScreenTest {
                 assertTrue(find(a.body,check[n]).getHeight()>0);
             }
             a.show("保存设置");
+            for(String option:new String[]{"同时保存动态片段","优先合成动态照片","动态 WebP 转 GIF"})
+                assertNotNull(find(a.body,option));
             assertNull(find(a.body,"自动归类到 DouCun 相簿"));
             assertNull(find(a.body,"自动将保存到手机"));
             assertTrue(new Store(a).on("autoAlbumVideos"));
             find(a.body,"下载视频自动存入手机相册").performClick();
             assertFalse(new Store(a).on("autoAlbumVideos"));
-            find(a.body,"回到 App 时自动下载").performClick();
-            assertFalse(new Store(a).on("auto"));
+            assertNull(find(a.body,"回到 App 时自动下载"));
+            assertNull(find(a.body,"重复保存提醒"));
+            assertNull(find(a.body,"智能 DNS 容灾"));
+            for(String hidden:new String[]{"后台下载","通知栏与锁屏进度","保存完成通知","系统通知设置","网页解析期间请保持前台"})
+                assertNull(find(a.body,hidden));
+            assertNull(find(a.body,"原生请求优先使用系统 DNS"));
         }
     }
 }

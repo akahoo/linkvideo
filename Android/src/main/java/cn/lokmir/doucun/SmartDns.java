@@ -45,7 +45,7 @@ final class SmartDns {
 
     // The original URL supplies Host, SNI and the certificate name. Do not substitute an IP.
     static HttpURLConnection open(URL url,Store db)throws IOException{
-        if(db==null||!db.on("smartDns"))return (HttpURLConnection)url.openConnection();
+        if(db==null)return (HttpURLConnection)url.openConnection();
         if(!url.getProtocol().equals("https"))throw new ProtocolException("只支持 HTTPS");
         return new Connection(url,db);
     }
@@ -60,7 +60,7 @@ final class SmartDns {
             try{return Dns.SYSTEM.lookup(host);}
             catch(UnknownHostException original){
                 // Do not reroute the user's proxy or an unrelated host.
-                if(cancelled||!db.on("smartDns")||!url.getHost().equalsIgnoreCase(host))throw original;
+                if(cancelled||!url.getHost().equalsIgnoreCase(host))throw original;
                 long start=System.nanoTime();
                 boolean success=false;
                 try{
