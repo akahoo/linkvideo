@@ -115,6 +115,12 @@ public class MediaCacheTest {
         assertEquals(1,library.deletes);assertFalse(file.exists());
         assertEquals(0,db.array("recent").length());assertEquals(1,db.array("saved").length());
     }
+    @Test public void notificationCountsOnlyActualAlbumWrites(){
+        assertEquals("已存入 App 3 项",Transfer.notificationMessage(3,0));
+        assertEquals("已存入 App 3 项，已存入本地相册 2 项",Transfer.notificationMessage(3,2));
+        assertEquals("已存入 App 1 项，已存入本地相册 1 项",Transfer.notificationMessage(1,1));
+        assertEquals("未存入APP",Transfer.notificationMessage(0,0));
+    }
     @Test public void messageUsesActualAlbumWrites(){
         assertEquals("已存入APP",Transfer.saveMessage(2,0));
         assertEquals("已存入APP，已存入本地相册",Transfer.saveMessage(1,1));

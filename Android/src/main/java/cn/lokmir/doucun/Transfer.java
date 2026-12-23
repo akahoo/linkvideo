@@ -30,6 +30,10 @@ public class Transfer extends Service {
         if(written==0)return "已存入APP";
         return "已存入APP，已存入本地相册"+(saved==written?"":" "+written+" 项");
     }
+    static String notificationMessage(int saved,int written){
+        if(saved<=0)return "未存入APP";
+        return "已存入 App "+saved+" 项"+(written>0?"，已存入本地相册 "+written+" 项":"");
+    }
     int fileAttempts;
     String pairedId;
     int pairedAttempts;
@@ -80,6 +84,7 @@ public class Transfer extends Service {
             .setContentTitle("DouCun").setContentText(text).setContentIntent(open).setOnlyAlertOnce(true)
             .setAutoCancel(done).setOngoing(!done);
         if(!done)b.setProgress(total,number-1,false);
+        else b.setStyle(new Notification.BigTextStyle().bigText(text));
         return b.build();
     }
     public int onStartCommand(Intent intent,int flags,int id){
@@ -135,12 +140,14 @@ public class Transfer extends Service {
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
-            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+saveMessage(ok,exported)
-                +(exportFailures>0?" · "+exportFailures+" 项未存入相册，请检查空间和权限后在分享页手动保存":"")
+            String prefix=(stop?(discard?"已取消 · ":"已暂停 · "):"");
+            String detail=(exportFailures>0?" · "+exportFailures+" 项未存入相册，请检查空间和权限后在分享页手动保存":"")
                 +(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
+            String result=prefix+saveMessage(ok,exported)+detail;
+            String notification=prefix+notificationMessage(ok,exported)+detail;
             new Handler(Looper.getMainLooper()).post(()->{
                 stopForeground(STOP_FOREGROUND_REMOVE);
-                try{if(!refreshVideo&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
+                try{if(!refreshVideo&&nm.areNotificationsEnabled())nm.notify(2,notice(notification,true));}catch(RuntimeException ignored){}
                 status=result;all=null;pending=null;referer=null;busy=false;
                 MediaCache.maintenance.execute(()->new MediaCache(db).sweep(false,false,System.currentTimeMillis()));
                 stopSelf(id);refresh();
