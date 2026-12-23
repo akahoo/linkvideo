@@ -344,7 +344,7 @@ public class Main extends Activity {
         LinearLayout head=row();head.setPadding(dp(18),dp(3),dp(16),dp(3));
         boolean top=name.equals("主页")||name.equals("设置");
         if(top){
-            ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);icon.setBackground(shape(name.equals("主页")?Color.BLACK:Color.WHITE,18));
+            ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);icon.setBackground(shape(Color.BLACK,18));
             icon.setClipToOutline(true);head.addView(icon,dp(30),dp(30));
         }else head.addView(action(name.equals("分享")?"取消":"‹ 返回",this::onBackPressed));
         TextView title=label(top?"  DouCun":name,18,ink,true);
@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.23  ·  Build 39\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.24  ·  Build 40\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
