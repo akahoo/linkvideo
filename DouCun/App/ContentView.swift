@@ -299,9 +299,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.18 · Build 70.1 · 兼容版")
+                            Text("DouCun 3.8.19 · Build 71.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.18 · Build 70")
+                            Text("DouCun 3.8.19 · Build 71")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -324,7 +324,7 @@ struct ContentView: View {
                 Section {
                     Toggle(isOn: $autoAlbumVideos) { SettingLabel("下载视频自动存入手机相册", "photo.on.rectangle") }
                 } footer: {
-                    Text("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。")
+                    Text("开启后，下载或重新下载视频时会尝试存入相册。关闭后仅存入 App。已有缓存可在分享页手动保存。")
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
@@ -493,9 +493,9 @@ struct ContentView: View {
                         Text("最近保存")
                             .font(.system(size: homeLabelSize, weight: .semibold))
                             .foregroundStyle(Color.primary)
-                        RecentChevron()
+                        RecentChevron(height: homeLabelSize / 3)
                     }
-                    .offset(x: 8 / displayScale - recentInkInset)
+                    .offset(x: 8 / displayScale + 1 - recentInkInset)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -531,7 +531,12 @@ struct ContentView: View {
                 }
             } else if success {
                 VStack(alignment: .leading, spacing: 6) {
-                    SaveConfirmation(count: store.savedThisOperation)
+                    SaveConfirmation(message: AlbumSavePolicy.saveMessage(
+                        saved: store.savedThisOperation, exported: store.exportedVideos))
+                    if !store.albumWarning.isEmpty {
+                        Label(store.albumWarning, systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
                     if !store.photoOutcome.isEmpty {
                         Text(store.photoOutcome).font(.footnote).foregroundStyle(.secondary)
                     }

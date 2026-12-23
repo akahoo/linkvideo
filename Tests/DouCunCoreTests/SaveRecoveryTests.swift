@@ -4,14 +4,27 @@ import XCTest
 final class SaveRecoveryTests: XCTestCase {
     private let page = URL(string: "https://www.douyin.com/note/123456")!
 
-    func testAutoExportOnlyNewVideos() throws {
+    func testCacheRecordCannotSuppressAlbumRetry() throws {
         var ledger = AlbumSaveLedger()
         let key = "v1:123456:video:1"
-        XCTAssertTrue(ledger.shouldExportVideo(key, enabled: true))
-        XCTAssertFalse(ledger.shouldExportVideo(key, enabled: false))
-        XCTAssertFalse(ledger.shouldExportVideo("v1:123456:image:1", enabled: true))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo(key, enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo(key, enabled: false))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo("v1:123456:image:1", enabled: true))
         ledger.record(key)
-        XCTAssertFalse(ledger.shouldExportVideo(key, enabled: true))
+        XCTAssertTrue(ledger.contains(key))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo(key, enabled: true))
+        XCTAssertTrue(AlbumSavePolicy.shouldExportVideo("v2:123456:video:2", enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo("invalid:video:1", enabled: true))
+        XCTAssertFalse(AlbumSavePolicy.shouldExportVideo(key, enabled: false))
+        let retry = AlbumExport.plan(keys: ["movie"], receipts: [:], present: [], fullAccess: false)
+        XCTAssertEqual(retry.missing, [0])
+    }
+
+    func testConfirmationUsesCommittedAlbumCount() {
+        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 0, exported: 0), "未存入APP")
+        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 3, exported: 0), "已存入APP")
+        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 1, exported: 1), "已存入APP，已存入本地相册")
+        XCTAssertEqual(AlbumSavePolicy.saveMessage(saved: 3, exported: 1), "已存入APP，已存入本地相册 1 个视频")
     }
 
     private func image(_ index: Int, signature: String = "fresh") -> VideoCandidate {

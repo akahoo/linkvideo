@@ -230,7 +230,7 @@ struct GlassActionStyle: ButtonStyle {
 }
 
 struct SaveConfirmation: View {
-    let count: Int
+    let message: String
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -240,7 +240,7 @@ struct SaveConfirmation: View {
                 .scaleEffect(appeared || reduceMotion ? 1 : 0.5)
                 .animation(.spring(response: 0.34, dampingFraction: 0.6), value: appeared)
                 .accessibilityHidden(true)
-            Text("已存入 App · \(count) 项").font(.subheadline.weight(.medium))
+            Text(message).font(.subheadline.weight(.medium))
         }
         .onAppear { appeared = true }
     }
@@ -425,16 +425,16 @@ struct HomeActionCard: View {
 }
 
 struct RecentChevron: View {
-    @ScaledMetric(relativeTo: .headline) private var height: CGFloat = 12
+    let height: CGFloat
     var body: some View {
+        // 圆形线帽各占线宽的一半，计入箭头的总高度。
         Path { path in
-            path.move(to: .zero)
-            path.addLine(to: CGPoint(x: height * 0.46, y: height / 2))
-            path.addLine(to: CGPoint(x: 0, y: height))
+            path.move(to: CGPoint(x: height * 0.1, y: height * 0.1))
+            path.addLine(to: CGPoint(x: height * 0.5, y: height * 0.5))
+            path.addLine(to: CGPoint(x: height * 0.1, y: height * 0.9))
         }
-        .stroke(Color(white: 0.69), style: StrokeStyle(lineWidth: height * 0.18, lineCap: .round, lineJoin: .round))
-        .frame(width: height * 0.46, height: height)
-        .offset(y: height / 12) // 对齐中文标题的视觉中心。
+        .stroke(Color(white: 0.69), style: StrokeStyle(lineWidth: height * 0.2, lineCap: .round, lineJoin: .round))
+        .frame(width: height * 0.6, height: height)
         .accessibilityHidden(true)
     }
 }

@@ -662,8 +662,8 @@ actor AlbumWriter {
         var receipts = UserDefaults.standard.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
         var present = Set<String>()
         let known = keys.flatMap { [$0, $0 + ":clip"] }.compactMap { receipts[$0] }
-        if addOnly {
-            // Automatic exports never restore deleted videos or read the library.
+        if addOnly && !fullAccess {
+            // Without full access a missing asset may simply be hidden. Keep its receipt.
             present.formUnion(known)
         } else if !known.isEmpty {
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: known, options: nil)
