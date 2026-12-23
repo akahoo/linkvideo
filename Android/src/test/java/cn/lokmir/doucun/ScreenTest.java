@@ -328,10 +328,10 @@ public class ScreenTest {
                 ImageButton icon=a.body.findViewWithTag(title);
                 assertEquals(title,icon.getContentDescription());
                 assertNotNull(icon.getDrawable());assertTrue(icon.isClickable());
-                assertEquals(a.dp(100),icon.getHeight());
-                assertEquals(a.dp(100),icon.getWidth());
-                assertEquals(a.dp(55),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
-                assertEquals(a.dp(55),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
+                assertEquals(a.dp(48),icon.getHeight());
+                assertEquals(a.dp(48),icon.getWidth());
+                assertEquals(a.dp(20),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
+                assertEquals(a.dp(20),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
             }
             String[] check={"下载视频自动存入手机相册","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
