@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.26  ·  Build 42\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.27  ·  Build 43\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -546,7 +546,7 @@ public class Main extends Activity {
             recentLink.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
                 float center=recentTitle.getTop()+recentTitle.getBaseline()+titleBounds.exactCenterY();
                 if(titleBounds.isEmpty())center=recentTitle.getTop()+recentTitle.getHeight()/2f;
-                arrow.setTranslationY(center+dp(1)-arrow.getTop()-arrow.getHeight()/2f);
+                arrow.setTranslationY(center+dp(1)+1-arrow.getTop()-arrow.getHeight()/2f);
             });
             click(recentLink,()->share(null));
             panel.addView(recentLink,-1,-2);
