@@ -390,7 +390,7 @@ struct RecentRow: View {
     var swipe: ShareSwipe? = nil
     let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
-    @AppStorage("palette") private var palette = Palette.aqua
+    @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewID: String?
     @State private var previewData: Data?
@@ -790,7 +790,7 @@ struct RecentSharing: View {
     @StateObject private var swipe = ShareSwipe()
     @Environment(\.colorScheme) private var shareScheme
     @State private var refreshPending = false
-    @AppStorage("palette") private var palette = Palette.aqua
+    @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.dismiss) private var dismiss
     @State private var videoPreview: RecentSaves.Entry?
     @State private var selected: [String]

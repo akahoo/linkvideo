@@ -13,7 +13,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("appearance") private var appearance = 0
-    @AppStorage("palette") private var palette = Palette.aqua
+    @AppStorage("palette") private var palette = Palette.defaultTheme
     @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
     @AppStorage("preferLive") private var preferLive = true
     @AppStorage("historyEnabled") private var historyEnabled = true
@@ -226,7 +226,7 @@ struct ContentView: View {
                 if let warning = store.inputWarning {
                     Label(warning, systemImage: "exclamationmark.circle").font(.footnote)
                 }
-                FeatureGrid(single: false) {
+                FeatureGrid {
                     Button {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
@@ -279,14 +279,8 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("设置").font(.headline).padding(.leading, 8).accessibilityAddTraits(.isHeader)
-                        FeatureGrid(single: true) {
-                            NavigationLink(value: SettingsTopic.saving) {
-                                FeatureCard(symbol: SettingsTopic.saving.symbol, title: SettingsTopic.saving.rawValue,
-                                            detail: SettingsTopic.saving.summary)
-                            }
-                        }
                         FeatureGrid {
-                            ForEach(SettingsTopic.allCases.filter { $0 != .saving }) { topic in
+                            ForEach(SettingsTopic.allCases) { topic in
                                 NavigationLink(value: topic) {
                                     FeatureCard(symbol: topic.symbol, title: topic.rawValue,
                                                 detail: topic == .appearance ? palette.displayName + " · 主题色" : topic.summary)
@@ -295,9 +289,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.12 · Build 64.1 · 兼容版")
+                            Text("DouCun 3.8.13 · Build 65.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.12 · Build 64")
+                            Text("DouCun 3.8.13 · Build 65")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -464,9 +458,15 @@ struct ContentView: View {
                 HStack {
                     if store.removingDownloads { ProgressView() }
                     RemovalTitle()
-                }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
+                }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
             .disabled(store.busy || store.hasPendingSave || clipboard.checking)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         } footer: {
             Text("同时删除 App 缓存和手机相册中的下载内容")
                 .multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -475,28 +475,34 @@ struct ContentView: View {
 
     private var recentSection: some View {
         Section {
-            if store.recent.entries.isEmpty {
-                Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
-                    .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
-            } else {
-                RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
-                    videoPreview = item
-                }) { openSharing($0) }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-        } header: {
-            Button { editing = false; openSharing() } label: {
-                HStack(spacing: 6) {
-                    Text("最近保存").font(.headline).foregroundStyle(Color.primary)
-                    RecentChevron()
+            VStack(alignment: .leading, spacing: 6) {
+                Button { editing = false; openSharing() } label: {
+                    HStack(spacing: 6) {
+                        Text("最近保存").font(.headline).foregroundStyle(Color.primary)
+                        RecentChevron()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain).textCase(nil).accessibilityLabel("最近保存")
+                .accessibilityHint("进入多选页，保存、删除或分享")
+                if store.recent.entries.isEmpty {
+                    Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
+                } else {
+                    RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
+                        videoPreview = item
+                    }) { openSharing($0) }
+                }
             }
-            .buttonStyle(.plain).textCase(nil).accessibilityLabel("最近保存")
-            .accessibilityHint("进入多选页，保存、删除或分享")
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+            .background(Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 

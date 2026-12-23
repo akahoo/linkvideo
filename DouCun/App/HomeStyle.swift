@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Palette: String, CaseIterable {
     // Keep existing AppStorage keys when changing the visible palette.
+    static let defaultTheme = Palette.hermes
     case aqua = "水漾蓝"
     case hermes = "爱马仕橙"
     case haze = "雾霾蓝"
@@ -246,7 +247,7 @@ struct SaveConfirmation: View {
 }
 
 struct ThemeWash: View {
-    @AppStorage("palette") private var palette = Palette.aqua
+    @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -416,10 +417,11 @@ struct HomeActionCard: View {
                 .font(.footnote)
                 .foregroundStyle(.primary)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .opacity(enabled ? 1 : 0.55)
-        .contentShape(Rectangle())
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+        .contentShape(Capsule())
     }
 }
 
@@ -494,11 +496,10 @@ struct FeatureCard: View {
 
 struct FeatureGrid<Items: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    var single: Bool = false
     @ViewBuilder var items: () -> Items
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
-                                 count: single || typeSize >= .xxLarge ? 1 : 2), spacing: 14) {
+                                 count: typeSize >= .xxLarge ? 1 : 2), spacing: 14) {
             items()
         }.buttonStyle(.plain)
     }
