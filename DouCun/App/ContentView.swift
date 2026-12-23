@@ -290,9 +290,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.14 · Build 66.1 · 兼容版")
+                            Text("DouCun 3.8.15 · Build 67.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.14 · Build 66")
+                            Text("DouCun 3.8.15 · Build 67")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -474,15 +474,18 @@ struct ContentView: View {
         }
     }
 
+    @ScaledMetric(relativeTo: .headline) private var recentTitleSize: CGFloat = 46.0 / 3.0
+
     private var recentSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Button { editing = false; openSharing() } label: {
                     HStack(alignment: .center, spacing: 6) {
-                        Text("最近保存").font(.headline).foregroundStyle(Color.primary)
+                        Text("最近保存")
+                            .font(.system(size: recentTitleSize, weight: .semibold))
+                            .foregroundStyle(Color.primary)
                         RecentChevron()
                     }
-                    .padding(.leading, 4)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
