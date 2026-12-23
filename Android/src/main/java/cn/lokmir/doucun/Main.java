@@ -405,7 +405,7 @@ public class Main extends Activity {
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
         pair(tile(0,"下载视频","",this::save),
-            tile(7,"分享",recent.length()>0?"保存到本地或分享原文件":"下载后可选取作品",()->share(null)));
+            tile(7,"分享","",()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
