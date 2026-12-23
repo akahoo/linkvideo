@@ -1,6 +1,6 @@
-# 更新到 DouCun 3.8.22 / build 74
+# 更新到 DouCun 3.8.23 / build 75
 
-安装包：`DouCun-v74-unsigned.ipa`，未签名。本机构建目录为 `dist/v3.8.22-build74`。
+安装包：`DouCun-v75-unsigned.ipa`，未签名。本机构建目录为 `dist/v3.8.23-build75`。
 
 ## 下载与保存
 
@@ -37,7 +37,7 @@
 1. 在原来使用的 Sideloadly 等签名工具中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 完成签名并覆盖安装，保留手机上现有应用。
-4. 打开右上角设置，在底部确认 **DouCun 3.8.22 · Build 74**。
+4. 打开右上角设置，在底部确认 **DouCun 3.8.23 · Build 75**。
 
 内部 Bundle ID 沿用 com.personal.LinkVideo，以保留旧版安装和保存记录。图标为原版黑底白色 DC。
 

@@ -267,6 +267,7 @@ struct ThemeWash: View {
 }
 
 struct DouCunMasthead<Accessory: View>: View {
+    var logoBorder: Color = .white
     @ViewBuilder var accessory: () -> Accessory
     var body: some View {
         VStack(spacing: 0) {
@@ -280,7 +281,7 @@ struct DouCunMasthead<Accessory: View>: View {
                     }
                 }
                 .frame(width: 28, height: 28).clipShape(Circle())
-                .overlay(Circle().stroke(.white, lineWidth: 3))
+                .overlay(Circle().stroke(logoBorder, lineWidth: 3))
                 .frame(width: 32, height: 32).accessibilityHidden(true)
                 Text("DouCun").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
