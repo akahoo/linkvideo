@@ -326,7 +326,10 @@ public class ScreenTest {
                 ImageButton icon=a.body.findViewWithTag(title);
                 assertEquals(title,icon.getContentDescription());
                 assertNotNull(icon.getDrawable());assertTrue(icon.isClickable());
-                assertTrue(icon.getHeight()==a.dp(48)&&icon.getWidth()==icon.getHeight());
+                assertEquals(a.dp(100),icon.getHeight());
+                assertEquals(a.dp(100),icon.getWidth());
+                assertEquals(a.dp(55),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
+                assertEquals(a.dp(55),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
             }
             String[] check={"回到 App 时自动下载","同时保存动态片段","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){

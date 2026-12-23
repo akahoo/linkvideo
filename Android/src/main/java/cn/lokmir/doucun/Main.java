@@ -395,7 +395,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.9  ·  Build 25\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.10  ·  Build 26\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -425,20 +425,21 @@ public class Main extends Activity {
     }
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
-        box.setMinimumHeight(dp(56));
+        box.setMinimumHeight(dp(116));
         box.setGravity(Gravity.CENTER);
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
-        button.setBackground(new InsetDrawable(shape(themeColor,20),dp(4)));
+        button.setBackground(shape(themeColor,50));
         button.setColorFilter(themeInk);
         button.setContentDescription(download?"下载视频":"分享内容");
         button.setTag(button.getContentDescription());
-        button.setPadding(dp(13),dp(13),dp(13),dp(13));
+        int diameter=dp(100), gap=diameter-dp(55);
+        button.setPadding(gap/2,gap/2,gap-gap/2,gap-gap/2);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setElevation(0);
         button.setOnClickListener(v->run.run());
-        button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,shape(Color.WHITE,40)));
-        box.addView(button,dp(48),dp(48));
+        button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,shape(Color.WHITE,50)));
+        box.addView(button,diameter,diameter);
         return box;
     }
     View tile(int i){return tile(i,topics[i],i==2?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
