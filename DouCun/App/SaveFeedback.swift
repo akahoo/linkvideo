@@ -68,7 +68,7 @@ final class SaveFeedback {
 #endif
     }
 
-    func finish(_ outcome: SaveStage, saved: Int, failed: Int) {
+    func finish(_ outcome: SaveStage, saved: Int, failed: Int, exported: Int, exportFailures: Int) {
         enabled = false
         delayed?.cancel(); delayed = nil
         idle?.cancel()
@@ -78,10 +78,11 @@ final class SaveFeedback {
         }
 #endif
         guard let message = SaveAlertPolicy.message(saved: saved, failed: failed,
+                exported: exported, exportFailures: exportFailures,
                 finished: outcome == .completed || outcome == .failed,
                 enabled: true) else { return }
         let content = UNMutableNotificationContent()
-        content.title = outcome == .completed ? "保存完成" : "保存结果需要查看"
+        content.title = outcome == .completed && exportFailures == 0 ? "保存完成" : "保存结果需要查看"
         content.body = message
         content.sound = .default
         UNUserNotificationCenter.current().add(.init(identifier: UUID().uuidString, content: content, trigger: nil)) { _ in }

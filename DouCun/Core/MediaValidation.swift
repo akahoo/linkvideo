@@ -252,9 +252,14 @@ struct TransferMeter {
 }
 
 enum SaveAlertPolicy {
-    static func message(saved: Int, failed: Int, finished: Bool, enabled: Bool) -> String? {
+    static func message(saved: Int, failed: Int, exported: Int = 0, exportFailures: Int = 0,
+                        finished: Bool, enabled: Bool) -> String? {
         guard finished, enabled, saved > 0 else { return nil }
-        return "已存入 App \(saved) 项" + (failed > 0 ? "，\(failed) 项失败。" : "。")
+        var message = "已存入 App \(saved) 项"
+        if exported > 0 { message += "，已存入本地相册 \(exported) 项" }
+        if exportFailures > 0 { message += "，\(exportFailures) 项未存入相册" }
+        if failed > 0 { message += "，\(failed) 项失败" }
+        return message + "。"
     }
 }
 

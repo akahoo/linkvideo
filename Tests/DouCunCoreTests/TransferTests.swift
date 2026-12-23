@@ -45,6 +45,13 @@ final class TransferTests: XCTestCase {
     }
 
     func testNotifyOnlyOnConfirmedSaveAndTerminalOutcome() {
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 3, failed: 0, finished: true, enabled: true), "已存入 App 3 项。")
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 3, failed: 0, exported: 3, finished: true, enabled: true),
+                       "已存入 App 3 项，已存入本地相册 3 项。")
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 3, failed: 0, exported: 2, exportFailures: 1, finished: true, enabled: true),
+                       "已存入 App 3 项，已存入本地相册 2 项，1 项未存入相册。")
+        XCTAssertEqual(SaveAlertPolicy.message(saved: 1, failed: 0, exportFailures: 1, finished: true, enabled: true),
+                       "已存入 App 1 项，1 项未存入相册。")
         XCTAssertNil(SaveAlertPolicy.message(saved: 0, failed: 1, finished: true, enabled: true))
         XCTAssertNil(SaveAlertPolicy.message(saved: 2, failed: 0, finished: false, enabled: true))
         XCTAssertNil(SaveAlertPolicy.message(saved: 1, failed: 0, finished: true, enabled: false))

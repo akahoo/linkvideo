@@ -187,6 +187,7 @@ final class VideoStore: ObservableObject {
     private var ledgerHealthy = true
     private(set) var savedThisOperation = 0
     private(set) var exportedItems = 0
+    private var exportFailures = 0
     private(set) var albumWarning = ""
     private var preferLive: Bool { UserDefaults.standard.object(forKey: "preferLive") as? Bool ?? true }
     private static let legacyURL = URL.cachesDirectory.appendingPathComponent("DouCun-recent.plist")
@@ -933,7 +934,7 @@ final class VideoStore: ObservableObject {
         if journal.enabled {
             trace.page("环境 · " + (applicationIsActive ? "前台" : "后台") + " · 实况 " + (preferLive ? "开" : "关") + " · 智能 DNS 开")
         }
-        exportedItems = 0; albumWarning = ""
+        exportedItems = 0; exportFailures = 0; albumWarning = ""
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0; exhaustedTransfers = 0
         silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
@@ -973,7 +974,8 @@ final class VideoStore: ObservableObject {
         if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
-        SaveFeedback.shared.finish(stage, saved: savedThisOperation, failed: failedThisOperation)
+        SaveFeedback.shared.finish(stage, saved: savedThisOperation, failed: failedThisOperation,
+                                   exported: exportedItems, exportFailures: exportFailures)
         transferringKey = nil
         processingTransferEvents = false
         if !interrupted { SystemTransfers.shared.discardCompleted() }
@@ -1003,7 +1005,6 @@ final class VideoStore: ObservableObject {
 
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
-        var exportFailures = 0
         if applicationIsActive {
             _ = await SaveFeedback.requestAlerts()
         }
