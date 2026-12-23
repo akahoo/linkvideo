@@ -16,9 +16,35 @@ final class DownloadRemoval {
     private static final String FILTER=MediaColumns.OWNER_PACKAGE_NAME+"=? AND "+
         MediaColumns.RELATIVE_PATH+"=? AND "+MediaColumns.IS_PENDING+"=0";
     static boolean eligible(String app,String owner,boolean video,String folder,String name){
-        return app.equals(owner)&&folder(video).equals(folder)&&name!=null
-            &&name.matches("DouCun_[0-9]{13}_[1-9][0-9]*\\.[a-zA-Z0-9]{1,10}");
+        return app.equals(owner)&&name!=null&&(
+            ((folder(video).equals(folder)||ALBUM.equals(folder))&&name.startsWith("DouCun_")
+            ||(destination(video,false).equals(folder)||ALBUM.equals(folder))&&name.startsWith("DouCunSaved_"))
+            &&name.matches("DouCun(?:Saved)?_[0-9]{13}_[1-9][0-9]*\\.[a-zA-Z0-9]{1,10}");
     }
+    static final String ALBUM="DCIM/DouCun/";
+    static String destination(boolean video,boolean group){
+        return group?ALBUM:(video?"Movies/":"Pictures/");
+    }
+    // Move only a still-matching owned row. Never copy or delete on a failed move.
+    static void organize(MediaCache cache){
+        synchronized(Store.class){
+            Store db=cache.db;
+            if(!db.on("groupAlbum"))return;
+            try{
+                ContentValues values=new ContentValues();
+                values.put(MediaColumns.RELATIVE_PATH,ALBUM);
+                for(Map.Entry<Uri,List<String>> row:inspect(cache).rows.entrySet()){
+                    if(!db.on("groupAlbum"))return;
+                    if(ALBUM.equals(row.getValue().get(1)))continue;
+                    try{
+                        db.context.getContentResolver().update(row.getKey(),values,MATCH,row.getValue().toArray(new String[0]));
+                    }catch(Exception ignored){ /* Leave the original in place. */ }
+                }
+            }catch(Exception ignored){ /* Try again on next launch. */ }
+        }
+    }
+    private static final String MATCH=FILTER+" AND "+MediaColumns.DISPLAY_NAME+"=? AND "+MediaColumns.SIZE+"=? AND "+
+        MediaColumns.DATE_MODIFIED+"=?";
     private static String folder(boolean video){return (video?"Movies":"Pictures")+"/DouCun/";}
     final Map<Uri,List<String>> rows=new LinkedHashMap<>();
     final Set<String> cached=new HashSet<>();
@@ -34,11 +60,12 @@ final class DownloadRemoval {
         ContentResolver resolver=db.context.getContentResolver();
         for(boolean video:new boolean[]{false,true}){
             Uri collection=video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            try(Cursor cursor=resolver.query(collection,COLUMNS,FILTER,new String[]{app,folder(video)},null)){
+            for(String dir:new String[]{ALBUM,folder(video),destination(video,false)})
+            try(Cursor cursor=resolver.query(collection,COLUMNS,FILTER,new String[]{app,dir},null)){
                 if(cursor==null)throw new IOException("无法读取相册");
                 while(cursor.moveToNext()){
                     String owner=cursor.getString(1),path=cursor.getString(2),name=cursor.getString(3);
-                    if(!eligible(app,owner,video,path,name)||cursor.isNull(4)||cursor.isNull(5))continue;
+                    if(!dir.equals(path)||!eligible(app,owner,video,path,name)||cursor.isNull(4)||cursor.isNull(5))continue;
                     Uri uri=ContentUris.withAppendedId(collection,cursor.getLong(0));
                     if(plan.rows.put(uri,Arrays.asList(app,path,name,cursor.getString(4),cursor.getString(5)))==null){
                         if(video)plan.videos++;else plan.photos++;
@@ -77,8 +104,7 @@ final class DownloadRemoval {
                 // Match the snapshot again in the delete itself, including ownership and modification time.
                 for(Map.Entry<Uri,List<String>> row:rows.entrySet()){
                     int count=cache.db.context.getContentResolver().delete(row.getKey(),
-                        FILTER+" AND "+MediaColumns.DISPLAY_NAME+"=? AND "+MediaColumns.SIZE+"=? AND "+
-                        MediaColumns.DATE_MODIFIED+"=?",row.getValue().toArray(new String[0]));
+                        MATCH,row.getValue().toArray(new String[0]));
                     if(count!=1)throw new IOException();
                     removed++;
                 }

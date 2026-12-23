@@ -32,6 +32,18 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
+    @Test public void albumUsesOneDirectoryAndKeepsOwnershipChecks(){
+        String name="DouCun_1788282000000_1.mp4", plain=name.replace("DouCun_", "DouCunSaved_");
+        for(boolean video:new boolean[]{false,true}){
+            assertEquals("DCIM/DouCun/",DownloadRemoval.destination(video,true));
+            String root=DownloadRemoval.destination(video,false);
+            assertTrue(DownloadRemoval.eligible("a","a",video,root,plain));
+            assertTrue(DownloadRemoval.eligible("a","a",video,"DCIM/DouCun/",plain));
+            assertTrue(DownloadRemoval.eligible("a","a",video,"DCIM/DouCun/",name));
+            assertFalse(DownloadRemoval.eligible("a","b",video,"DCIM/DouCun/",name));
+            assertFalse(DownloadRemoval.eligible("a","a",video,root,name));
+        }
+    }
     @Test public void deleteOnlyOwnedUnchangedRowsAndKeepCacheOnFailure()throws Exception{
         class Library extends android.content.ContentProvider {
             boolean changed,fail;

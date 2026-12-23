@@ -167,6 +167,7 @@ final class MediaCache {
             sources.add(source);
         }
         if(missing.isEmpty())return 0;
+        boolean group=db.on("groupAlbum");
         ArrayList<Uri> created=new ArrayList<>();
         try{
             for(int i=0;i<sources.size();i++){
@@ -176,11 +177,20 @@ final class MediaCache {
                 String mime=mime(ext);
                 if(mime==null||!mime.startsWith(video?"video/":"image/"))throw new IOException();
                 ContentValues v=new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME,"DouCun_"+System.currentTimeMillis()+"_"+(i+1)+"."+ext);
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME,(group?"DouCun_":"DouCunSaved_")+System.currentTimeMillis()+"_"+(i+1)+"."+ext);
                 v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH,(video?"Movies":"Pictures")+"/DouCun");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH,DownloadRemoval.destination(video,group));
                 v.put(MediaStore.MediaColumns.IS_PENDING,1);
-                Uri target=cr.insert(video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
+                Uri collection=video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                Uri target=null;
+                if(group){
+                    try{target=cr.insert(collection,v);}catch(IllegalArgumentException | SecurityException unsupported){}
+                }
+                if(target==null){
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH,DownloadRemoval.destination(video,false));
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME,"DouCunSaved_"+System.currentTimeMillis()+"_"+(i+1)+"."+ext);
+                    target=cr.insert(collection,v);
+                }
                 if(target==null)throw new IOException();
                 created.add(target);
                 try(OutputStream out=cr.openOutputStream(target)){
