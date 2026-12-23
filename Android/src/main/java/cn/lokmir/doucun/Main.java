@@ -511,9 +511,18 @@ public class Main extends Activity {
                 cell(grid,cover,items,null);
             }
         }
-        TextView remove=action("删除所有内容",this::reviewRemoval);
-        remove.setTextColor(dark?0xffff8585:0xffc42430);
-        remove.setBackground(shape(card,14));add(remove,20);
+        LinearLayout remove=row();
+        remove.setGravity(Gravity.CENTER);
+        remove.setMinimumHeight(dp(58));
+        ImageView trash=new ImageView(this);
+        trash.setBackground(shape(Color.WHITE,20));
+        trash.setImageResource(R.drawable.home_trash);
+        trash.setPadding(dp(8),dp(8),dp(8),dp(8));
+        remove.addView(trash,dp(40),dp(40));
+        remove.addView(new Space(this),dp(9),1);
+        remove.addView(label("删除所有内容",16,dark?0xffd99b9f:0xff863f46,true));
+        click(remove,this::reviewRemoval);
+        add(remove,20);
         note("同时删除 App 缓存和手机相册中的下载内容").setGravity(Gravity.CENTER);
         centered("版权所有@lokmir");
     }
