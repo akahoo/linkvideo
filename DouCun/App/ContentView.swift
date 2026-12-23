@@ -65,7 +65,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                DouCunMasthead(logoBorder: .black) {
+                DouCunMasthead {
                     Button { showSettings = true } label: {
                         HomeGlyph(kind: .settings)
                             .stroke(Color.primary,
@@ -299,9 +299,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.23 · Build 75.1 · 兼容版")
+                            Text("DouCun 3.8.24 · Build 76.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.23 · Build 75")
+                            Text("DouCun 3.8.24 · Build 76")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
