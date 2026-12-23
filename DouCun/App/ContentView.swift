@@ -22,6 +22,7 @@ struct ContentView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("palette") private var palette = Palette.sea
     @AppStorage("haptics") private var haptics = true
+    @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
     @AppStorage("askAgain") private var askAgain = true
     @AppStorage("preferLive") private var preferLive = true
     @AppStorage("historyEnabled") private var historyEnabled = true
@@ -191,8 +192,7 @@ struct ContentView: View {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
                     } label: {
-                        FeatureCard(symbol: "square.and.arrow.down", title: "下载到 App",
-                                    detail: "仅存入最近保存，按需导出到相册")
+                        FeatureCard(symbol: "square.and.arrow.down", title: "下载视频", detail: "")
                     }
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
@@ -275,9 +275,10 @@ struct ContentView: View {
             case .saving:
                 Section {
                     Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动下载", "arrow.down.to.line") }
+                    Toggle(isOn: $autoAlbumVideos) { SettingLabel("分享视频自动存入相册", "photo.on.rectangle") }
                     Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
-                    Text("关闭重复提醒后，已保存的项目将直接跳过。")
+                    Text("通过分享或剪贴板自动下载的新视频会同时存入系统相册，已下载过的视频自动跳过。关闭重复提醒后，手动下载也会跳过已缓存项目。")
                 }.disabled(store.busy)
                 Section {
                     Toggle(isOn: $smartDNS) { SettingLabel("智能 DNS 容灾", "network") }
@@ -411,7 +412,7 @@ struct ContentView: View {
             Button("清除记录与缓存", role: .destructive) { cacheChange = .clearHistory }
             if !store.historyWarning.isEmpty { Text(store.historyWarning).foregroundStyle(.secondary) }
         } header: { Text("本机缓存") } footer: {
-            Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。下载只存入 App，到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点「保存到本地相册」。分享临时文件单独清理。")
+            Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。App 缓存到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点「保存到本地相册」。分享临时文件单独清理。")
         }
         .disabled(store.busy)
         .onAppear { store.refreshCache() }
@@ -554,7 +555,7 @@ struct ContentView: View {
                  (store.videoCandidates.isEmpty ? "图集 · \(store.imageCandidates.count) 张" :
                   "混合作品 · \(store.imageCandidates.count) 张图 / \(store.videoCandidates.count) 段视频"))
         } footer: {
-            Text("下载内容保留在 App，需长期保留时请在分享页存入相册。")
+            Text("下载内容保留在 App，也可在分享页手动存入相册。")
         }
     }
 
@@ -607,7 +608,7 @@ struct ContentView: View {
             DisclosureGroup(isExpanded: $privacyExpanded) {
                 Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Text("下载的完整媒体、封面与记录保存在本机。主动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
+                Text("下载的完整媒体、封面与记录保存在本机。分享视频自动存入相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("已缓存的项目会自动跳过，过期或清除后可以重新下载。")
                     .font(.caption).foregroundStyle(.secondary)

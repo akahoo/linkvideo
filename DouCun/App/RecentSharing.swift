@@ -492,7 +492,7 @@ struct RecentRow: View {
 }
 
 /// Serialize checks and writes even if the picker is dismissed and immediately reopened.
-private actor AlbumWriter {
+actor AlbumWriter {
     static let shared = AlbumWriter()
     private let receiptsKey = "albumExportIDs.v1"
 
@@ -517,7 +517,7 @@ private actor AlbumWriter {
         return created
     }
 
-    func save(_ entries: [RecentSaves.Entry], fullAccess: Bool) async throws -> AlbumExport.Plan {
+    func save(_ entries: [RecentSaves.Entry], fullAccess: Bool, addOnly: Bool = false) async throws -> AlbumExport.Plan {
         guard !exporting else { throw MediaOperationError(message: "上一次相册导出仍在进行。") }
         exporting = true
         defer { exporting = false }
@@ -528,7 +528,10 @@ private actor AlbumWriter {
         var receipts = UserDefaults.standard.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
         var present = Set<String>()
         let known = keys.flatMap { [$0, $0 + ":clip"] }.compactMap { receipts[$0] }
-        if !known.isEmpty {
+        if addOnly {
+            // Automatic exports never restore deleted videos or read the library.
+            present.formUnion(known)
+        } else if !known.isEmpty {
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: known, options: nil)
             for i in 0..<assets.count { present.insert(assets.object(at: i).localIdentifier) }
         }
@@ -538,7 +541,7 @@ private actor AlbumWriter {
         for (i,item) in files.enumerated() where receipts[keys[i]] == nil {
             names[item.primary.lastPathComponent.lowercased()] = keys[i]
         }
-        if !names.isEmpty, let earliest = entries.compactMap({ $0.cache?.saved }).min() {
+        if !addOnly, !names.isEmpty, let earliest = entries.compactMap({ $0.cache?.saved }).min() {
             let options = PHFetchOptions()
             options.predicate = NSPredicate(format: "modificationDate >= %@ OR creationDate >= %@", earliest as NSDate, earliest as NSDate)
             let assets = PHAsset.fetchAssets(with: options)

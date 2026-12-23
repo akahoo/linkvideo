@@ -64,13 +64,14 @@ struct DownloadQueue: Equatable {
 public struct PendingAlbumSave: Codable, Equatable, Sendable {
     public let page: URL
     public private(set) var remainingKeys: [String]?
+    public let fromShare: Bool?
     public let force: Bool
     public let queueID: UUID?
     public private(set) var pausedByUser: Bool?
     public let createdAt: Date
     public var isComplete: Bool { remainingKeys?.isEmpty == true }
 
-    public init?(page: URL, remainingKeys: [String]?, force: Bool, queueID: UUID? = nil, pausedByUser: Bool = false,
+    public init?(page: URL, remainingKeys: [String]?, force: Bool, fromShare: Bool? = nil, queueID: UUID? = nil, pausedByUser: Bool = false,
                  createdAt: Date = Date(), now: Date = Date()) {
         guard ShareLink.isAllowedPage(page), page.absoluteString.utf8.count <= 16_384,
               now.timeIntervalSince(createdAt) <= 86_400,
@@ -83,7 +84,12 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
                   }) else { return nil }
         }
         self.page = page; self.remainingKeys = remainingKeys; self.force = force; self.queueID = queueID; self.createdAt = createdAt
+        self.fromShare = fromShare
         self.pausedByUser = pausedByUser
+    }
+
+    func shouldExportVideo(enabled: Bool, alreadyDownloaded: Bool) -> Bool {
+        fromShare == true && enabled && !force && !alreadyDownloaded
     }
 
     public mutating func markProcessed(_ key: String) {
@@ -128,7 +134,7 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
     public static func decode(_ data: Data, now: Date = Date()) throws -> PendingAlbumSave {
         guard data.count <= 64 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
         let raw = try JSONDecoder().decode(Self.self, from: data)
-        guard let validated = Self(page: raw.page, remainingKeys: raw.remainingKeys, force: raw.force, queueID: raw.queueID, pausedByUser: raw.pausedByUser ?? false,
+        guard let validated = Self(page: raw.page, remainingKeys: raw.remainingKeys, force: raw.force, fromShare: raw.fromShare, queueID: raw.queueID, pausedByUser: raw.pausedByUser ?? false,
                                    createdAt: raw.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
         // The retired single-photo soundtrack task now resumes as the original still.
         var seen = Set<String>()
@@ -136,7 +142,7 @@ public struct PendingAlbumSave: Codable, Equatable, Sendable {
             let parts = key.split(separator: ":")
             return parts[0] == "v3" ? "v1:\(parts[1]):image:1" : key
         }.filter { seen.insert($0).inserted } }
-        guard let migrated = Self(page: validated.page, remainingKeys: keys, force: validated.force, queueID: validated.queueID, pausedByUser: validated.pausedByUser ?? false,
+        guard let migrated = Self(page: validated.page, remainingKeys: keys, force: validated.force, fromShare: validated.fromShare, queueID: validated.queueID, pausedByUser: validated.pausedByUser ?? false,
                                   createdAt: validated.createdAt, now: now) else { throw CocoaError(.fileReadCorruptFile) }
         return migrated
     }

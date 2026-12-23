@@ -4,6 +4,16 @@ import XCTest
 final class SaveRecoveryTests: XCTestCase {
     private let page = URL(string: "https://www.douyin.com/note/123456")!
 
+    func testSharedVideoExportAfterRecovery() throws {
+        let job = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: nil, force: false, fromShare: true))
+        let restored = try PendingAlbumSave.decode(JSONEncoder().encode(job))
+        XCTAssertTrue(restored.shouldExportVideo(enabled: true, alreadyDownloaded: false))
+        XCTAssertFalse(restored.shouldExportVideo(enabled: false, alreadyDownloaded: false))
+        XCTAssertFalse(restored.shouldExportVideo(enabled: true, alreadyDownloaded: true))
+        let manual = try XCTUnwrap(PendingAlbumSave(page: page, remainingKeys: nil, force: false))
+        XCTAssertFalse(manual.shouldExportVideo(enabled: true, alreadyDownloaded: false))
+    }
+
     private func image(_ index: Int, signature: String = "fresh") -> VideoCandidate {
         VideoCandidate(url: URL(string: "https://p3.douyinpic.com/\(index).jpg?signature=\(signature)")!,
                        source: "测试图集", kind: .image, imageIndex: index)

@@ -304,7 +304,7 @@ enum SettingsTopic: String, Identifiable, CaseIterable {
     }
     var summary: String {
         switch self {
-        case .saving: return "自动下载、重复提醒"
+        case .saving: return "自动下载、相册与重复提醒"
         case .live: return "优先保存实况照片"
         case .appearance: return "显示模式、主题色与触感"
         case .history: return "保留时间、容量上限与缓存清理"

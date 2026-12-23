@@ -373,7 +373,7 @@ final class VideoStore: ObservableObject {
     private func checkpoint(_ selected: [VideoCandidate], force: Bool) {
         guard let pageURL else { return }
         pendingSave = PendingAlbumSave(page: pageURL, remainingKeys: selected.map(itemKey), force: force,
-                                      createdAt: pendingSave?.createdAt ?? Date())
+                                      fromShare: pendingSave?.fromShare, createdAt: pendingSave?.createdAt ?? Date())
         persistPendingSave()
     }
 
@@ -474,13 +474,13 @@ final class VideoStore: ObservableObject {
         resetSelection(for: url)
         resolutionRetry = recovery
         if automatic && !ledgerHealthy {
-            notify("防重复记录暂不可用，已暂停自动保存。请用“下载到 App”按钮手动处理。", error: true)
+            notify("防重复记录暂不可用，已暂停自动保存。请用“下载视频”按钮手动处理。", error: true)
             writeDebugReport(); return
         }
         debugSaveRequests += 1
         if automatic { debugAutomaticRequests += 1 }
         recoveryBrowser = browser
-        pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false)
+        pendingSave = recovery ?? PendingAlbumSave(page: url, remainingKeys: nil, force: false, fromShare: automatic)
         // Establish the active checkpoint before dropping a page from the waiting list.
         let durable = persistPendingSave()
         if downloads.waiting.contains(url) || downloads.failed.contains(url) {
@@ -899,6 +899,7 @@ final class VideoStore: ObservableObject {
 
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
+        var exported = 0, exportFailures = 0
         if applicationIsActive && (UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) {
             _ = await SaveFeedback.requestAlerts()
         }
@@ -938,6 +939,9 @@ final class VideoStore: ObservableObject {
                 if outcome != .existingStatic {
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
+                let exportVideo = candidate.kind == .video && ledgerHealthy &&
+                    pendingSave?.shouldExportVideo(enabled: UserDefaults.standard.object(forKey: "autoAlbumVideos") as? Bool ?? true,
+                                                   alreadyDownloaded: ledger.contains(key)) == true
                 switch outcome {
                 case .live:
                     recordSuccessfulSave(key, livePhoto: true); savedThisOperation += 1; livePhotoSavedCount += 1
@@ -959,6 +963,21 @@ final class VideoStore: ObservableObject {
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
                 markProcessed(key)
+                if exportVideo, let entry = cached(key) {
+                    let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    if access == .authorized {
+                        do {
+                            let plan = try await AlbumWriter.shared.save([entry], fullAccess: false, addOnly: true)
+                            exported += plan.missing.count
+                        } catch {
+                            exportFailures += 1
+                            journal.recordFailure(.album, items: [entry], permission: false)
+                        }
+                    } else {
+                        exportFailures += 1
+                        journal.recordFailure(.album, items: [entry], permission: true)
+                    }
+                }
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
                 if let i = cancelArgs.firstIndex(of: "--test-cancel-after"), cancelArgs.indices.contains(i + 1),
@@ -982,7 +1001,10 @@ final class VideoStore: ObservableObject {
             notify("这些项目已保存过，本次已跳过。")
         } else {
             let attemptsNotice = exhaustedTransfers > 0 ? "；已有 \(exhaustedTransfers) 个文件尝试 3 次仍失败，已停止重试。" : ""
-            notify("已存入 App \(savedThisOperation) 项" + attemptsNotice + (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
+            notify("已存入 App \(savedThisOperation) 项" + attemptsNotice +
+                   (exported > 0 ? "，已存入相册 \(exported) 个视频" : "") +
+                   (exportFailures > 0 ? "；\(exportFailures) 个视频未存入相册，请检查权限和空间后在分享页手动保存。" : "") +
+                   (livePhotoSavedCount > 0 ? "（含实况 \(livePhotoSavedCount) 项）" : "") +
                    (skippedThisOperation > 0 ? "，跳过已保存 \(skippedThisOperation) 项" : "") +
                    (silentMotionCount > 0 ? "；\(silentMotionCount) 项使用无声兼容模式" : "") +
                    (motionVideoCount > 0 ? "；已单独保留 \(motionVideoCount) 个动态视频" : "") +
