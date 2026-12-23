@@ -45,7 +45,7 @@ public class Main extends Activity {
     final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私"};
     final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     // Indices 0–2 are persisted by older versions.
-    static final int DEFAULT_TONE=3;
+    static final int DEFAULT_TONE=4;
     int themeColor,themeInk;
     static final String[] tones={"松针","午夜蓝","桑葚","青瓷","陶土","雨青","石榴","杏茶","麦金","橄榄","鼠尾草","孔雀青","冰川蓝","群青","暮蓝","藤萝","豆沙","石墨"};
     static final int[] palette={0xff28645C,0xff344B70,0xff754966,0xff80B5AA,0xffC47553,0xff8399AD,0xff9E424B,0xffE1AA76,0xffD1B363,0xff828C58,0xffA5BCA1,0xff246679,0xff89BDDA,0xff4665A4,0xff5C568E,0xffAA94C5,0xffD4959F,0xff525962};
@@ -383,9 +383,8 @@ public class Main extends Activity {
             case "分享": gallery(title);break;
             case "设置":
                 add(label(" 设置",18,ink,true),14);
-                pair(tile(0),null);
-                for(int i=1;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):null);
-                centered("DouCun Android 1.8.12  ·  Build 28\n版权所有@lokmir");break;
+                for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
+                centered("DouCun Android 1.8.13  ·  Build 29\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -452,7 +451,8 @@ public class Main extends Activity {
     void pair(View a,View b){
         LinearLayout r=row();r.setBaselineAligned(false);
         r.addView(a,new LinearLayout.LayoutParams(0,-2,1));
-        if(b!=null){r.addView(new Space(this),dp(12),1);r.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
+        r.addView(new Space(this),dp(12),1);
+        r.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         add(r,12);
     }
     void progressAction(){

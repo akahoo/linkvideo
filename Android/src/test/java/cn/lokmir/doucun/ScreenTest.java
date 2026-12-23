@@ -295,10 +295,10 @@ public class ScreenTest {
             assertTrue(a.deleteLocal.isEnabled());assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
         }
     }
-    @Test public void celadonDefaultAndLegacyTones(){
+    @Test public void terracottaDefaultAndLegacyTones(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
-            assertEquals(0xff80b5aa,a.themeColor);
+            assertEquals(0xffc47553,a.themeColor);
             assertEquals(18,Main.tones.length);
             for(int i=0;i<Main.tones.length;i++){
                 a.db.p.edit().putInt("tone",i).apply();
@@ -313,7 +313,7 @@ public class ScreenTest {
             a.db.p.edit().putInt("tone",0).putInt("mode",1).apply();
             a.show("主页");assertEquals(0xff28645c,a.themeColor);
             a.db.p.edit().putInt("tone",999).apply();
-            a.show("主页");assertEquals(0xff80b5aa,a.themeColor);
+            a.show("主页");assertEquals(0xffc47553,a.themeColor);
         }
     }
     @Test public void settingsAndHome(){
@@ -345,6 +345,9 @@ public class ScreenTest {
                 assertNull(find(a.body,"实况照片 ›"));
                 View tile=(View)find(a.body,a.topics[n]+" ›").getParent();
                 assertTrue(tile.getHeight()>=a.dp(140)&&tile.getWidth()>0);
+                View first=(View)find(a.body,"保存设置 ›").getParent();
+                assertTrue(Math.abs(tile.getWidth()-first.getWidth())<=1);
+                assertEquals(n%2==0?0:2,((ViewGroup)tile.getParent()).indexOfChild(tile));
                 assertTrue(tile.performClick());layout(a);
                 assertEquals(a.topics[n],a.page);
                 if(n==1){
