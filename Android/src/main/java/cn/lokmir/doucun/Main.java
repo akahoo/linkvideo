@@ -361,7 +361,16 @@ public class Main extends Activity {
         TextView title=label(top?"  DouCun":name,18,ink,true);
         if(!top)title.setGravity(Gravity.CENTER);
         head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        if(name.equals("主页"))head.addView(glyph(6,()->show("设置"),"设置"),dp(46),dp(46));
+        if(name.equals("主页")){
+            ImageButton settings=new ImageButton(this);
+            settings.setImageResource(R.drawable.home_settings);
+            settings.setContentDescription("设置");
+            settings.setPadding(dp(11),dp(11),dp(11),dp(11));
+            settings.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            settings.setBackground(shape(Color.WHITE,24));
+            click(settings,()->show("设置"));
+            head.addView(settings,dp(46),dp(46));
+        }
         else if(name.equals("分享"))head.addView(action("清空选择",()->{selected.clear();queue.clear();show("分享");}));
         else head.addView(action("完成",()->show("主页")));
         root.addView(head,-1,-2);
