@@ -2,7 +2,7 @@ import SwiftUI
 
 enum Palette: String, CaseIterable {
     // Keep existing AppStorage keys when changing the visible palette.
-    static let defaultTheme = Palette.hermes
+    static let defaultTheme = Palette.haze
     case aqua = "水漾蓝"
     case hermes = "爱马仕橙"
     case haze = "雾霾蓝"

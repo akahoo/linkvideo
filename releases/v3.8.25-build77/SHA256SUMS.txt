@@ -1,0 +1,2 @@
+0a66d5eac917a7ce835b50fdc4f877b4bba5a7af00a4cb3a3f14296c8ac82a11  DouCun-v77-unsigned.ipa
+011a1ba2d572cb88b919f8a6d75ac7c1cf6df125ab557f98dc8b4b3c221d10f0  DouCun-iOS-source-v77.zip

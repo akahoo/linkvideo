@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 struct ContentView: View {
     @ScaledMetric(relativeTo: .headline) private var homeLabelSize: CGFloat = 46.0 / 3.0
@@ -7,6 +8,21 @@ struct ContentView: View {
     // 「最」的左侧留白在 46 px 字号下为 2 px。只移动标题内容，保留整行点击区域。
     @Environment(\.displayScale) private var displayScale
     private var recentInkInset: CGFloat { homeLabelSize * 2 / 46 }
+
+    private var recentTitle: some View {
+        let title = "最近保存"
+        let font = UIFont.systemFont(ofSize: homeLabelSize, weight: .semibold)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font]))
+        // Core Text 以基线为原点，字形中心向上为正。
+        let center = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).midY
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title)
+                .font(Font(font))
+                .foregroundStyle(Color.primary)
+            RecentChevron(height: homeLabelSize * 0.4)
+                .alignmentGuide(.firstTextBaseline) { $0.height / 2 + center }
+        }
+    }
 
     @StateObject private var store = AppServices.shared.store
     @StateObject private var browser = AppServices.shared.browser
@@ -299,9 +315,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.24 · Build 76.1 · 兼容版")
+                            Text("DouCun 3.8.25 · Build 77.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.24 · Build 76")
+                            Text("DouCun 3.8.25 · Build 77")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -489,12 +505,7 @@ struct ContentView: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Button { editing = false; openSharing() } label: {
-                    HStack(alignment: .center, spacing: 6) {
-                        Text("最近保存")
-                            .font(.system(size: homeLabelSize, weight: .semibold))
-                            .foregroundStyle(Color.primary)
-                        RecentChevron(height: homeLabelSize / 3)
-                    }
+                    recentTitle
                     .offset(x: 8 / displayScale + 1 - recentInkInset)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
