@@ -408,16 +408,15 @@ struct HomeActionCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 7) {
             HomeGlyph(kind: download ? .download : .share)
                 .fill(palette.accent(scheme))
                 .frame(width: 20, height: 20)
-                .frame(width: 40, height: 40)
             Text(download ? "保存" : "分享")
                 .font(.footnote)
                 .foregroundStyle(.primary)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 14.5)
         .frame(maxWidth: .infinity)
         .opacity(enabled ? 1 : 0.55)
         .contentShape(Rectangle())

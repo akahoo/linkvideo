@@ -5,6 +5,7 @@ struct ContentView: View {
     @ScaledMetric(relativeTo: .headline) private var homeLabelSize: CGFloat = 46.0 / 3.0
     @ScaledMetric(relativeTo: .body) private var pasteBaseSize: CGFloat = 17
     // 「最」的左侧留白在 46 px 字号下为 2 px。只移动标题内容，保留整行点击区域。
+    @Environment(\.displayScale) private var displayScale
     private var recentInkInset: CGFloat { homeLabelSize * 2 / 46 }
 
     @StateObject private var store = AppServices.shared.store
@@ -299,9 +300,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.16 · Build 68.1 · 兼容版")
+                            Text("DouCun 3.8.17 · Build 69.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.16 · Build 68")
+                            Text("DouCun 3.8.17 · Build 69")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -495,7 +496,7 @@ struct ContentView: View {
                             .foregroundStyle(Color.primary)
                         RecentChevron()
                     }
-                    .offset(x: -recentInkInset)
+                    .offset(x: 2 / displayScale - recentInkInset)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
