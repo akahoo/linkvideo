@@ -405,7 +405,7 @@ public class Main extends Activity {
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
         pair(tile(0,"下载视频","",this::save),
-            tile(7,"分享",recent.length()>0?"保存到本地相册或分享原文件":"下载后可选取作品",()->share(null)));
+            tile(7,"分享",recent.length()>0?"保存到本地或分享原文件":"下载后可选取作品",()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
@@ -442,21 +442,22 @@ public class Main extends Activity {
         removalDialog=null;removing=false;
         if(!isDestroyed()&&!isFinishing())host.post(this::drain);
     }
-    void reviewRemoval(){
+    void reviewRemoval(){reviewRemoval(null);}
+    void reviewRemoval(Set<Uri> subset){
         if(removing||!canRemove()){toast("请先完成下载或分享");return;}
         removing=true;
         AlertDialog wait=dialog("正在核对下载内容…").setCancelable(false).show();
         removalDialog=wait;
         MediaCache.maintenance.execute(()->{
             try{
-                DownloadRemoval plan=DownloadRemoval.inspect(media);
+                DownloadRemoval plan=subset==null?DownloadRemoval.inspect(media):DownloadRemoval.selected(media,subset);
                 runOnUiThread(()->{
                     if(isDestroyed()||isFinishing()){finishRemoval();return;}
                     wait.dismiss();
                     if(plan.empty()){finishRemoval();toast("没有可确认的下载内容");return;}
                     String size=android.text.format.Formatter.formatFileSize(this,plan.bytes);
-                    AlertDialog prompt=dialog("删除所有下载内容？").setMessage(plan.counts()
-                        +"\n预计清理 App 缓存 "+size+"。同时清空最近保存记录，未导出的内容也会删除。"
+                    AlertDialog prompt=dialog(subset==null?"删除所有下载内容？":"删除选中的 "+subset.size()+" 项？").setMessage(plan.counts()
+                        +"\n预计清理 App 缓存 "+size+(subset==null?"。同时清空最近保存记录，未导出的内容也会删除。":"。仅移除所选记录，未导出的内容也会删除。")
                         +"\n\n无法确认来源的相册文件将保留。删除后可能无法恢复。")
                         .setNegativeButton("取消",null)
                         .setPositiveButton("确认删除",(d,i)->{
@@ -487,7 +488,7 @@ public class Main extends Activity {
                 if(isDestroyed()||isFinishing())return;
                 wait.dismiss();
                 selected.clear();queue.clear();Transfer.status="";
-                show("主页");
+                show(plan.selection==null?"主页":"分享");
                 dialog("删除结果").setMessage(result).setPositiveButton("好",null).show();
             });
         });
@@ -568,7 +569,7 @@ public class Main extends Activity {
         usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
         measureCache(false);
         option("清除记录与缓存","",this::confirmCache);
-        note("下载内容会保留在 App。要手动导出，请在分享页选中作品，点「保存到本地相册」。到期或清除后需重新下载。分享临时文件单独清理。");
+        note("下载内容会保留在 App。要手动导出，请在分享页选中作品，点「保存到本地」。到期或清除后需重新下载。分享临时文件单独清理。");
         note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭显示只隐藏首页预览。");
     }
     void clear(String name,String key){
@@ -881,13 +882,25 @@ public class Main extends Activity {
         }
         show("分享");
     }
-    TextView count,send,saveLocal,albumHint;
+    TextView count,albumHint;
+    ImageButton send,saveLocal,deleteLocal;
+    ImageButton iconAction(String name,int icon,int tint,Runnable run){
+        ImageButton button=new ImageButton(this);
+        button.setImageResource(icon);
+        button.setColorFilter(tint);
+        button.setContentDescription(name);
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setPadding(0,0,0,0);
+        click(button,run);
+        return button;
+    }
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
         count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
         if(albumHint!=null)albumHint.setText(n>0&&!canSave?"选中了旧版相册记录，重新下载后可导出":"横滑多选 · 长按预览 · 按勾选顺序分享");
+        deleteLocal.setEnabled(n>0);deleteLocal.setAlpha(n>0?1f:.4f);
         saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
         // During a swipe only redraw badges whose selection or rank changed.
         for(Map.Entry<Uri,TextView> entry:marks.entrySet()){
@@ -1033,18 +1046,22 @@ public class Main extends Activity {
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("横滑多选 · 长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         albumHint=hint;footer.addView(hint,-1,dp(30));
-        send=action("分享",()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
+        send=iconAction("分享",R.drawable.share_action,dark?Color.BLACK:Color.WHITE,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());
             if(list.size()==1)dispatch(list,i==1);
             else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
                 .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
                 .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
         }).show());
-        send.setBackground(shape(accent,25));send.setTextColor(dark?Color.BLACK:Color.WHITE);
-        saveLocal=action("保存到本地相册",this::saveSelection);
+        send.setBackground(shape(accent,25));
+        saveLocal=iconAction("保存到本地",R.drawable.save_action,accent,this::saveSelection);
         saveLocal.setBackground(shape(dark?0x2244dddd:0x14008888,25));
         LinearLayout actions=row();
-        actions.addView(saveLocal,new LinearLayout.LayoutParams(0,dp(50),1.35f));
+        actions.addView(saveLocal,new LinearLayout.LayoutParams(0,dp(50),1));
+        actions.addView(new Space(this),dp(10),1);
+        deleteLocal=iconAction("删除",R.drawable.delete_action,dark?0xffff8585:0xffc42430,()->reviewRemoval(new HashSet<>(selected.keySet())));
+        deleteLocal.setBackground(shape(0x18ff3333,25));
+        actions.addView(deleteLocal,new LinearLayout.LayoutParams(0,dp(50),1));
         actions.addView(new Space(this),dp(10),1);
         actions.addView(send,new LinearLayout.LayoutParams(0,dp(50),1));
         footer.addView(actions,-1,-2);
@@ -1055,7 +1072,7 @@ public class Main extends Activity {
         if(preparingShare||movieShare!=null||selected.isEmpty())return;
         ArrayList<JSONObject> snapshot=new ArrayList<>(selected.values());
         preparingShare=true;
-        AlertDialog wait=dialog("保存到本地相册").setMessage("正在检查相册中的 "+snapshot.size()+" 项…").setCancelable(false).show();
+        AlertDialog wait=dialog("保存到本地").setMessage("正在检查相册中的 "+snapshot.size()+" 项…").setCancelable(false).show();
         MediaCache.maintenance.execute(()->{
             String message;int saved=-1;
             try{

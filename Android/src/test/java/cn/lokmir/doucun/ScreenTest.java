@@ -266,12 +266,13 @@ public class ScreenTest {
             a.show("主页");layout(a);
             assertNotNull(find(a.body,"分享 ›"));
             a.show("分享");layout(a);
-            assertEquals("保存到本地相册",a.saveLocal.getText().toString());
+            assertEquals("删除",a.deleteLocal.getContentDescription().toString());assertFalse(a.deleteLocal.isEnabled());
+            assertEquals("保存到本地",a.saveLocal.getContentDescription().toString());
             assertSame(a.send.getParent(),a.saveLocal.getParent());
             assertFalse(a.saveLocal.isEnabled());assertFalse(a.send.isEnabled());
             a.selected.put(android.net.Uri.parse("doucun://recent/item"),new JSONObject().put("cache","sample"));
             a.mark();
-            assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
+            assertTrue(a.deleteLocal.isEnabled());assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
         }
     }
     @Test public void settingsAndHome(){

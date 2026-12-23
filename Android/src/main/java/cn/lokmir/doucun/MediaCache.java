@@ -116,7 +116,7 @@ final class MediaCache {
         }catch(Exception unavailable){ /* Deleted, inaccessible or revoked. */ }
         throw new FileNotFoundException();
     }
-    private static byte[] digest(InputStream input)throws IOException{
+    static byte[] digest(InputStream input)throws IOException{
         if(input==null)throw new IOException("无法读取相册文件");
         try(InputStream stream=input){
             java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");

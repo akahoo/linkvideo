@@ -44,6 +44,33 @@ public class MediaCacheTest {
             assertFalse(DownloadRemoval.eligible("a","a",video,root,name));
         }
     }
+    @Test public void selectedRemovalKeepsOtherMembersOfSameWork()throws Exception{
+        class Empty extends android.content.ContentProvider {
+            public boolean onCreate(){return true;}
+            public String getType(Uri uri){return null;}
+            public Uri insert(Uri uri,android.content.ContentValues values){throw new AssertionError();}
+            public int update(Uri uri,android.content.ContentValues values,String s,String[] a){throw new AssertionError();}
+            public int delete(Uri uri,String s,String[] a){throw new AssertionError();}
+            public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String order){
+                return new android.database.MatrixCursor(p);
+            }
+        }
+        Empty empty=new Empty();
+        android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="media";
+        empty.attachInfo(db.context,info);
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("media",empty);
+        File one=media.keep(album("movie1"),"mp4"),two=media.keep(album("movie2"),"mp4");
+        Uri a=Uri.parse("doucun://recent/"+one.getName()),b=Uri.parse("doucun://recent/"+two.getName());
+        db.record("group","1v",a,true,1,one);
+        db.record("group","2v",b,true,1,two);
+        DownloadRemoval plan=DownloadRemoval.selected(media,java.util.Collections.singleton(a));
+        assertEquals(1,plan.appVideos);assertEquals(0,plan.videos);
+        assertTrue(one.exists());assertTrue(two.exists());
+        plan.remove(media);
+        assertFalse(one.exists());assertTrue(two.exists());
+        JSONArray rest=db.array("recent").getJSONObject(0).getJSONArray("items");
+        assertEquals(1,rest.length());assertEquals(b.toString(),rest.getJSONObject(0).getString("uri"));
+    }
     @Test public void deleteOnlyOwnedUnchangedRowsAndKeepCacheOnFailure()throws Exception{
         class Library extends android.content.ContentProvider {
             boolean changed,fail;

@@ -17,7 +17,7 @@ final class DownloadRemoval {
         MediaColumns.RELATIVE_PATH+"=? AND "+MediaColumns.IS_PENDING+"=0";
     static boolean eligible(String app,String owner,boolean video,String folder,String name){
         return app.equals(owner)&&name!=null&&(
-            ((folder(video).equals(folder)||ALBUM.equals(folder))&&name.startsWith("DouCun_")
+            (folder(video).equals(folder)||ALBUM.equals(folder))&&name.startsWith("DouCun_")
             ||(destination(video,false).equals(folder)||ALBUM.equals(folder))&&name.startsWith("DouCunSaved_"))
             &&name.matches("DouCun(?:Saved)?_[0-9]{13}_[1-9][0-9]*\\.[a-zA-Z0-9]{1,10}");
     }
@@ -89,6 +89,61 @@ final class DownloadRemoval {
         return plan;
     }
 
+    Set<Uri> selection;
+    String retained;
+    static DownloadRemoval selected(MediaCache cache,Set<Uri> selection)throws Exception{
+        if(selection.isEmpty())throw new IOException();
+        DownloadRemoval plan=inspect(cache);
+        plan.selection=new HashSet<>(selection);
+        plan.cached.clear();
+        plan.bytes=plan.appPhotos=plan.appVideos=plan.photos=plan.videos=0;
+        JSONArray groups=new JSONArray(plan.history),keep=new JSONArray();
+        Set<Uri> found=new HashSet<>();
+        Set<String> protectedFiles=new HashSet<>();
+        Map<Uri,List<String>> matches=new LinkedHashMap<>();
+        ContentResolver resolver=cache.db.context.getContentResolver();
+        for(int i=0;i<groups.length();i++){
+            JSONObject group=groups.getJSONObject(i);
+            JSONArray items=group.getJSONArray("items"),rest=new JSONArray();
+            for(int j=0;j<items.length();j++){
+                JSONObject item=items.getJSONObject(j);
+                Uri key=Uri.parse(item.getString("uri"));
+                if(!selection.contains(key)){
+                    rest.put(item);
+                    protectedFiles.add(item.optString("cache"));
+                    continue;
+                }
+                if(!found.add(key))throw new IOException();
+                boolean video=item.optBoolean("video");
+                File file=cache.find(item,System.currentTimeMillis());
+                if(file!=null&&plan.cached.add(file.getName())){
+                    if(video)plan.appVideos++;else plan.appPhotos++;
+                    plan.bytes+=file.length();
+                }
+                byte[] hash=null;
+                Uri matched=null;
+                for(Map.Entry<Uri,List<String>> row:plan.rows.entrySet()){
+                    Uri uri=row.getKey();
+                    if(video!=uri.getPathSegments().contains("video"))continue;
+                    if(!uri.equals(key)){
+                        if(file==null||!String.valueOf(file.length()).equals(row.getValue().get(3)))continue;
+                        if(hash==null)hash=MediaCache.digest(new FileInputStream(file));
+                        if(!Arrays.equals(hash,MediaCache.digest(resolver.openInputStream(uri))))continue;
+                    }
+                    if(matched!=null){matched=null;break;}
+                    matched=uri;
+                }
+                if(matched!=null&&matches.put(matched,plan.rows.get(matched))==null){
+                    if(video)plan.videos++;else plan.photos++;
+                }
+            }
+            if(rest.length()>0)keep.put(group.put("items",rest));
+        }
+        if(!found.equals(selection)||!Collections.disjoint(protectedFiles,plan.cached))throw new IOException();
+        plan.retained=keep.toString();
+        plan.rows.clear();plan.rows.putAll(matches);
+        return plan;
+    }
     boolean empty(){return rows.isEmpty()&&"[]".equals(history);}
     String counts(){
         return "手机相册中由 DouCun 保存的照片 "+photos+" 张、视频 "+videos+" 个。\n"
@@ -98,7 +153,7 @@ final class DownloadRemoval {
         int removed=0;
         synchronized(Store.class){
             try{
-                DownloadRemoval current=inspect(cache);
+                DownloadRemoval current=selection==null?inspect(cache):selected(cache,selection);
                 if(!rows.equals(current.rows)||!history.equals(current.history)||!cached.equals(current.cached)||Transfer.busy)
                     return "下载内容有变化，请重新核对。未执行删除。";
                 // Match the snapshot again in the delete itself, including ownership and modification time.
@@ -111,6 +166,16 @@ final class DownloadRemoval {
             }catch(Exception failed){
                 cache.db.fail("删除相册内容未完成 · "+failed.getClass().getSimpleName()+" · 已删除 "+removed+"/"+rows.size(),"","");
                 return "手机相册已删除 "+removed+" 项，其余未完成。App 缓存已保留，请检查权限后重试。";
+            }
+            if(selection!=null){
+                String summary="手机相册已删除照片 "+photos+" 张、视频 "+videos+" 个。";
+                if(!cache.db.p.edit().putString("recent",retained).commit())return summary+"最近保存记录更新失败。";
+                boolean ok=true;
+                for(String name:cached){
+                    File file=new File(cache.root,name);
+                    if(file.exists()&&!file.delete())ok=false;
+                }
+                return summary+(ok?"已清除选中项的缓存和记录。":"部分缓存清理失败。");
             }
             long left=cache.sweep(true,true,System.currentTimeMillis());
             return "手机相册已删除照片 "+photos+" 张、视频 "+videos+" 个。"
