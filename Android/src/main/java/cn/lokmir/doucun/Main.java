@@ -438,7 +438,13 @@ public class Main extends Activity {
     View tile(int i){return tile(i,topics[i],i==2?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
-        box.addView(glyph(icon,null,null),dp(27),dp(27));
+        if(icon==0){
+            ImageView download=new ImageView(this);
+            download.setImageResource(R.drawable.home_download);
+            download.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            if(dark)download.setColorFilter(ink);
+            box.addView(download,dp(27),dp(27));
+        }else box.addView(glyph(icon,null,null),dp(27),dp(27));
         TextView t=label(title+" ›",16,ink,true);t.setPadding(0,dp(17),0,dp(6));box.addView(t);
         if(!text.isEmpty()){
             TextView description=label(text,13,sub,false);description.setMinLines(2);box.addView(description);
