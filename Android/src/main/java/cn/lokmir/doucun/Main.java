@@ -44,7 +44,18 @@ public class Main extends Activity {
 
     final String[] topics={"保存设置","实况照片","外观与反馈","最近保存","故障记录","使用与隐私"};
     final String[] details={"自动下载、相册与重复提醒","保存动态片段","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
-    final String[] tones={"深海青","靛蓝","莓紫"}, modes={"跟随系统","浅色","深色"};
+    // Indices 0–2 are persisted by older versions.
+    static final int DEFAULT_TONE=3;
+    int themeColor,themeInk;
+    static final String[] tones={"深海青","靛蓝","莓紫","水漾蓝","爱马仕橙","雾霾蓝","系统红","系统橙","系统黄","系统绿","系统薄荷绿","系统青绿","系统天蓝","系统蓝","系统靛蓝","系统紫","系统粉","系统灰"};
+    static final int[] palette={0xff00787A,0xff3652BF,0xff823D96,0xff85D0D1,0xffF37021,0xff8FA9BF,0xffFF3B30,0xffFF9500,0xffFFCC00,0xff34C759,0xff00C7BE,0xff30B0C7,0xff32ADE6,0xff007AFF,0xff5856D6,0xffAF52DE,0xffFF2D55,0xff8E8E93};
+    static final int[] lightInk={0xff006C6E,0xff3652BF,0xff823D96,0xff236466,0xff9F4100,0xff415F76,0xffB32421,0xff904800,0xff795800,0xff176B35,0xff006760,0xff006376,0xff005F8A,0xff0055B8,0xff4744B5,0xff8233A9,0xffAD1644,0xff55555A};
+    static final int[] darkInk={0xff47D6CC,0xffA3BAFF,0xffE8ADFF,0xff85D0D1,0xffFFAB70,0xffB2CEE4,0xffFF918C,0xffFFBA55,0xffFFDA44,0xff62DA82,0xff68DDD4,0xff70DAEF,0xff75D2FF,0xff84BEFF,0xffACA9FF,0xffD896FF,0xffFF89A5,0xffBDBDC3};
+    int toneIndex(){
+        int i=db.p.getInt("tone",DEFAULT_TONE);
+        return i>=0&&i<tones.length?i:DEFAULT_TONE;
+    }
+    final String[] modes={"跟随系统","浅色","深色"};
     final ExecutorService thumbs=Executors.newFixedThreadPool(3);
     final LinkedHashMap<Uri,JSONObject> selected=new LinkedHashMap<>();
     final ArrayList<Uri> queue=new ArrayList<>();
@@ -323,11 +334,12 @@ public class Main extends Activity {
     void show(String name){
         usage=null;queueButton=null;refreshGallery=null;progress=null;
         remember();clearSuggestion();suggestion=null;input=null;page=name;
-        int mode=db.p.getInt("mode",0),tone=db.p.getInt("tone",0);
+        int mode=db.p.getInt("mode",0),tone=toneIndex();
         dark=mode==2||(mode==0&&(getResources().getConfiguration().uiMode&48)==32);
         ink=dark?0xfff6f6f7:0xff202124;sub=dark?0xffb2b2bb:0xff73757b;card=dark?0xff202024:Color.WHITE;
-        int base=new int[]{0xff00787a,0xff3652bf,0xff823d96}[tone];
-        accent=dark?new int[]{0xff47d6cc,0xffa3baff,0xffe8adff}[tone]:base;
+        int base=themeColor=palette[tone];
+        themeInk=Color.valueOf(base).luminance()>.179f?Color.BLACK:Color.WHITE;
+        accent=dark?darkInk[tone]:lightInk[tone];
         int bg=dark?Color.BLACK:Color.WHITE;
         host.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{
             Color.valueOf(base).toArgb() & 0xffffff | (dark?0x30000000:0x1b000000),
@@ -366,7 +378,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.7  ·  Build 23\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.8  ·  Build 24\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -394,23 +406,24 @@ public class Main extends Activity {
         };
         if(run!=null){click(v,run);v.setContentDescription(desc);}return v;
     }
-    View homeAction(int icon,String title,Runnable run){
+    View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
-        box.setMinimumHeight(dp(142));
+        box.setMinimumHeight(dp(112));
         box.setGravity(Gravity.CENTER);
-        box.setBackground(shape(card,16));
-        box.setPadding(dp(8),dp(18),dp(8),dp(18));
-        View badge=glyph(icon,null,null,accent);
-        badge.setBackground(shape((accent&0x00ffffff)|0x1c000000,25));
-        box.addView(badge,dp(50),dp(50));
-        TextView caption=label(title+" ›",17,ink,true);
-        caption.setGravity(Gravity.CENTER);
-        caption.setPadding(0,dp(12),0,0);
-        box.addView(caption);
-        click(box,run);
+        ImageButton button=new ImageButton(this);
+        button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
+        button.setBackground(shape(download?Color.WHITE:lightInk[toneIndex()],40));
+        button.setContentDescription(download?"下载视频":"分享内容");
+        button.setTag(button.getContentDescription());
+        button.setPadding(dp(20),dp(20),dp(20),dp(20));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setElevation(dp(2));
+        button.setOnClickListener(v->run.run());
+        button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,shape(Color.WHITE,40)));
+        box.addView(button,dp(80),dp(80));
         return box;
     }
-    View tile(int i){return tile(i,topics[i],i==2?tones[db.p.getInt("tone",0)]+" · 显示与触感":details[i],()->show(topics[i]));}
+    View tile(int i){return tile(i,topics[i],i==2?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
@@ -472,8 +485,8 @@ public class Main extends Activity {
         });
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        pair(homeAction(0,"下载视频",this::save),
-            homeAction(7,"分享内容",()->share(null)));
+        pair(homeAction(true,this::save),
+            homeAction(false,()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
@@ -584,6 +597,27 @@ public class Main extends Activity {
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},5);
     }
+    void chooseTheme(){
+        int current=toneIndex();
+        option("主题色",tones[current],()->{
+            ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,tones){
+                @Override public View getView(int position,View recycled,ViewGroup parent){
+                    TextView text=(TextView)super.getView(position,recycled,parent);
+                    text.setTextColor(ink);
+                    text.setText(tones[position]+(position==current?"   ✓":""));
+                    GradientDrawable dot=shape(palette[position],13);
+                    dot.setSize(dp(24),dp(24));
+                    text.setCompoundDrawablesRelativeWithIntrinsicBounds(dot,null,null,null);
+                    text.setCompoundDrawablePadding(dp(14));
+                    return text;
+                }
+            };
+            dialog("主题色").setAdapter(adapter,(dlg,i)->{
+                db.p.edit().putInt("tone",i).apply();
+                show(page);
+            }).show();
+        });
+    }
     void pick(String name,String key,String[] values){
         int current=db.p.getInt(key,0);
         option(name,values[current],()->dialog(name).setSingleChoiceItems(values,current,(d,i)->{
@@ -666,7 +700,7 @@ public class Main extends Activity {
                 toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
             case "外观与反馈":
-                pick("显示模式","mode",modes);pick("主题色","tone",tones);toggle("保存与选择触感反馈","haptic");break;
+                pick("显示模式","mode",modes);chooseTheme();toggle("保存与选择触感反馈","haptic");break;
             case "最近保存":
                 cacheSettings();break;
             case "故障记录":
@@ -984,7 +1018,7 @@ public class Main extends Activity {
         for(Uri key:selected.keySet()){
             i++;TextView t=marks.get(key);
             if(t!=null&&!String.valueOf(i).contentEquals(t.getText())){
-                t.setText(String.valueOf(i));t.setBackground(circle(accent));t.setTextColor(dark?Color.BLACK:Color.WHITE);
+                t.setText(String.valueOf(i));t.setBackground(circle(themeColor));t.setTextColor(themeInk);
             }
         }
     }
@@ -1117,16 +1151,16 @@ public class Main extends Activity {
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
         TextView hint=label("横滑多选 · 长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
         albumHint=hint;footer.addView(hint,-1,dp(30));
-        send=iconAction("分享",R.drawable.share_action,dark?Color.BLACK:Color.WHITE,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
+        send=iconAction("分享",R.drawable.share_action,themeInk,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());
             if(list.size()==1)dispatch(list,i==1);
             else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
                 .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
                 .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
         }).show());
-        send.setBackground(shape(accent,25));
+        send.setBackground(shape(themeColor,25));
         saveLocal=iconAction("保存到本地",R.drawable.save_action,accent,this::saveSelection);
-        saveLocal.setBackground(shape(dark?0x2244dddd:0x14008888,25));
+        saveLocal.setBackground(shape((themeColor&0xffffff)|0x22000000,25));
         LinearLayout actions=row();
         actions.addView(saveLocal,new LinearLayout.LayoutParams(0,dp(50),1));
         actions.addView(new Space(this),dp(10),1);
