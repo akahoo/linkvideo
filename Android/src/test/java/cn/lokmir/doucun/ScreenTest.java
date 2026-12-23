@@ -320,12 +320,14 @@ public class ScreenTest {
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
             layout(a);
-            assertNotNull(find(a.body,"删除所有内容"));
+            assertNotNull(((View)find(a.body,"删除所有内容").getParent()).getBackground());
+            assertNotNull(((View)find(a.body,"最近保存").getParent().getParent()).getBackground());
             assertTrue(((View)find(a.body,"最近保存").getParent()).isClickable());
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
             for(String title:new String[]{"下载视频","分享内容"}){
                 assertNull(find(a.body,title));
                 ImageButton icon=a.body.findViewWithTag(title);
+                assertNotNull(((View)icon.getParent()).getBackground());
                 String expected=title.equals("下载视频")?"保存":"分享";
                 assertEquals(expected,icon.getContentDescription());
                 TextView caption=(TextView)((ViewGroup)icon.getParent()).getChildAt(1);

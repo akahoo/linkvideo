@@ -415,6 +415,9 @@ public class Main extends Activity {
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
         box.setGravity(Gravity.CENTER);
+        box.setBackground(shape(card,999));
+        box.setPadding(0,dp(6),0,dp(6));
+        box.setClipToOutline(true);
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
         button.setBackground(new InsetDrawable(shape(themeColor,20),dp(4)));
@@ -428,6 +431,8 @@ public class Main extends Activity {
         button.setElevation(0);
         button.setOnClickListener(v->run.run());
         button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,new InsetDrawable(shape(Color.WHITE,20),dp(4))));
+        box.setOnClickListener(v->button.performClick());
+        box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         box.addView(button,diameter,diameter);
         TextView caption=label(title,13,ink,false);
         caption.setGravity(Gravity.CENTER);
@@ -513,6 +518,10 @@ public class Main extends Activity {
         queueButton.setBackground(shape(card,16));add(queueButton,6);queueStatus();
         if(checkClip||downloads.count()>0)host.post(this::drain);
         if(db.on("history")){
+            LinearLayout panel=column();
+            panel.setBackground(shape(card,26));
+            panel.setPadding(dp(12),dp(4),dp(12),dp(12));
+            add(panel,14);
             LinearLayout recentLink=row();
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(4),0,0,0);
@@ -523,9 +532,9 @@ public class Main extends Activity {
             arrow.setImageResource(R.drawable.recent_chevron);
             recentLink.addView(arrow,sp(22),sp(18));
             click(recentLink,()->share(null));
-            add(recentLink,14);
-            if(recent.length()==0)note("下载后可在这里预览，点「分享」可选取文件存入相册。");
-            GridLayout grid=grid();
+            panel.addView(recentLink,-1,-2);
+            if(recent.length()==0)panel.addView(label("下载后可在这里预览，点「分享」可选取文件存入相册。",13,sub,false));
+            GridLayout grid=grid(panel);
             for(int i=0;i<Math.min(12,recent.length());i++){
                 JSONArray items=recent.optJSONObject(i).optJSONArray("items");
                 JSONObject cover=items.optJSONObject(0);
@@ -536,6 +545,8 @@ public class Main extends Activity {
         LinearLayout remove=row();
         remove.setGravity(Gravity.CENTER);
         remove.setMinimumHeight(dp(58));
+        remove.setBackground(shape(card,999));
+        remove.setClipToOutline(true);
         ImageView trash=new ImageView(this);
         int diameter=dp(16)+sp(24);
         trash.setColorFilter(dark?0xffd99b9f:0xff863f46);
@@ -993,7 +1004,8 @@ public class Main extends Activity {
         wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null,used);
         finishPageTask(false);
     }
-    GridLayout grid(){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);add(g,6);
+    GridLayout grid(LinearLayout parent){GridLayout g=new GridLayout(this);g.setColumnCount(3);g.setUseDefaultMargins(false);
+        if(parent==body)add(g,6);else parent.addView(g,-1,-2);
         ((ScrollView)body.getParent()).setOnScrollChangeListener((v,x,y,ox,oy)->{
             for(int j=0;j<g.getChildCount();j++){
                 ImageView im=(ImageView)((FrameLayout)g.getChildAt(j)).getChildAt(0);
@@ -1147,7 +1159,7 @@ public class Main extends Activity {
 
     void gallery(TextView title){
         count=title;marks.clear();
-        GridLayout grid=grid();
+        GridLayout grid=grid(body);
         GalleryScroll scroll=(GalleryScroll)body.getParent();
         scroll.grid=grid;
         class Page implements Runnable {
@@ -1246,7 +1258,10 @@ public class Main extends Activity {
         FrameLayout box=new FrameLayout(this);box.setBackground(shape(card,11));box.setClipToOutline(true);
         GridLayout.LayoutParams p=new GridLayout.LayoutParams();
         p.columnSpec=GridLayout.spec(GridLayout.UNDEFINED);
-        p.width=Math.max(1,(dp(getResources().getConfiguration().screenWidthDp-(group==null?12:36)) / 3)-2*dp(2));p.height=p.width*6/5;
+        int available=dp(getResources().getConfiguration().screenWidthDp)-body.getPaddingLeft()-body.getPaddingRight();
+        View parent=(View)grid.getParent();
+        if(parent!=body)available-=parent.getPaddingLeft()+parent.getPaddingRight();
+        p.width=Math.max(1,available/3-2*dp(2));p.height=p.width*6/5;
         p.setMargins(dp(2),dp(2),dp(2),dp(2));grid.addView(box,p);
         Thumb image=new Thumb(uri,item);image.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(image,-1,-1);
         box.setContentDescription((item.optBoolean("video")?"视频":"照片")+(group==null?"":"，共 "+group.length()+" 项"));
