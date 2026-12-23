@@ -23,10 +23,22 @@ final class TransferTests: XCTestCase {
         TransferMeter.requeue(a, after: URLError(.networkConnectionLost), pending: &pending)
         XCTAssertEqual(pending, [a,b,c])
     }
+    func testDownloadProgressLabelsOnlyActualRetries() {
+        var plan = VideoAttempts([URL(string: "https://v3.douyinvod.com/test.mp4")!])
+        XCTAssertNotNil(plan.next())
+        XCTAssertEqual(plan.progressText, "正在下载视频")
+        for retry in 1...5 {
+            XCTAssertNotNil(plan.next())
+            XCTAssertEqual(plan.progressText, "正在下载视频（第 \(retry) 次重试）")
+        }
+        XCTAssertNil(plan.next())
+    }
+
     func testRetryBackoffAndCap() {
         XCTAssertEqual(TransferMeter.retryDelay(URLError(.networkConnectionLost), attempt: 0), 1)
         XCTAssertEqual(TransferMeter.retryDelay(DouCunError.http(503), attempt: 1), 3)
-        XCTAssertNil(TransferMeter.retryDelay(URLError(.timedOut), attempt: 2))
+        XCTAssertEqual(TransferMeter.retryDelay(URLError(.timedOut), attempt: 4), 3)
+        XCTAssertNil(TransferMeter.retryDelay(URLError(.timedOut), attempt: 5))
     }
 
     func testCancellationBadMediaAndRefusalAreNotRetried() {

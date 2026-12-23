@@ -232,7 +232,7 @@ struct TransferMeter {
     }
 
     static func retryDelay(_ error: Error, attempt: Int) -> UInt64? {
-        guard (0..<2).contains(attempt) else { return nil }
+        guard (0..<(VideoAttempts.limit - 1)).contains(attempt) else { return nil }
         let network = (error as? URLError).map {
             [URLError.Code.timedOut, .networkConnectionLost, .notConnectedToInternet,
              .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains($0.code)

@@ -575,7 +575,12 @@ struct VideoAttempts {
     private let kind: MediaKind
     private var preferred: URL?
     private(set) var tried: [URL] = []
-    var exhausted: Bool { tried.count >= 3 }
+    static let limit = 6
+    var exhausted: Bool { tried.count >= Self.limit }
+    var progressText: String {
+        let media = kind == .image ? "图片" : "视频"
+        return "正在下载\(media)" + (tried.count > 1 ? "（第 \(tried.count - 1) 次重试）" : "")
+    }
     var hasUnused: Bool { urls.contains { !tried.contains($0) } }
     var hasCurrent: Bool { !current(urls).isEmpty }
 
@@ -606,7 +611,7 @@ struct VideoAttempts {
 
     mutating func switchLine() -> Bool {
         guard kind == .video, !exhausted else { return false }
-        // Do not exhaust all three attempts on line selectors of the same endpoint.
+        // Do not exhaust all attempts on line selectors of the same endpoint.
         let usedHosts = Set(tried.compactMap { $0.host?.lowercased() })
         if let mirror = current(urls).first(where: { !usedHosts.contains($0.host?.lowercased() ?? "") }) {
             preferred = mirror

@@ -81,6 +81,7 @@ extension ObservedCDNRedirectTests {
         XCTAssertEqual(plan.next(), new)
         plan.reject(new)
         XCTAssertEqual(plan.next(), second)
+        for _ in 4...6 { XCTAssertNotNil(plan.next()) }
         XCTAssertNil(plan.next())
         var denied = VideoAttempts([first])
         XCTAssertEqual(denied.next(), first)
@@ -97,6 +98,7 @@ extension ObservedCDNRedirectTests {
         XCTAssertEqual(plan.next(), source)
         plan.refresh([])
         XCTAssertEqual(plan.next(), source)
+        for _ in 4...6 { XCTAssertNotNil(plan.next()) }
         XCTAssertNil(plan.next())
     }
 
@@ -108,6 +110,7 @@ extension ObservedCDNRedirectTests {
         plan.refresh([same, source])
         XCTAssertEqual(plan.next(), other)
         XCTAssertEqual(plan.next(), same)
+        for _ in 4...6 { XCTAssertNotNil(plan.next()) }
         XCTAssertNil(plan.next())
     }
 }
@@ -124,6 +127,7 @@ extension ObservedCDNRedirectTests {
         XCTAssertTrue(plan.switchLine())
         plan.refresh([fresh])
         XCTAssertEqual(plan.next(), fresh)
+        for _ in 4...6 { XCTAssertNotNil(plan.next()) }
         XCTAssertNil(plan.next())
     }
 
@@ -136,6 +140,7 @@ extension ObservedCDNRedirectTests {
             XCTAssertTrue(plan.switchLine())
             XCTAssertEqual(plan.next()?.absoluteString, base.replacingOccurrences(of: "line=0", with: "line=\(n)"))
         }
+        for _ in 4...6 { XCTAssertNotNil(plan.next()) }
         XCTAssertNil(plan.next())
         for raw in [base + "&sig=x", base + "&line=0", base + "&video_id=x", base + "#x",
                     base.replacingOccurrences(of: "snssdk.com", with: "snssdk.com.example"),
@@ -146,14 +151,15 @@ extension ObservedCDNRedirectTests {
         }
     }
 
-    func testAlbumTransfersIncludePrefetchAndStopAtThree() {
+    func testAlbumTransfersIncludePrefetchAndStopAtSix() {
         let images = (1...8).map { URL(string: "https://p\($0).douyinpic.com/image.jpg")! }
         var plan = VideoAttempts(images, kind: .image, prefetched: true)
         XCTAssertEqual(plan.next(), images[1])
         XCTAssertEqual(plan.next(), images[2])
+        for index in 3...5 { XCTAssertEqual(plan.next(), images[index]) }
         XCTAssertNil(plan.next())
         var photo = VideoAttempts([images[0]], kind: .image)
-        XCTAssertEqual((0...3).compactMap { _ in photo.next() }.count, 3)
+        XCTAssertEqual((0...6).compactMap { _ in photo.next() }.count, 6)
     }
 }
 

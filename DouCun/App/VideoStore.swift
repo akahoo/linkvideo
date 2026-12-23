@@ -1021,7 +1021,8 @@ final class VideoStore: ObservableObject {
             if !force && isFullySaved(candidate) { skippedThisOperation += 1; markProcessed(key); continue }
             failedItems[key] = nil
             forcedRetryKeys.remove(key)
-            batchProgress = "第 \(index + 1) / \(selected.count) 项"
+            batchProgress = selected.count > 1 ? "第 \(index + 1) / \(selected.count) 项"
+                : (candidate.kind == .image ? "正在下载图片" : "正在下载视频")
             transferringKey = key
             stage = .downloading
             SaveFeedback.shared.change(.downloading, item: batchProgress)
@@ -1117,7 +1118,7 @@ final class VideoStore: ObservableObject {
         if savedThisOperation == 0 && failedThisOperation == 0 && skippedThisOperation > 0 && staticFallbackCount == 0 && !motionInspectionIncomplete && mediaAvailabilityWarning == nil {
             notify("这些项目已保存过，本次已跳过。")
         } else {
-            let attemptsNotice = exhaustedTransfers > 0 ? "；已有 \(exhaustedTransfers) 个文件尝试 3 次仍失败，已停止重试。" : ""
+            let attemptsNotice = exhaustedTransfers > 0 ? "；已有 \(exhaustedTransfers) 个文件尝试 \(VideoAttempts.limit) 次仍失败，已停止重试。" : ""
             notify("已存入 App \(savedThisOperation) 项" + attemptsNotice +
                    (exportedItems > 0 ? "，已存入相册 \(exportedItems) 项" : "") +
                    (exportFailures > 0 ? "；\(exportFailures) 项未存入相册，请检查权限和空间后在分享页手动保存。" : "") +
@@ -1384,8 +1385,8 @@ final class VideoStore: ObservableObject {
             }
             let label = candidate.kind == .image ? "图片" : "视频"
             if single || plan.tried.count > 1 {
-                let action = plan.tried.count == 1 ? "正在下载" : "正在自动重试"
-                batchProgress = "\(action)\(label) \(plan.tried.count)/3"
+                batchProgress = plan.progressText
+                SaveFeedback.shared.change(.downloading, item: batchProgress)
             }
             try Task.checkCancellation()
             var temporary: URL?
@@ -1434,7 +1435,7 @@ final class VideoStore: ObservableObject {
                     let bytes = usedForeground ? " · \(downloader.transferred)/\(downloader.expectedBytes) B" : ""
                     let route = FailureLog.Trace.route(url)
                     let kind = candidate.source == "Live Photo 配对视频" ? "动态片段" : label
-                    trace.failure("第 \(slot) 项\(kind) · 尝试 \(plan.tried.count)/3 · \(mode) · 候选 \(urls.count) · 刷新 \(refreshCount) · \(route) · \(outcome) · \(ms) ms\(bytes)")
+                    trace.failure("第 \(slot) 项\(kind) · 尝试 \(plan.tried.count)/\(VideoAttempts.limit) · \(mode) · 候选 \(urls.count) · 刷新 \(refreshCount) · \(route) · \(outcome) · \(ms) ms\(bytes)")
                 }
                 if DNSRecovery.isLookupFailure(error) {
                     diagnostics.append("DNS 解析失败")
@@ -1478,7 +1479,7 @@ final class VideoStore: ObservableObject {
         try Task.checkCancellation()
         if plan.exhausted {
             exhaustedTransfers += 1
-            diagnostics.append("本项已自动尝试 3 次，停止下载。")
+            diagnostics.append("本项已自动尝试 \(VideoAttempts.limit) 次，停止下载。")
         }
         if refreshed || rejectedRoute != nil { needsManualWeb = true }
         if let rejectedRoute { failedRoute = rejectedRoute }
