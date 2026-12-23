@@ -19,7 +19,8 @@ struct ContentView: View {
             Text(title)
                 .font(Font(font))
                 .foregroundStyle(Color.primary)
-            RecentChevron(height: homeLabelSize * 0.4)
+            RecentChevron(height: homeLabelSize * 0.48)
+                .offset(y: 1)
                 .alignmentGuide(.firstTextBaseline) { $0.height / 2 + center }
         }
     }
@@ -315,9 +316,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.25 · Build 77.1 · 兼容版")
+                            Text("DouCun 3.8.26 · Build 78.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.25 · Build 77")
+                            Text("DouCun 3.8.26 · Build 78")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
