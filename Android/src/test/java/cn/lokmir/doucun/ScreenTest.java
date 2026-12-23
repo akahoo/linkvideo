@@ -345,9 +345,8 @@ public class ScreenTest {
                 assertTrue(find(a.body,check[n]).getHeight()>0);
             }
             a.show("保存设置");
-            assertTrue(new Store(a).on("groupAlbum"));
-            find(a.body,"自动归类到 DouCun 相簿").performClick();
-            assertFalse(new Store(a).on("groupAlbum"));
+            assertNull(find(a.body,"自动归类到 DouCun 相簿"));
+            assertNull(find(a.body,"自动将保存到手机"));
             assertTrue(new Store(a).on("autoAlbumVideos"));
             find(a.body,"下载视频自动存入手机相册").performClick();
             assertFalse(new Store(a).on("autoAlbumVideos"));

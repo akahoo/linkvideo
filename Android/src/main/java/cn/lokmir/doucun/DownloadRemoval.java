@@ -29,12 +29,10 @@ final class DownloadRemoval {
     static void organize(MediaCache cache){
         synchronized(Store.class){
             Store db=cache.db;
-            if(!db.on("groupAlbum"))return;
             try{
                 ContentValues values=new ContentValues();
                 values.put(MediaColumns.RELATIVE_PATH,ALBUM);
                 for(Map.Entry<Uri,List<String>> row:inspect(cache).rows.entrySet()){
-                    if(!db.on("groupAlbum"))return;
                     if(ALBUM.equals(row.getValue().get(1)))continue;
                     try{
                         db.context.getContentResolver().update(row.getKey(),values,MATCH,row.getValue().toArray(new String[0]));
