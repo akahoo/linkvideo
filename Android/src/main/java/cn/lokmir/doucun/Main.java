@@ -382,7 +382,11 @@ public class Main extends Activity {
             displayStatus(loading?resolutionStatus:Transfer.busy?Transfer.status+"   管理":"");
         }
         ScrollView scroll=name.equals("分享")?new GalleryScroll():new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(scroll instanceof GalleryScroll){
+            FrameLayout galleryLayer=new FrameLayout(this);
+            root.addView(galleryLayer,new LinearLayout.LayoutParams(-1,0,1));
+            galleryLayer.addView(scroll,-1,-1);
+        }else root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=column();int pad=dp(name.equals("分享")?6:18);
         body.setPadding(pad,dp(6),pad,dp(24));scroll.addView(body,-1,-2);
         switch(name){
@@ -1022,6 +1026,13 @@ public class Main extends Activity {
     }
     TextView count,albumHint;
     ImageButton send,saveLocal,deleteLocal;
+    Drawable glassCapsule(){
+        int[] stops=dark?new int[]{0xdf56565c,0xb727272d,0xca38383f}:new int[]{0xe6ffffff,0xbdececf0,0xdafafafa};
+        GradientDrawable glass=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,stops);
+        glass.setCornerRadius(dp(26));
+        glass.setStroke(dp(1),dark?0x60ffffff:0xbfffffff);
+        return glass;
+    }
     ImageButton iconAction(String name,int icon,int tint,Runnable run){
         ImageButton button=new ImageButton(this);
         button.setImageResource(icon);
@@ -1029,17 +1040,20 @@ public class Main extends Activity {
         button.setContentDescription(name);
         button.setScaleType(ImageView.ScaleType.CENTER);
         button.setPadding(0,0,0,0);
-        click(button,run);
+        button.setBackground(glassCapsule());
+        button.setElevation(dp(3));
+        button.setOnClickListener(v->run.run());
+        button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x25888888),null,shape(Color.WHITE,26)));
         return button;
     }
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
-        count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
+        count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setImageAlpha(n==0?100:255);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
         if(albumHint!=null)albumHint.setVisibility(n>0&&!canSave?View.VISIBLE:View.GONE);
-        deleteLocal.setEnabled(n>0);deleteLocal.setAlpha(n>0?1f:.4f);
-        saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
+        deleteLocal.setEnabled(n>0);deleteLocal.setImageAlpha(n>0?255:100);
+        saveLocal.setEnabled(canSave);saveLocal.setImageAlpha(canSave?255:100);
         // During a swipe only redraw badges whose selection or rank changed.
         for(Map.Entry<Uri,TextView> entry:marks.entrySet()){
             TextView t=entry.getValue();
@@ -1181,30 +1195,33 @@ public class Main extends Activity {
             do{batch.run();}while(grid.getChildCount()<shown&&batch.group<latest.length());
         };
         batch.more=action("加载更多",batch);add(batch.more,8);
-        LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
+        LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setClipChildren(false);footer.setClipToPadding(false);
         TextView hint=label("选中了旧版相册记录，重新下载后可导出",13,sub,false);hint.setGravity(Gravity.CENTER);
-        albumHint=hint;footer.addView(hint,-1,dp(30));
-        send=iconAction("分享",R.drawable.share_action,themeInk,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
+        albumHint=hint;hint.setBackground(glassCapsule());footer.addView(hint,-1,dp(30));
+        send=iconAction("分享",R.drawable.share_action,ink,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());
             if(list.size()==1)dispatch(list,i==1);
             else dialog(i==1?"分享到微信":"分享原文件").setMessage("部分应用只能接收一项，混合文件建议逐个分享。")
                 .setPositiveButton("逐个分享",(a,b)->{queue.clear();queue.addAll(list);queueWx=i==1;step=0;next();})
                 .setNeutralButton("一次分享全部",(a,b)->dispatch(list,i==1)).setNegativeButton("取消",null).show();
         }).show());
-        send.setBackground(shape(themeColor,25));
-        saveLocal=iconAction("保存到本地",R.drawable.save_action,accent,this::saveSelection);
-        saveLocal.setBackground(shape((themeColor&0xffffff)|0x22000000,25));
+        saveLocal=iconAction("保存到本地",R.drawable.save_action,ink,this::saveSelection);
         LinearLayout actions=row();
         actions.addView(saveLocal,new LinearLayout.LayoutParams(0,dp(50),1));
         actions.addView(new Space(this),dp(10),1);
-        deleteLocal=iconAction("删除",R.drawable.delete_action,dark?0xffff8585:0xffc42430,()->reviewRemoval(new HashSet<>(selected.keySet())));
-        deleteLocal.setBackground(shape(0x18ff3333,25));
+        deleteLocal=iconAction("删除",R.drawable.delete_action,dark?0xffffb2b7:0xff84232d,()->reviewRemoval(new HashSet<>(selected.keySet())));
         actions.addView(deleteLocal,new LinearLayout.LayoutParams(0,dp(50),1));
         actions.addView(new Space(this),dp(10),1);
         actions.addView(send,new LinearLayout.LayoutParams(0,dp(50),1));
         footer.addView(actions,-1,-2);
         batch.run();
-        root.addView(footer,-1,-2);mark();
+        actions.setClipChildren(false);
+        ((FrameLayout)scroll.getParent()).addView(footer,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        footer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int bottom=b-t+dp(8);
+            if(bottom!=body.getPaddingBottom())body.setPadding(body.getPaddingLeft(),body.getPaddingTop(),body.getPaddingRight(),bottom);
+        });
+        mark();
     }
     void saveSelection(){
         if(preparingShare||movieShare!=null||selected.isEmpty())return;

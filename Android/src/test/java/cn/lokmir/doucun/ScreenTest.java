@@ -287,6 +287,10 @@ public class ScreenTest {
             assertEquals("删除",a.deleteLocal.getContentDescription().toString());assertFalse(a.deleteLocal.isEnabled());
             assertEquals("保存到本地",a.saveLocal.getContentDescription().toString());
             assertSame(a.send.getParent(),a.saveLocal.getParent());
+            for(ImageButton button:new ImageButton[]{a.saveLocal,a.deleteLocal,a.send}){
+                android.graphics.drawable.GradientDrawable glass=(android.graphics.drawable.GradientDrawable)button.getBackground();
+                for(int stop:glass.getColors())assertTrue(android.graphics.Color.alpha(stop)<255);
+            }
             assertFalse(a.saveLocal.isEnabled());assertFalse(a.send.isEnabled());
             a.selected.put(android.net.Uri.parse("doucun://recent/item"),new JSONObject().put("cache","sample"));
             a.mark();
