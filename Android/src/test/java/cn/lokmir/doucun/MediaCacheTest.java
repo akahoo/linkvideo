@@ -32,6 +32,50 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
+    @Test public void deleteOnlyOwnedUnchangedRowsAndKeepCacheOnFailure()throws Exception{
+        class Library extends android.content.ContentProvider {
+            boolean changed,fail;
+            int deletes;
+            public boolean onCreate(){return true;}
+            public String getType(Uri uri){return null;}
+            public Uri insert(Uri uri,android.content.ContentValues v){throw new AssertionError();}
+            public int update(Uri uri,android.content.ContentValues v,String s,String[] a){throw new AssertionError();}
+            public android.database.Cursor query(Uri uri,String[] p,String s,String[] a,String o){
+                android.database.MatrixCursor cursor=new android.database.MatrixCursor(p);
+                if(!uri.toString().contains("/video/"))return cursor;
+                String name="DouCun_1788282000000_1.mp4",folder="Movies/DouCun/",owner=db.context.getPackageName();
+                cursor.addRow(new Object[]{1,owner,folder,name,100,changed?23:22});
+                cursor.addRow(new Object[]{2,"other.app",folder,name,100,22});
+                cursor.addRow(new Object[]{3,owner,"Movies/",name,100,22});
+                cursor.addRow(new Object[]{4,owner,folder,"holiday.mp4",100,22});
+                cursor.addRow(new Object[]{5,null,folder,name,100,22});
+                return cursor;
+            }
+            public int delete(Uri uri,String s,String[] a){
+                assertEquals("1",uri.getLastPathSegment());
+                assertEquals(db.context.getPackageName(),a[0]);
+                assertTrue(s.contains("owner_package_name"));
+                if(fail)throw new SecurityException();
+                deletes++;return 1;
+            }
+        }
+        Library library=new Library();
+        android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();info.authority="media";
+        library.attachInfo(db.context,info);
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("media",library);
+        File file=media.keep(album("my movie"),"mp4");
+        db.record("work","1v",Uri.EMPTY,true,1,file);
+        DownloadRemoval plan=DownloadRemoval.inspect(media);
+        assertEquals(1,plan.videos);assertEquals(0,plan.photos);assertEquals(1,plan.appVideos);
+        assertEquals(0,library.deletes);assertTrue(file.exists());
+        library.changed=true;plan.remove(media);
+        assertEquals(0,library.deletes);assertTrue(file.exists());
+        library.changed=false;library.fail=true;plan.remove(media);
+        assertTrue(file.exists());assertEquals(1,db.array("recent").length());
+        library.fail=false;plan.remove(media);
+        assertEquals(1,library.deletes);assertFalse(file.exists());
+        assertEquals(0,db.array("recent").length());assertEquals(1,db.array("saved").length());
+    }
     @Test public void onlyNewVideosAutoExport()throws Exception{
         assertTrue(db.shouldExportVideo("work","1v"));
         assertFalse(db.shouldExportVideo("work","1m"));

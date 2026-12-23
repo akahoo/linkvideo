@@ -126,6 +126,7 @@ public class Main extends Activity {
         return false;
     }
     void drain(){
+        if(removing)return;
         if(!resumed||isFinishing()||isDestroyed()||!foregroundWindow())return;
         if(checkClip){
             checkClip=false;deferred=db.on("auto");recoverOnReturn=!Transfer.busy&&pending();
@@ -275,6 +276,7 @@ public class Main extends Activity {
     }
     String clipboard(){return clipText(readClip());}
     protected void onDestroy(){
+        if(removalDialog!=null)removalDialog.dismiss();
         if(movieShare!=null)movieShare.cancel();
         if(Transfer.changed==update)Transfer.changed=null;
         closeWeb();thumbs.shutdownNow();super.onDestroy();
@@ -329,7 +331,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.4  ·  Build 20\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.5  ·  Build 21\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -422,7 +424,69 @@ public class Main extends Activity {
                 cell(grid,cover,items,null);
             }
         }
+        TextView remove=action("删除所有下载内容",this::reviewRemoval);
+        remove.setTextColor(dark?0xffff8585:0xffc42430);
+        remove.setBackground(shape(card,14));add(remove,20);
+        note("同时删除 App 缓存和手机相册中的下载内容").setGravity(Gravity.CENTER);
         centered("版权所有@lokmir");
+    }
+    private static volatile boolean removing;
+    private AlertDialog removalDialog;
+    private boolean canRemove(){
+        return !loading&&!Transfer.busy&&!pending()&&!preparingShare&&movieShare==null&&!choosingDuplicate;
+    }
+    private void finishRemoval(){
+        removalDialog=null;removing=false;
+        if(!isDestroyed()&&!isFinishing())host.post(this::drain);
+    }
+    void reviewRemoval(){
+        if(removing||!canRemove()){toast("请先完成下载或分享");return;}
+        removing=true;
+        AlertDialog wait=dialog("正在核对下载内容…").setCancelable(false).show();
+        removalDialog=wait;
+        MediaCache.maintenance.execute(()->{
+            try{
+                DownloadRemoval plan=DownloadRemoval.inspect(media);
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing()){finishRemoval();return;}
+                    wait.dismiss();
+                    if(plan.empty()){finishRemoval();toast("没有可确认的下载内容");return;}
+                    String size=android.text.format.Formatter.formatFileSize(this,plan.bytes);
+                    AlertDialog prompt=dialog("删除所有下载内容？").setMessage(plan.counts()
+                        +"\n预计清理 App 缓存 "+size+"。同时清空最近保存记录，未导出的内容也会删除。"
+                        +"\n\n无法确认来源的相册文件将保留。删除后可能无法恢复。")
+                        .setNegativeButton("取消",null)
+                        .setPositiveButton("确认删除",(d,i)->{
+                            if(!canRemove()){toast("请先完成下载或分享");return;}
+                            ((AlertDialog)d).setOnDismissListener(null);
+                            performRemoval(plan);
+                        }).create();
+                    prompt.setOnDismissListener(d->finishRemoval());
+                    removalDialog=prompt;prompt.show();
+                    prompt.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(dark?0xffff8585:0xffc42430);
+                });
+            }catch(Exception error){
+                runOnUiThread(()->{
+                    if(!isDestroyed()&&!isFinishing()){wait.dismiss();toast("无法核对相册，未删除任何内容");}
+                    finishRemoval();
+                });
+            }
+        });
+    }
+    private void performRemoval(DownloadRemoval plan){
+        AlertDialog wait=dialog("正在删除下载内容…").setCancelable(false).show();
+        removalDialog=wait;
+        MediaCache.maintenance.execute(()->{
+            String result=plan.remove(media);
+            runOnUiThread(()->{
+                finishRemoval();
+                if(isDestroyed()||isFinishing())return;
+                wait.dismiss();
+                selected.clear();queue.clear();Transfer.status="";
+                show("主页");
+                dialog("删除结果").setMessage(result).setPositiveButton("好",null).show();
+            });
+        });
     }
     void option(String name,String detail,Runnable run){
         LinearLayout l=row();l.setBackground(shape(card,14));l.setPadding(dp(16),dp(5),dp(14),dp(5));l.setMinimumHeight(dp(54));
@@ -556,6 +620,7 @@ public class Main extends Activity {
         }
     }
     void save(){
+        if(removing)return;
         if(input==null||choosingDuplicate)return;
         if(loading||Transfer.busy||pending()&&!refreshing){
             String pasted=Parser.link(loading||input.length()==0?clipboard():input.getText().toString());
