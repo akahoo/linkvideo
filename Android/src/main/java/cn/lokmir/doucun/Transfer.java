@@ -232,7 +232,7 @@ public class Transfer extends Service {
                     validated=true;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
-                    boolean export=video&&db.shouldExportVideo(work,id);
+                    boolean export=video&&db.shouldExportVideo(id);
                     JSONObject saved=db.record(work,id,uri,video,duration,copy);
                     if(export){
                         try{exported+=new MediaCache(db).saveToAlbum(Collections.singletonList(saved));}

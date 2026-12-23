@@ -741,7 +741,7 @@ public class Main extends Activity {
         switch(name){
             case "保存设置":
                 toggle("下载视频自动存入手机相册","autoAlbumVideos");
-                note("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。");
+                note("开启后，下载或重新下载视频时会检查相册，只补存缺少的视频。关闭后仅存入 App。已有缓存可在分享页手动保存。");
                 toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
             case "外观":

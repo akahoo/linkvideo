@@ -115,15 +115,17 @@ public class MediaCacheTest {
         assertEquals(1,library.deletes);assertFalse(file.exists());
         assertEquals(0,db.array("recent").length());assertEquals(1,db.array("saved").length());
     }
-    @Test public void onlyNewVideosAutoExport()throws Exception{
-        assertTrue(db.shouldExportVideo("work","1v"));
-        assertFalse(db.shouldExportVideo("work","1m"));
-        assertFalse(db.shouldExportVideo("work","1p"));
-        db.record("work","1v",Uri.EMPTY,true,1,media.keep(album("video"),"mp4"));
-        media.sweep(true,true,now);
-        assertFalse(db.shouldExportVideo("work","1v"));
+    @Test public void cachedVideoCanRetryAlbumExport()throws Exception{
+        assertTrue(db.shouldExportVideo("1v"));
+        assertFalse(db.shouldExportVideo("1m"));
+        assertFalse(db.shouldExportVideo("1p"));
         db.p.edit().putBoolean("autoAlbumVideos",false).apply();
-        assertFalse(db.shouldExportVideo("other","1v"));
+        db.record("work","1v",Uri.EMPTY,true,1,media.keep(album("video"),"mp4"));
+        assertFalse(db.shouldExportVideo("1v"));
+        db.p.edit().putBoolean("autoAlbumVideos",true).apply();
+        assertTrue(db.shouldExportVideo("1v"));
+        media.sweep(true,true,now);
+        assertTrue(db.shouldExportVideo("1v"));
     }
     @Test public void exportCreatesOnlyMissingAlbumRows()throws Exception{
         class Album extends android.content.ContentProvider {

@@ -43,12 +43,9 @@ final class Store {
         edit.commit();
     }
     void clearTask(){checkpoint(new JSONArray(),"","","");}
-    boolean shouldExportVideo(String work,String id){
-        if(!id.endsWith("v")||!on("autoAlbumVideos"))return false;
-        JSONArray saved=array("saved");
-        String key=work+"."+id;
-        for(int i=0;i<saved.length();i++)if(key.equals(saved.optString(i)))return false;
-        return true;
+    boolean shouldExportVideo(String id){
+        // "saved" records cache writes. MediaCache checks actual album content.
+        return id.endsWith("v")&&on("autoAlbumVideos");
     }
     JSONObject record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
         synchronized(Store.class){
