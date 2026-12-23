@@ -304,6 +304,11 @@ public class ScreenTest {
                 a.db.p.edit().putInt("tone",i).apply();
                 a.show("主页");
                 assertEquals(Main.palette[i],a.themeColor);
+                for(String tag:new String[]{"下载视频","分享内容"}){
+                    ImageButton icon=a.body.findViewWithTag(tag);
+                    assertNull(icon.getBackground());
+                    assertEquals(a.accent,icon.getImageTintList().getDefaultColor());
+                }
                 assertEquals(Main.darkInk[i],a.accent);
                 float base=android.graphics.Color.valueOf(a.themeColor).luminance()+.05f;
                 assertTrue((a.themeInk==android.graphics.Color.BLACK?base/.05f:1.05f/base)>=4.5f);

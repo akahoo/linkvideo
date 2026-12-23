@@ -418,8 +418,8 @@ public class Main extends Activity {
         box.setPadding(0,dp(6),0,dp(6));
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
-        button.setBackground(new InsetDrawable(shape(themeColor,20),dp(4)));
-        button.setColorFilter(themeInk);
+        button.setBackground(null);
+        button.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
         String title=download?"保存":"分享";
         button.setContentDescription(title);
         button.setTag(download?"下载视频":"分享内容");
