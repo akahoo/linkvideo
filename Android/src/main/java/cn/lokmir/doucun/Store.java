@@ -37,14 +37,20 @@ final class Store {
     }
     void checkpoint(JSONArray tasks,String key,String url,String state,String original){
         SharedPreferences.Editor edit=p.edit();
-        if(tasks.length()==0)edit.remove("todo").remove("work").remove("source").remove("state").remove("original");
+        if(tasks.length()==0)edit.remove("sharedTransfer").remove("todo").remove("work").remove("source").remove("state").remove("original");
         else edit.putString("todo",tasks.toString()).putString("work",key).putString("source",url)
             .putString("state",state).putString("original",Parser.logLink(original));
         edit.commit();
     }
     void clearTask(){checkpoint(new JSONArray(),"","","");}
-    void record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
-        add("saved",work+"."+id,5000);
+    boolean shouldExportVideo(String work,String id){
+        if(!id.endsWith("v")||!p.getBoolean("sharedTransfer",false)||!on("autoAlbumVideos"))return false;
+        JSONArray saved=array("saved");
+        String key=work+"."+id;
+        for(int i=0;i<saved.length();i++)if(key.equals(saved.optString(i)))return false;
+        return true;
+    }
+    JSONObject record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
         synchronized(Store.class){
         JSONArray old=array("recent"),next=new JSONArray(),items=new JSONArray();
         next.put(new JSONObject().put("work",work).put("items",items));
@@ -68,6 +74,8 @@ final class Store {
         }));
         next.getJSONObject(0).put("items",new JSONArray(ordered));
         if(!p.edit().putString("recent",next.toString()).commit())throw new Transfer.Problem("保存记录失败，请检查可用空间");
+        add("saved",work+"."+id,5000);
+        return saved;
         }
     }
 }

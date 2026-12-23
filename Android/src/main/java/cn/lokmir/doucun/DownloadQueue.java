@@ -8,9 +8,12 @@ final class DownloadQueue {
     private final Store db;
     private final List<String> waiting=new ArrayList<>(),failed=new ArrayList<>();
     private String resolving;
+    private final Set<String> manualPages=new HashSet<>();
+    boolean manual(){return manualPages.contains(identity(resolving));}
 
     DownloadQueue(Store store){
         db=store;
+        manualPages.addAll(db.p.getStringSet("manualPages",Collections.emptySet()));
         resolving="";
         // A process can stop between claiming the page and creating its transfer.
         if(!db.p.contains("todo"))add(db.p.getString("resolvingPage",""));
@@ -42,12 +45,14 @@ final class DownloadQueue {
         waiting.add(clean.isEmpty()?page:clean);
         return true;
     }
-    boolean offer(String page,String active){
+    boolean offer(String page,String active){return offer(page,active,false);}
+    boolean offer(String page,String active,boolean manual){
         if(page==null||!Parser.allowed(page,false))return false;
         String key=identity(page);
         if(key.equals(identity(active))||key.equals(identity(resolving))||
             key.equals(identity(db.p.getString("original","")))||key.equals(identity(db.p.getString("source",""))))return false;
         if(!add(page))return false;
+        if(manual)manualPages.add(key);else manualPages.remove(key);
         failed.removeIf(link->key.equals(identity(link)));
         persist();return true;
     }
@@ -79,7 +84,14 @@ final class DownloadQueue {
         failed.clear();persist();
     }
     private void persist(){
-        db.p.edit().putString("downloadPages",new JSONArray(waiting).toString())
+        if(!manualPages.isEmpty()){
+            Set<String> live=new HashSet<>();
+            for(String page:waiting)live.add(identity(page));
+            for(String page:failed)live.add(identity(page));
+            live.add(identity(resolving));
+            manualPages.retainAll(live);
+        }
+        db.p.edit().putStringSet("manualPages",new HashSet<>(manualPages)).putString("downloadPages",new JSONArray(waiting).toString())
             .putString("retryPages",new JSONArray(failed).toString())
             .putString("resolvingPage",resolving).apply();
     }

@@ -42,7 +42,7 @@ public class Main extends Activity {
     boolean failed;
 
     final String[] topics={"保存设置","实况照片","外观与反馈","最近保存","故障记录","使用与隐私"};
-    final String[] details={"自动下载、重复提醒","保存动态片段","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
+    final String[] details={"自动下载、相册与重复提醒","保存动态片段","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     final String[] tones={"深海青","靛蓝","莓紫"}, modes={"跟随系统","浅色","深色"};
     final ExecutorService thumbs=Executors.newFixedThreadPool(3);
     final LinkedHashMap<Uri,JSONObject> selected=new LinkedHashMap<>();
@@ -107,9 +107,10 @@ public class Main extends Activity {
         if(links.size()>count)list.setPositiveButton("重试失败项",(a,n)->{downloads.retryAll();queueStatus();drain();});
         list.show();
     }
-    boolean enqueue(String link){
+    boolean enqueue(String link){return enqueue(link,false);}
+    boolean enqueue(String link,boolean manual){
         boolean active=loading||Transfer.busy||choosingDuplicate||pending();
-        boolean added=downloads.offer(link,active?original:"");
+        boolean added=downloads.offer(link,active?original:"",manual);
         if(added&&active)toast("已加入下载队列，等待 "+downloads.count()+" 条");
         queueStatus();return added;
     }
@@ -361,7 +362,9 @@ public class Main extends Activity {
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
         TextView t=label(title+" ›",16,ink,true);t.setPadding(0,dp(17),0,dp(6));box.addView(t);
-        TextView description=label(text,13,sub,false);description.setMinLines(2);box.addView(description);
+        if(!text.isEmpty()){
+            TextView description=label(text,13,sub,false);description.setMinLines(2);box.addView(description);
+        }
         click(box,run);return box;
     }
     void pair(View a,View b){
@@ -397,7 +400,7 @@ public class Main extends Activity {
         });
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        pair(tile(0,"下载到 App","仅存入最近保存，按需导出到相册",this::save),
+        pair(tile(0,"下载视频","",this::save),
             tile(7,"分享",recent.length()>0?"保存到本地相册或分享原文件":"下载后可选取作品",()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
@@ -497,7 +500,7 @@ public class Main extends Activity {
         usage=label("缓存占用   计算中…",15,sub,true);add(usage,18);
         measureCache(false);
         option("清除记录与缓存","",this::confirmCache);
-        note("下载的图片和视频只存入 App。要长期保留，请在分享页选中作品，点「保存到本地相册」。到期或清除后需重新下载。分享临时文件单独清理。");
+        note("下载内容会保留在 App。要手动导出，请在分享页选中作品，点「保存到本地相册」。到期或清除后需重新下载。分享临时文件单独清理。");
         note("首页最多显示 12 组，全部记录不限制作品数量。缓存超出上限时先清理最早保存的副本。关闭显示只隐藏首页预览。");
     }
     void clear(String name,String key){
@@ -507,7 +510,10 @@ public class Main extends Activity {
     void settings(String name){
         switch(name){
             case "保存设置":
-                toggle("回到 App 时自动下载","auto");toggle("重复保存提醒","ask");note("每次切回 App 时，在设置、分享和预览页也会检查新复制的抖音链接。关闭重复提醒后会跳过已缓存项目。");
+                toggle("回到 App 时自动下载","auto");
+                toggle("分享视频自动存入相册","autoAlbumVideos");
+                note("通过分享或剪贴板自动下载的新视频会同时存入系统相册，已下载过的视频自动跳过。");
+                toggle("重复保存提醒","ask");note("每次切回 App 时，在设置、分享和预览页也会检查新复制的抖音链接。关闭重复提醒后会跳过已缓存项目。");
                 add(label(" 下载与提醒",15,sub,true),24);toggle("后台下载","background");toggle("通知栏与锁屏进度","progress");toggle("保存完成通知","notify");
                 toggle("智能 DNS 容灾","smartDns");
                 note("原生请求优先使用系统 DNS，解析失败时通过 HTTPS 向阿里公共 DNS、腾讯 DNSPod 查询域名。不会更改手机设置。");
@@ -554,7 +560,7 @@ public class Main extends Activity {
         if(input==null||choosingDuplicate)return;
         if(loading||Transfer.busy||pending()&&!refreshing){
             String pasted=Parser.link(loading||input.length()==0?clipboard():input.getText().toString());
-            if(pasted!=null&&enqueue(pasted)){
+            if(pasted!=null&&enqueue(pasted,true)){
                 if(!loading)input.setText("");
                 host.post(this::drain);
             }else if(pending()&&!Transfer.busy&&!loading)recovery();
@@ -781,6 +787,8 @@ public class Main extends Activity {
             if(input!=null)input.setText("");
             draft="";
         }
+        // Refreshed URLs reuse the original transfer's source.
+        if(!pending())db.p.edit().putBoolean("sharedTransfer",queuedPage&&!downloads.manual()).apply();
         wasBusy=true;Transfer.begin(this,plan,key,ua,url,original,null,used);
         finishPageTask(false);
     }

@@ -32,7 +32,19 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
-    @Test public void onlyExplicitExportCreatesSelectedAlbumRows()throws Exception{
+    @Test public void onlyNewSharedVideosAutoExport()throws Exception{
+        assertFalse(db.shouldExportVideo("work","1v"));
+        db.p.edit().putBoolean("sharedTransfer",true).apply();
+        assertTrue(db.shouldExportVideo("work","1v"));
+        assertFalse(db.shouldExportVideo("work","1m"));
+        assertFalse(db.shouldExportVideo("work","1p"));
+        db.record("work","1v",Uri.EMPTY,true,1,media.keep(album("video"),"mp4"));
+        media.sweep(true,true,now);
+        assertFalse(db.shouldExportVideo("work","1v"));
+        db.p.edit().putBoolean("autoAlbumVideos",false).apply();
+        assertFalse(db.shouldExportVideo("other","1v"));
+    }
+    @Test public void exportCreatesOnlyMissingAlbumRows()throws Exception{
         class Album extends android.content.ContentProvider {
             java.util.ArrayList<File> rows=new java.util.ArrayList<>();
             int published;

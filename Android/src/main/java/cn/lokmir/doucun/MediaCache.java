@@ -125,7 +125,7 @@ final class MediaCache {
             return hash.digest();
         }catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
     }
-    // Query the current, visible library on each explicit export. Equal file sizes alone
+    // Query the current, visible library on each export. Equal file sizes alone
     // are insufficient, so compare content before skipping a file.
     private boolean alreadySaved(File source,boolean video,List<File> batch)throws IOException{
         ContentResolver cr=db.context.getContentResolver();
@@ -149,8 +149,12 @@ final class MediaCache {
         }
         return false;
     }
-    // Only the explicit gallery action calls MediaStore. Roll back our own new rows on failure.
+    // Serialize manual and automatic checks with their writes across cache instances.
+    private static final Object albumLock=new Object();
     int saveToAlbum(List<JSONObject> selection)throws IOException{
+        synchronized(albumLock){return writeMissing(selection);}
+    }
+    private int writeMissing(List<JSONObject> selection)throws IOException{
         ContentResolver cr=db.context.getContentResolver();
         ArrayList<File> sources=new ArrayList<>();
         ArrayList<JSONObject> missing=new ArrayList<>();

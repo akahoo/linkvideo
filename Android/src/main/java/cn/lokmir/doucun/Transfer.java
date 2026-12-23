@@ -14,7 +14,7 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
-    int separateMotion;
+    int separateMotion,exported,exportFailures;
     int fileAttempts;
     String pairedId;
     int pairedAttempts;
@@ -74,7 +74,7 @@ public class Transfer extends Service {
         nm.createNotificationChannel(new NotificationChannel("progress","下载进度",NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel("result","保存结果",NotificationManager.IMPORTANCE_DEFAULT));
         background=db.on("background");
-        pairedId=null;pairedAttempts=0;separateMotion=0;number=1;total=pending.length();
+        pairedId=null;pairedAttempts=0;separateMotion=exported=exportFailures=0;number=1;total=pending.length();
         try{if(background)startForeground(1,notice("正在保存作品",false));}
         catch(RuntimeException e){
             busy=false;status="后台服务受限，请关闭后台下载后继续";db.checkpoint(all,work,referer,"paused");
@@ -118,7 +118,10 @@ public class Transfer extends Service {
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
-            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"+(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
+            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"
+                +(exported>0?" · 已存入相册 "+exported+" 个视频":"")
+                +(exportFailures>0?" · "+exportFailures+" 个视频未存入相册，请检查空间和权限后在分享页手动保存":"")
+                +(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
                 if(background)stopForeground(STOP_FOREGROUND_REMOVE);
                 try{if(!refreshVideo&&db.on("notify")&&nm.areNotificationsEnabled())nm.notify(2,notice(result,true));}catch(RuntimeException ignored){}
@@ -223,7 +226,12 @@ public class Transfer extends Service {
                     validated=true;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
-                    db.record(work,task.getString("id"),uri,video,duration,copy);
+                    boolean export=video&&db.shouldExportVideo(work,id);
+                    JSONObject saved=db.record(work,id,uri,video,duration,copy);
+                    if(export){
+                        try{exported+=new MediaCache(db).saveToAlbum(Collections.singletonList(saved));}
+                        catch(IOException|RuntimeException failed){exportFailures++;}
+                    }
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
                 }catch(CacheProblem e){throw e;}
