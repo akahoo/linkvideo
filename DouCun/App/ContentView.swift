@@ -253,7 +253,6 @@ struct ContentView: View {
                         .accessibilityHint("打开全部保存项目，自由选择")
                     }
                 }
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
                 if store.busy || clipboard.checking {
                     Group {
                         if store.busy && store.stage == .downloading {
@@ -300,9 +299,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.17 · Build 69.1 · 兼容版")
+                            Text("DouCun 3.8.18 · Build 70.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.17 · Build 69")
+                            Text("DouCun 3.8.18 · Build 70")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -496,7 +495,7 @@ struct ContentView: View {
                             .foregroundStyle(Color.primary)
                         RecentChevron()
                     }
-                    .offset(x: 2 / displayScale - recentInkInset)
+                    .offset(x: 8 / displayScale - recentInkInset)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }

@@ -419,6 +419,7 @@ struct HomeActionCard: View {
         .padding(.vertical, 14.5)
         .frame(maxWidth: .infinity)
         .opacity(enabled ? 1 : 0.55)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
         .contentShape(Rectangle())
     }
 }
