@@ -17,6 +17,11 @@ public class Transfer extends Service {
     static String pageReport="";
     final FailureTrace trace=new FailureTrace();
     int separateMotion,exported,exportFailures;
+    static String saveMessage(int saved,int written){
+        if(saved==0)return "未存入APP";
+        if(written==0)return "已存入APP";
+        return "已存入APP，已存入本地相册"+(saved==written?"":" "+written+" 个视频");
+    }
     int fileAttempts;
     String pairedId;
     int pairedAttempts;
@@ -122,8 +127,7 @@ public class Transfer extends Service {
             if(cached!=null)cached.delete();
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
-            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+"已存入 App "+ok+" 项"
-                +(exported>0?" · 已存入相册 "+exported+" 个视频":"")
+            String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+saveMessage(ok,exported)
                 +(exportFailures>0?" · "+exportFailures+" 个视频未存入相册，请检查空间和权限后在分享页手动保存":"")
                 +(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{

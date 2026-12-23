@@ -115,6 +115,12 @@ public class MediaCacheTest {
         assertEquals(1,library.deletes);assertFalse(file.exists());
         assertEquals(0,db.array("recent").length());assertEquals(1,db.array("saved").length());
     }
+    @Test public void messageUsesActualAlbumWrites(){
+        assertEquals("已存入APP",Transfer.saveMessage(2,0));
+        assertEquals("已存入APP，已存入本地相册",Transfer.saveMessage(1,1));
+        assertEquals("已存入APP，已存入本地相册 1 个视频",Transfer.saveMessage(3,1));
+        assertEquals("未存入APP",Transfer.saveMessage(0,0));
+    }
     @Test public void cachedVideoCanRetryAlbumExport()throws Exception{
         assertTrue(db.shouldExportVideo("1v"));
         assertFalse(db.shouldExportVideo("1m"));
