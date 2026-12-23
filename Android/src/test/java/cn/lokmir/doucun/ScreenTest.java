@@ -329,7 +329,10 @@ public class ScreenTest {
             assertNotNull(((View)find(a.body,"最近保存").getParent().getParent()).getBackground());
             TextView recent=(TextView)find(a.body,"最近保存");
             assertTrue(((View)recent.getParent()).isClickable());
-            assertEquals(a.dp(2),recent.getLeft());
+            android.graphics.Rect glyph=new android.graphics.Rect();
+            recent.getPaint().getTextBounds("最",0,1,glyph);
+            assertEquals(a.dp(2),recent.getX()+glyph.left,0.5f);
+            assertEquals(recent.getTextSize(),((TextView)find(a.body,"粘贴")).getTextSize(),0.5f);
             assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,46f/3,a.getResources().getDisplayMetrics()),recent.getTextSize(),0.5f);
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
             View inputBar=(View)a.input.getParent();
@@ -349,11 +352,7 @@ public class ScreenTest {
                 TextView caption=(TextView)((ViewGroup)icon.getParent()).getChildAt(1);
                 assertEquals(expected,caption.getText().toString());
                 assertTrue(caption.isClickable());
-                assertEquals(a.dp(7),caption.getTop()-icon.getBottom()+icon.getPaddingBottom());
-                assertEquals(icon.getLeft(),caption.getLeft());
-                assertEquals(icon.getWidth(),caption.getWidth());
-                int center=action.getLeft()+icon.getLeft()+icon.getWidth()/2;
-                assertTrue(Math.abs(Math.abs(center-strip.getWidth()/2)-a.dp(40))<=2);
+                assertTrue(caption.getTop()>=icon.getBottom());
                 assertEquals(Gravity.CENTER,caption.getGravity() & Gravity.CENTER);
                 assertNotNull(icon.getDrawable());assertTrue(icon.isClickable());
                 assertEquals(a.dp(48),icon.getHeight());
