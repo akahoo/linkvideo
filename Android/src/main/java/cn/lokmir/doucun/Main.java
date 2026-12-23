@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.21  ·  Build 37\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.22  ·  Build 38\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -957,7 +957,7 @@ public class Main extends Activity {
         boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
         db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason+" · 网页轮次 "+pageAttempts+pageTrace.summary(),source,original);
-        if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<3&&!Transfer.stop){
+        if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<Parser.MAX_ATTEMPTS&&!Transfer.stop){
             JSONArray old=db.array("todo");
             String work=db.p.getString("work",""),page=db.p.getString("source","");
             if(old.length()==1&&old.optJSONObject(0)!=null&&old.optJSONObject(0).optBoolean("standalone")

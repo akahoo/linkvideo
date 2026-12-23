@@ -4,12 +4,12 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
-    @Test public void threeAttemptsIncludeOriginalAndRefresh()throws Exception{
+    @Test public void sixAttemptsIncludeOriginalAndRefresh()throws Exception{
         JSONArray urls=new JSONArray().put("a").put("b").put("c").put("d");
-        assertEquals("[\"a\",\"b\",\"c\"]",Parser.attempts(urls,0).toString());
-        assertEquals("[\"a\"]",Parser.attempts(urls,2).toString());
-        assertEquals(0,Parser.attempts(urls,3).length());
-        assertEquals(3,Parser.attempts(new JSONArray().put("a"),0).length());
+        assertEquals("[\"a\",\"b\",\"c\",\"d\",\"a\",\"b\"]",Parser.attempts(urls,0).toString());
+        assertEquals("[\"a\"]",Parser.attempts(urls,5).toString());
+        assertEquals(0,Parser.attempts(urls,6).length());
+        assertEquals(6,Parser.attempts(new JSONArray().put("a"),0).length());
     }
     @Test public void tryIndependentMirrorBeforeRepeatingPlaybackHost()throws Exception{
         String base="https://aweme.snssdk.com/aweme/v1/play/?video_id=abc_1&line=0";
@@ -17,7 +17,7 @@ public class ParserTest {
         JSONArray plan=Parser.routes(new JSONArray().put(base).put(mirror),0);
         assertEquals(base,plan.getString(0));assertEquals(mirror,plan.getString(1));
         assertEquals(base.replace("line=0","line=1"),plan.getString(2));
-        assertEquals(3,plan.length());
+        assertEquals(6,plan.length());
     }
     @Test public void recoverOnlyMatchingMotionFromStaticPage()throws Exception{
         String page="https://www.douyin.com/note/1234567890123";
@@ -40,13 +40,13 @@ public class ParserTest {
     @Test public void switchOnlyPlainPlaybackLines()throws Exception{
         String base="https://aweme.snssdk.com/aweme/v1/play/?video_id=abc_1&line=0&ratio=720p&logo_name=abc";
         JSONArray plan=Parser.routes(new JSONArray().put(base),0);
-        assertEquals(3,plan.length());
+        assertEquals(6,plan.length());
         for(int n=0;n<3;n++)assertEquals(base.replace("line=0","line="+n),plan.getString(n));
         for(String raw:new String[]{base+"&token=x",base+"&line=0",base+"&video_id=b",base+"#fragment",
             base.replace("play/","other/"),base.replace("aweme.","other."),base.replace("https:","http:")})
             assertNull(Parser.alternateLine(raw,1));
         assertNull(Parser.alternateLine(base,3));
-        assertEquals(1,Parser.routes(new JSONArray().put(base),2).length());
+        assertEquals(1,Parser.routes(new JSONArray().put(base),5).length());
     }
     @Test public void exhaustedRefreshKeepsOnlySafeOriginalSources()throws Exception{
         String original="https://v3.douyinvod.com/file.mp4";
@@ -243,7 +243,7 @@ public class ParserTest {
         assertEquals(base+"new%2F1",urls.getString(0));
         assertEquals(base+"b",urls.getString(1));
         assertEquals(base+"c",urls.getString(2));
-        assertEquals(2,Parser.attempts(urls,1).length());
+        assertEquals(5,Parser.attempts(urls,1).length());
         assertEquals(2,Parser.untried(old).length());
     }
 }

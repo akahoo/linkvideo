@@ -30,7 +30,7 @@ final class FailureTrace {
     void response(int code,int hop,String raw){status=code;hops=hop;lastHost=host(raw);}
     void failed(int attempt,String entry,Exception failure,long elapsed,long bytes){
         if(attempts.size()==3)attempts.removeFirst();
-        attempts.addLast("尝试 "+attempt+"/3 · "+route(entry)+(hops>0?" → "+lastHost+" · "+hops+" 跳":"")
+        attempts.addLast("尝试 "+attempt+"/"+Parser.MAX_ATTEMPTS+" · "+route(entry)+(hops>0?" → "+lastHost+" · "+hops+" 跳":"")
             +" · HTTP "+(status==0?"无响应":status)+" · "+failure.getClass().getSimpleName()
             +" · "+Math.max(0,elapsed)+" ms · "+bytes+" B");
     }

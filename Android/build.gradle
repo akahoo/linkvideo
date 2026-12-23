@@ -7,8 +7,8 @@ android {
         applicationId 'cn.lokmir.doucun'
         minSdk 29
         targetSdk 35
-        versionCode 37
-        versionName "1.8.21"
+        versionCode 38
+        versionName "1.8.22"
     }
     buildTypes.release {
         minifyEnabled true

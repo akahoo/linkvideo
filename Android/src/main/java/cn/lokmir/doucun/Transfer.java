@@ -34,6 +34,10 @@ public class Transfer extends Service {
         if(saved<=0)return "未存入APP";
         return "已存入 App "+saved+" 项"+(written>0?"，已存入本地相册 "+written+" 项":"");
     }
+    static String downloadStatus(boolean video,int attempt){
+        String media=video?"视频":"图片";
+        return attempt<=1?"正在下载"+media:"正在重试下载"+media+"（第 "+(attempt-1)+" 次重试）";
+    }
     int fileAttempts;
     String pairedId;
     int pairedAttempts;
@@ -108,7 +112,7 @@ public class Transfer extends Service {
                 JSONObject task=pending.optJSONObject(number-1);
                 try{
                     sample=SystemClock.elapsedRealtime();bytes=0;
-                    status="正在保存 "+number+"/"+total;refresh();
+                    status=total>1?"正在保存 "+number+"/"+total:"正在保存";refresh();
                     trace.reset();redirectIssue=false;
                     fileAttempts=0;
                     boolean prefetched=ahead.attempted(number);
@@ -126,10 +130,10 @@ public class Transfer extends Service {
                 }catch(Exception e){
                     if(stop)break;
                     ahead.slowDown();bad++;
-                    refreshVideo=redirectIssue&&videoAttempts<3&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
+                    refreshVideo=redirectIssue&&videoAttempts<Parser.MAX_ATTEMPTS&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof UnknownHostException?"DNS 解析失败":e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
-                    if(fileAttempts>=3)error="已尝试 3 次，停止重试 · "+error;
+                    if(fileAttempts>=Parser.MAX_ATTEMPTS)error="已尝试 "+Parser.MAX_ATTEMPTS+" 次，停止重试 · "+error;
                     db.fail(Tasks.label(task.optString("id"))+" · "+error+pageReport
                         +"\n备用地址 "+Math.max(0,task.optJSONArray("urls")==null?0:task.optJSONArray("urls").length()-1)
                         +" · "+(task.optBoolean("renewed")?"已刷新":refreshVideo?"准备刷新":"常规下载")
@@ -204,7 +208,7 @@ public class Transfer extends Service {
             boolean validated=false;
             PartialVideo partial=null;
             String previous=null;
-            // A validated motion clip can still be saved separately after the third download.
+            // A validated motion clip can still be saved separately after exhausting the download budget.
             if(reuse)plan=new JSONArray().put(urls.getString(0));
             for(int i=0;i<plan.length()&&!stop;i++){
                 String entry=plan.getString(i);
@@ -215,7 +219,7 @@ public class Transfer extends Service {
                             &&Parser.alternateLine(urls.getString(0),1)==null
                             &&!work.isEmpty()&&work.equals(Parser.work(referer)))break;
                     if(entry.equals(previous)){
-                        Thread.sleep(400L<<i);
+                        Thread.sleep(400L<<Math.min(i,3));
                         if(stop)break;
                     }else partial=video?new PartialVideo():null;
                     previous=entry;
@@ -229,7 +233,7 @@ public class Transfer extends Service {
                             task.getJSONArray("attempted").put(entry);
                             videoAttempts=fileAttempts;
                         }
-                        status=(fileAttempts==1?"正在下载":"正在自动重试")+(video?"视频 ":"图片 ")+fileAttempts+"/3";refresh();
+                        status=downloadStatus(video,fileAttempts);refresh();
                         if(staged==null||i>0)download(entry,tmp,video,false,partial);
                     }
                     String mime;long duration=0;
@@ -340,7 +344,7 @@ public class Transfer extends Service {
                         return cacheDownload(combined,"image/jpeg");
                     }catch(Exception e){
                         if(stop)throw new InterruptedIOException();
-                        if(e instanceof SizeProblem)pairedAttempts=3;
+                        if(e instanceof SizeProblem)pairedAttempts=Parser.MAX_ATTEMPTS;
                         if(e instanceof CacheProblem||e instanceof SizeProblem||attempt==2){
                             separateMotion++;
                             db.fail(phase+"失败（第"+(attempt+1)+"次），改为分别保存");
@@ -451,7 +455,8 @@ public class Transfer extends Service {
                         bytes+=n;
                         long now=SystemClock.elapsedRealtime();
                         if(now-sample>600){
-                            status=String.format(Locale.CHINA,"正在保存 %d/%d · %.1f MB/s",number,total,bytes*1000.0/(now-sample)/1048576)
+                            status=(total>1?"正在保存 "+number+"/"+total:downloadStatus(video,fileAttempts))
+                                +String.format(Locale.CHINA," · %.1f MB/s",bytes*1000.0/(now-sample)/1048576)
                                 +(len>0?" · "+count*100/len+"%":"");
                             sample=now;bytes=0;
                             nm.notify(1,notice(status,false));

@@ -141,9 +141,10 @@ final class Parser {
         return result;
     }
     // Input is the ordered, validated and deduplicated playback list.
+    static final int MAX_ATTEMPTS=6;
     static JSONArray attempts(JSONArray urls,int used)throws JSONException{
         JSONArray plan=new JSONArray();
-        for(int i=0;urls.length()>0&&i<3-used;i++)plan.put(urls.getString(i%urls.length()));
+        for(int i=0;urls.length()>0&&i<MAX_ATTEMPTS-used;i++)plan.put(urls.getString(i%urls.length()));
         return plan;
     }
     static String alternateLine(String raw,int line){
