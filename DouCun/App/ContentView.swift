@@ -21,7 +21,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("appearance") private var appearance = 0
-    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("palette") private var palette = Palette.aqua
     @AppStorage("haptics") private var haptics = true
     @AppStorage("groupAlbum") private var groupAlbum = true
     @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
@@ -72,8 +72,11 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 DouCunMasthead {
                     Button { showSettings = true } label: {
-                        Image(systemName: "gearshape").font(.title3)
-                            .foregroundStyle(Color.primary.opacity(0.72)).frame(width: 44, height: 44)
+                        HomeGlyph(kind: .settings)
+                            .stroke(Color(red: 0.10, green: 0.10, blue: 0.14),
+                                    style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .frame(width: 24, height: 24)
+                            .frame(width: 44, height: 44).background(.white, in: Circle())
                             .contentShape(Rectangle())
                     }.accessibilityLabel("设置")
                 }
@@ -220,7 +223,7 @@ struct ContentView: View {
                     if store.input.isEmpty {
                         PasteButton(payloadType: String.self) { strings in
                             acceptPaste(strings.joined(separator: " "))
-                        }.labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small).tint(palette.button)
+                        }.labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small).tint(palette.accent(.light))
                     } else {
                         Button { store.input = ""; editing = true } label: {
                             Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -243,13 +246,13 @@ struct ContentView: View {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
                     } label: {
-                        HomeActionCard(symbol: "square.and.arrow.down", title: "下载视频", tint: accent)
+                        HomeActionCard(download: true, tint: palette.accent(.light))
                     }
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
                     Group {
                         Button { editing = false; openSharing() } label: {
-                            HomeActionCard(symbol: "paperplane", title: "分享内容", tint: accent)
+                            HomeActionCard(download: false, tint: palette.accent(.light))
                         }
                         .disabled(store.recent.entries.isEmpty)
                         .accessibilityHint("打开全部保存项目，自由选择")
@@ -266,7 +269,7 @@ struct ContentView: View {
                             }
                         }
                     }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.white)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(palette.foreground)
                     .frame(maxWidth: .infinity, minHeight: 44).background(palette.button, in: Capsule())
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.stage)
                 }
@@ -276,7 +279,7 @@ struct ContentView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         } footer: {
-            if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty {
+            if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty && !clipboard.hint.isEmpty {
                 Text(clipboard.hint).font(.caption)
             }
         }
@@ -301,9 +304,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.7 · Build 59.1 · 兼容版")
+                            Text("DouCun 3.8.8 · Build 60.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.7 · Build 59")
+                            Text("DouCun 3.8.8 · Build 60")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -517,7 +520,7 @@ struct ContentView: View {
             } label: {
                 HStack {
                     if store.removingDownloads { ProgressView() }
-                    Label("删除所有内容", systemImage: "trash")
+                    RemovalTitle()
                 }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
             }
             .disabled(store.busy || store.hasPendingSave || clipboard.checking)
@@ -544,7 +547,7 @@ struct ContentView: View {
             Button { editing = false; openSharing() } label: {
                 HStack(spacing: 6) {
                     Text("最近保存").font(.headline).foregroundStyle(Color.primary)
-                    Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.secondary)
+                    RecentChevron()
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())

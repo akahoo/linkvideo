@@ -132,7 +132,7 @@ final class VideoStore: ObservableObject {
     @Published private(set) var title = "抖音作品"
     @Published private(set) var candidates: [VideoCandidate] = []
     @Published private(set) var busy = false
-    @Published private(set) var status = "在抖音复制链接后回到这里，自动下载到 App。"
+    @Published private(set) var status = ""
     @Published private(set) var isError = false
     @Published private(set) var cookieRevision = 0
     @Published private(set) var diagnostics: [String] = []

@@ -390,7 +390,7 @@ struct RecentRow: View {
     var swipe: ShareSwipe? = nil
     let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
-    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("palette") private var palette = Palette.aqua
     @AppStorage("haptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewID: String?
@@ -445,7 +445,7 @@ struct RecentRow: View {
                         Circle().fill(number == nil ? Color.black.opacity(0.2) : palette.button)
                         Circle().strokeBorder(.white, lineWidth: 1.6)
                         if let number {
-                            Text(String(number)).font(.caption.bold()).foregroundStyle(.white)
+                            Text(String(number)).font(.caption.bold()).foregroundStyle(palette.foreground)
                                 .lineLimit(1).minimumScaleFactor(0.6).padding(3)
                         }
                     }.frame(width: 25, height: 25).shadow(color: .black.opacity(0.18), radius: 1).padding(6)
@@ -792,8 +792,9 @@ struct RecentSharing: View {
     let store: VideoStore
     @State private var entries: [RecentSaves.Entry]
     @StateObject private var swipe = ShareSwipe()
+    @Environment(\.colorScheme) private var shareScheme
     @State private var refreshPending = false
-    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("palette") private var palette = Palette.aqua
     @Environment(\.dismiss) private var dismiss
     @State private var videoPreview: RecentSaves.Entry?
     @State private var selected: [String]
@@ -894,7 +895,7 @@ struct RecentSharing: View {
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
                 }
                 HStack(spacing: 10) {
-                    iconButton("保存到本地", "square.and.arrow.down", palette.button, action: saveToAlbum)
+                    iconButton("保存到本地", "square.and.arrow.down", palette.accent(shareScheme), action: saveToAlbum)
                         .disabled(!canSaveToAlbum)
                     iconButton("删除", "trash", .red, action: reviewSelected)
                         .disabled(selected.isEmpty)
@@ -902,7 +903,7 @@ struct RecentSharing: View {
                         Image(systemName: "square.and.arrow.up").font(.title3.weight(.semibold))
                     }
                     .accessibilityLabel("分享")
-                    .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
+                    .buttonStyle(PrimaryCapsule(color: palette.button, foreground: palette.foreground)).disabled(selected.isEmpty)
                 }
                 .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
                     Button("分享原文件") {
@@ -1003,7 +1004,7 @@ struct RecentSharing: View {
             if index + 1 < selected.count {
                 Button("分享下一项") { prepare(.singleFile, index: index + 1) }
                     .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .tint(palette.button)
+                    .tint(palette.accent(.light))
             }
         }
         .frame(maxWidth: .infinity)

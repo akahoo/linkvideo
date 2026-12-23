@@ -1,21 +1,55 @@
 import SwiftUI
 
 enum Palette: String, CaseIterable {
-    case sea = "深海青", blue = "靛蓝", plum = "莓紫"
-    var button: Color {
+    case aqua = "水漾蓝"
+    case hermes = "爱马仕橙"
+    case haze = "雾霾蓝"
+    case sea = "深海青"
+    case blue = "靛蓝"
+    case plum = "莓紫"
+    case red = "系统红"
+    case orange = "系统橙"
+    case yellow = "系统黄"
+    case green = "系统绿"
+    case mint = "系统薄荷绿"
+    case teal = "系统青绿"
+    case cyan = "系统天蓝"
+    case systemBlue = "系统蓝"
+    case indigo = "系统靛蓝"
+    case purple = "系统紫"
+    case pink = "系统粉"
+    case gray = "系统灰"
+
+    private var swatch: (base: Int, light: Int, dark: Int, blackText: Bool) {
         switch self {
-        case .sea: return Color(red: 0, green: 0.47, blue: 0.48)
-        case .blue: return Color(red: 0.21, green: 0.32, blue: 0.75)
-        case .plum: return Color(red: 0.51, green: 0.24, blue: 0.59)
+        case .sea: return (0x00787A, 0x006C6E, 0x47D6CC, false)
+        case .blue: return (0x3652BF, 0x3652BF, 0xA3BAFF, false)
+        case .plum: return (0x823D96, 0x823D96, 0xE8ADFF, false)
+        case .aqua: return (0x85D0D1, 0x236466, 0x85D0D1, true)
+        case .hermes: return (0xF37021, 0x9F4100, 0xFFAB70, true)
+        case .haze: return (0x8FA9BF, 0x415F76, 0xB2CEE4, true)
+        case .red: return (0xFF3B30, 0xB32421, 0xFF918C, true)
+        case .orange: return (0xFF9500, 0x904800, 0xFFBA55, true)
+        case .yellow: return (0xFFCC00, 0x795800, 0xFFDA44, true)
+        case .green: return (0x34C759, 0x176B35, 0x62DA82, true)
+        case .mint: return (0x00C7BE, 0x006760, 0x68DDD4, true)
+        case .teal: return (0x30B0C7, 0x006376, 0x70DAEF, true)
+        case .cyan: return (0x32ADE6, 0x005F8A, 0x75D2FF, true)
+        case .systemBlue: return (0x007AFF, 0x0055B8, 0x84BEFF, true)
+        case .indigo: return (0x5856D6, 0x4744B5, 0xACA9FF, false)
+        case .purple: return (0xAF52DE, 0x8233A9, 0xD896FF, true)
+        case .pink: return (0xFF2D55, 0xAD1644, 0xFF89A5, true)
+        case .gray: return (0x8E8E93, 0x55555A, 0xBDBDC3, true)
         }
     }
+    private func rgb(_ value: Int) -> Color {
+        Color(.sRGB, red: Double(value >> 16) / 255, green: Double((value >> 8) & 255) / 255,
+              blue: Double(value & 255) / 255, opacity: 1)
+    }
+    var button: Color { rgb(swatch.base) }
+    var foreground: Color { swatch.blackText ? .black : .white }
     func accent(_ scheme: ColorScheme) -> Color {
-        guard scheme == .dark else { return button }
-        switch self {
-        case .sea: return Color(red: 0.28, green: 0.84, blue: 0.8)
-        case .blue: return Color(red: 0.64, green: 0.73, blue: 1)
-        case .plum: return Color(red: 0.91, green: 0.68, blue: 1)
-        }
+        rgb(scheme == .dark ? swatch.dark : swatch.light)
     }
 }
 
@@ -43,31 +77,29 @@ struct AppearanceMenus: View {
             }
             .id("mode-\(palette.rawValue)-\(appearance)-\(effectiveScheme == .dark)")
 
-            ViewThatFits(in: .horizontal) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    SettingLabel("主题色", "paintpalette").fixedSize()
-                    Spacer()
-                    swatches
-                }
-                VStack(alignment: .leading) {
                     SettingLabel("主题色", "paintpalette")
-                    swatches
+                    Spacer()
+                    Text(palette.rawValue).foregroundStyle(currentColor)
                 }
+                swatches
             }
+            .padding(.vertical, 5)
         }
         .tint(currentColor)
         .buttonStyle(.plain)
     }
 
     private var swatches: some View {
-        HStack(spacing: 0) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 6) {
             ForEach(Palette.allCases, id: \.self) { color in
                 Button { palette = color } label: {
                     Circle().fill(color.button)
                         .frame(width: 28, height: 28)
                         .overlay {
                             if palette == color {
-                                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(color.foreground)
                             }
                         }
                         .overlay {
@@ -161,13 +193,14 @@ struct FloatingSurface<S: Shape>: ViewModifier {
 
 struct PrimaryCapsule: ButtonStyle {
     let color: Color
+    let foreground: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline).padding(.horizontal, 18).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(enabled ? Color.white : Color.secondary)
+            .foregroundStyle(enabled ? foreground : Color.secondary)
             .background {
                 Capsule().fill(enabled ? color : Color(uiColor: .tertiarySystemFill))
                     .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.07), .clear, .black.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
@@ -197,7 +230,7 @@ struct SaveConfirmation: View {
 }
 
 struct ThemeWash: View {
-    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("palette") private var palette = Palette.aqua
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -241,34 +274,158 @@ struct DouCunMasthead<Accessory: View>: View {
     }
 }
 
+/// Shared 50-unit paths. The same download shape is used in Settings.
+struct HomeGlyph: Shape {
+    enum Kind { case download, share, trash, settings }
+    let kind: Kind
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        switch kind {
+        case .download:
+            p.move(to: CGPoint(x: 23, y: 6))
+            p.addQuadCurve(to: CGPoint(x: 25, y: 4), control: CGPoint(x: 23, y: 4))
+            p.addQuadCurve(to: CGPoint(x: 27, y: 6), control: CGPoint(x: 27, y: 4))
+            p.addLine(to: CGPoint(x: 27, y: 12))
+            p.addLine(to: CGPoint(x: 23, y: 12))
+            p.closeSubpath()
+            p.move(to: CGPoint(x: 23, y: 12))
+            p.addLine(to: CGPoint(x: 15, y: 12))
+            p.addQuadCurve(to: CGPoint(x: 7, y: 20), control: CGPoint(x: 7, y: 12))
+            p.addLine(to: CGPoint(x: 7, y: 38))
+            p.addQuadCurve(to: CGPoint(x: 15, y: 46), control: CGPoint(x: 7, y: 46))
+            p.addLine(to: CGPoint(x: 35, y: 46))
+            p.addQuadCurve(to: CGPoint(x: 43, y: 38), control: CGPoint(x: 43, y: 46))
+            p.addLine(to: CGPoint(x: 43, y: 20))
+            p.addQuadCurve(to: CGPoint(x: 35, y: 12), control: CGPoint(x: 43, y: 12))
+            p.addLine(to: CGPoint(x: 27, y: 12))
+            p.addLine(to: CGPoint(x: 27, y: 29))
+            p.addLine(to: CGPoint(x: 32, y: 24))
+            p.addCurve(to: CGPoint(x: 35, y: 27), control1: CGPoint(x: 34, y: 22), control2: CGPoint(x: 37, y: 25))
+            p.addLine(to: CGPoint(x: 26.5, y: 35.5))
+            p.addQuadCurve(to: CGPoint(x: 23.5, y: 35.5), control: CGPoint(x: 25, y: 37))
+            p.addLine(to: CGPoint(x: 15, y: 27))
+            p.addCurve(to: CGPoint(x: 18, y: 24), control1: CGPoint(x: 13, y: 25), control2: CGPoint(x: 16, y: 22))
+            p.addLine(to: CGPoint(x: 23, y: 29))
+            p.closeSubpath()
+        case .share:
+            p.move(to: CGPoint(x: 28, y: 8))
+            p.addQuadCurve(to: CGPoint(x: 31, y: 7), control: CGPoint(x: 28, y: 4))
+            p.addLine(to: CGPoint(x: 47, y: 22))
+            p.addQuadCurve(to: CGPoint(x: 47, y: 26), control: CGPoint(x: 49, y: 24))
+            p.addLine(to: CGPoint(x: 31, y: 41))
+            p.addQuadCurve(to: CGPoint(x: 28, y: 40), control: CGPoint(x: 28, y: 44))
+            p.addLine(to: CGPoint(x: 28, y: 33))
+            p.addCurve(to: CGPoint(x: 5, y: 41), control1: CGPoint(x: 17, y: 32), control2: CGPoint(x: 10, y: 35))
+            p.addQuadCurve(to: CGPoint(x: 2, y: 40), control: CGPoint(x: 2, y: 44))
+            p.addCurve(to: CGPoint(x: 28, y: 15), control1: CGPoint(x: 3, y: 24), control2: CGPoint(x: 13, y: 15))
+            p.closeSubpath()
+        case .trash:
+            p.move(to: CGPoint(x: 7, y: 11))
+            p.addLine(to: CGPoint(x: 15, y: 11))
+            p.addLine(to: CGPoint(x: 16, y: 8))
+            p.addQuadCurve(to: CGPoint(x: 20, y: 5), control: CGPoint(x: 17, y: 5))
+            p.addLine(to: CGPoint(x: 30, y: 5))
+            p.addQuadCurve(to: CGPoint(x: 34, y: 8), control: CGPoint(x: 33, y: 5))
+            p.addLine(to: CGPoint(x: 35, y: 11))
+            p.addLine(to: CGPoint(x: 43, y: 11))
+            p.addQuadCurve(to: CGPoint(x: 43, y: 15), control: CGPoint(x: 47, y: 13))
+            p.addLine(to: CGPoint(x: 40, y: 15))
+            p.addLine(to: CGPoint(x: 38, y: 40))
+            p.addQuadCurve(to: CGPoint(x: 32, y: 46), control: CGPoint(x: 38, y: 46))
+            p.addLine(to: CGPoint(x: 18, y: 46))
+            p.addQuadCurve(to: CGPoint(x: 12, y: 40), control: CGPoint(x: 12, y: 46))
+            p.addLine(to: CGPoint(x: 10, y: 15))
+            p.addLine(to: CGPoint(x: 7, y: 15))
+            p.addQuadCurve(to: CGPoint(x: 7, y: 11), control: CGPoint(x: 3, y: 13))
+            p.closeSubpath()
+            p.move(to: CGPoint(x: 18, y: 11))
+            p.addLine(to: CGPoint(x: 32, y: 11))
+            p.addLine(to: CGPoint(x: 31, y: 8))
+            p.addLine(to: CGPoint(x: 19, y: 8))
+            p.closeSubpath()
+            p.move(to: CGPoint(x: 19, y: 21))
+            p.addQuadCurve(to: CGPoint(x: 23, y: 21), control: CGPoint(x: 21, y: 18))
+            p.addLine(to: CGPoint(x: 23, y: 37))
+            p.addQuadCurve(to: CGPoint(x: 19, y: 37), control: CGPoint(x: 21, y: 40))
+            p.closeSubpath()
+            p.move(to: CGPoint(x: 27, y: 21))
+            p.addQuadCurve(to: CGPoint(x: 31, y: 21), control: CGPoint(x: 29, y: 18))
+            p.addLine(to: CGPoint(x: 31, y: 37))
+            p.addQuadCurve(to: CGPoint(x: 27, y: 37), control: CGPoint(x: 29, y: 40))
+            p.closeSubpath()
+        case .settings:
+            p.move(to: CGPoint(x: 20, y: 4))
+            p.addQuadCurve(to: CGPoint(x: 30, y: 4), control: CGPoint(x: 25, y: 3))
+            p.addCurve(to: CGPoint(x: 41, y: 10), control1: CGPoint(x: 30, y: 10), control2: CGPoint(x: 36, y: 13))
+            p.addQuadCurve(to: CGPoint(x: 46, y: 20), control: CGPoint(x: 45, y: 14))
+            p.addCurve(to: CGPoint(x: 46, y: 30), control1: CGPoint(x: 40, y: 22), control2: CGPoint(x: 40, y: 28))
+            p.addQuadCurve(to: CGPoint(x: 41, y: 40), control: CGPoint(x: 45, y: 36))
+            p.addCurve(to: CGPoint(x: 30, y: 46), control1: CGPoint(x: 36, y: 37), control2: CGPoint(x: 30, y: 40))
+            p.addQuadCurve(to: CGPoint(x: 20, y: 46), control: CGPoint(x: 25, y: 47))
+            p.addCurve(to: CGPoint(x: 9, y: 40), control1: CGPoint(x: 20, y: 40), control2: CGPoint(x: 14, y: 37))
+            p.addQuadCurve(to: CGPoint(x: 4, y: 30), control: CGPoint(x: 5, y: 36))
+            p.addCurve(to: CGPoint(x: 4, y: 20), control1: CGPoint(x: 10, y: 28), control2: CGPoint(x: 10, y: 22))
+            p.addQuadCurve(to: CGPoint(x: 9, y: 10), control: CGPoint(x: 5, y: 14))
+            p.addCurve(to: CGPoint(x: 20, y: 4), control1: CGPoint(x: 14, y: 13), control2: CGPoint(x: 20, y: 10))
+            p.closeSubpath()
+            p.move(to: CGPoint(x: 34, y: 25))
+            p.addCurve(to: CGPoint(x: 16, y: 25), control1: CGPoint(x: 34, y: 37), control2: CGPoint(x: 16, y: 37))
+            p.addCurve(to: CGPoint(x: 34, y: 25), control1: CGPoint(x: 16, y: 13), control2: CGPoint(x: 34, y: 13))
+            p.closeSubpath()
+        }
+        let scale = min(rect.width, rect.height) / 50
+        return p.applying(CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                                           tx: rect.midX - 25 * scale, ty: rect.midY - 25 * scale))
+    }
+}
+
 struct HomeActionCard: View {
-    let symbol: String
-    let title: String
+    let download: Bool
     let tint: Color
     @Environment(\.isEnabled) private var enabled
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 50
-
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: diameter * 0.47, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: diameter, height: diameter)
-                .background(tint.opacity(0.11), in: Circle())
-                .accessibilityHidden(true)
-            HStack(spacing: 5) {
-                Text(title).font(.headline).foregroundStyle(.primary)
-                Image(systemName: "chevron.right").font(.caption.bold())
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
-            }
+        HomeGlyph(kind: download ? .download : .share)
+            .fill(download ? Color(white: 0.315) : Color.white)
+            .frame(width: 40, height: 40)
+            .frame(width: 80, height: 80)
+            .background(download ? Color.white : tint, in: Circle())
+            .shadow(color: .black.opacity(0.09), radius: 6, y: 2)
+            .frame(maxWidth: .infinity, minHeight: 112)
+            .opacity(enabled ? 1 : 0.55)
+            .contentShape(Rectangle())
+            .accessibilityLabel(download ? "下载视频" : "分享内容")
+    }
+}
+
+struct RecentChevron: View {
+    @ScaledMetric(relativeTo: .headline) private var height: CGFloat = 12
+    var body: some View {
+        Path { path in
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: height * 0.46, y: height / 2))
+            path.addLine(to: CGPoint(x: 0, y: height))
         }
-        .multilineTextAlignment(.center)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, minHeight: 134, alignment: .center)
-        .opacity(enabled ? 1 : 0.58)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .stroke(Color(white: 0.69), style: StrokeStyle(lineWidth: height * 0.18, lineCap: .round, lineJoin: .round))
+        .frame(width: height * 0.46, height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+struct RemovalTitle: View {
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 24
+    var body: some View {
+        HStack(alignment: .center, spacing: 9) {
+            HomeGlyph(kind: .trash)
+                .fill(Color(white: 0.315), style: FillStyle(eoFill: true))
+                .frame(width: side, height: side)
+                .padding(8).background(.white, in: Circle())
+                .accessibilityHidden(true)
+            Text("删除所有内容")
+                .foregroundStyle(scheme == .dark ? Color(red: 0.85, green: 0.61, blue: 0.62)
+                                  : Color(red: 0.525, green: 0.247, blue: 0.275))
+                .multilineTextAlignment(.center)
+        }
     }
 }
 
@@ -283,11 +440,20 @@ struct FeatureCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: symbol)
-                .font(.system(size: iconSize, weight: .regular))
-                .foregroundStyle(.primary.opacity(0.70)).frame(height: iconSize + 2)
-                .accessibilityHidden(true)
-            Spacer(minLength: 18)
+            Group {
+                if symbol == "square.and.arrow.down" {
+                    HomeGlyph(kind: .download)
+                        .fill(scheme == .dark ? Color.primary : Color(white: 0.315))
+                        .frame(width: iconSize + 4, height: iconSize + 4)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: iconSize, weight: .regular))
+                        .foregroundStyle(.primary.opacity(0.70))
+                }
+            }
+            .frame(height: iconSize + 4)
+            .padding(.bottom, 10)
+            .accessibilityHidden(true)
             HStack(spacing: 5) {
                 Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary.opacity(0.85))
                 Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.secondary)
@@ -297,7 +463,7 @@ struct FeatureCard: View {
             Text(detail.isEmpty ? " " : detail).font(.caption).foregroundStyle(.secondary)
                 .accessibilityHidden(detail.isEmpty)
                 .lineSpacing(3).lineLimit(2...)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 7)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
         }
         .multilineTextAlignment(.leading)
         .padding(16).frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)

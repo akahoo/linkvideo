@@ -6,7 +6,7 @@ import Combine
 @MainActor
 final class ClipboardController: ObservableObject {
     @Published private(set) var checking = false
-    @Published private(set) var hint = "自动检查只识别网页链接；其他剪贴板内容不会填入或保存。"
+    @Published private(set) var hint = ""
 
     private struct Inspection {
         let token: UUID
@@ -69,7 +69,7 @@ final class ClipboardController: ObservableObject {
         // Commit before any possible content-read permission prompt, preventing activation loops.
         guard changes.shouldInspect(count) else { return }
         guard board.hasStrings || board.hasURLs else {
-            hint = "复制抖音链接，回到这里自动下载。"
+            hint = ""
             store.noteClipboardInspection(outcome: "unsupported-type", didRead: false)
             return
         }
@@ -97,7 +97,7 @@ final class ClipboardController: ObservableObject {
                 let detected = try await board.detectedPatterns(for: requested)
                 guard let store, let browser, self.readyToRead(token: token, count: count) else { return }
                 guard detected.contains(\.probableWebURL) else {
-                    self.hint = "复制抖音链接，回到这里自动下载。"
+                    self.hint = ""
                     store.noteClipboardInspection(outcome: "no-url-pattern", didRead: false)
                     return
                 }

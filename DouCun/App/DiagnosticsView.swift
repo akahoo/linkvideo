@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SaveStageProgress: View {
-    @AppStorage("palette") private var palette = Palette.sea
+    @AppStorage("palette") private var palette = Palette.aqua
     @Environment(\.colorScheme) private var scheme
     let stage: SaveStage
     private var position: Int {

@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '3.8.7'
-BUILD = 59
+VERSION = '3.8.8'
+BUILD = 60
 APP_NAME = 'DouCun'
 
 
