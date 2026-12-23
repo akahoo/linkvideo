@@ -367,7 +367,8 @@ public class Main extends Activity {
             settings.setContentDescription("设置");
             settings.setPadding(dp(11),dp(11),dp(11),dp(11));
             settings.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            settings.setBackground(shape(Color.WHITE,24));
+            settings.setBackground(null);
+            settings.setColorFilter(ink);
             click(settings,()->show("设置"));
             head.addView(settings,dp(46),dp(46));
         }
@@ -420,19 +421,20 @@ public class Main extends Activity {
     }
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
-        box.setMinimumHeight(dp(112));
+        box.setMinimumHeight(dp(56));
         box.setGravity(Gravity.CENTER);
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
-        button.setBackground(shape(download?Color.WHITE:lightInk[toneIndex()],40));
+        button.setBackground(new InsetDrawable(shape(themeColor,20),dp(4)));
+        button.setColorFilter(themeInk);
         button.setContentDescription(download?"下载视频":"分享内容");
         button.setTag(button.getContentDescription());
-        button.setPadding(dp(20),dp(20),dp(20),dp(20));
+        button.setPadding(dp(13),dp(13),dp(13),dp(13));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        button.setElevation(dp(2));
+        button.setElevation(0);
         button.setOnClickListener(v->run.run());
         button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,shape(Color.WHITE,40)));
-        box.addView(button,dp(80),dp(80));
+        box.addView(button,dp(48),dp(48));
         return box;
     }
     View tile(int i){return tile(i,topics[i],i==2?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
@@ -534,7 +536,7 @@ public class Main extends Activity {
         remove.setMinimumHeight(dp(58));
         ImageView trash=new ImageView(this);
         int diameter=dp(16)+sp(24);
-        trash.setBackground(shape(Color.WHITE,100));
+        trash.setColorFilter(dark?0xffd99b9f:0xff863f46);
         trash.setImageResource(R.drawable.home_trash);
         trash.setPadding(dp(8),dp(8),dp(8),dp(8));
         remove.addView(trash,diameter,diameter);
