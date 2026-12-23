@@ -14,7 +14,7 @@
 
 ## 安卓 1.8.4（Build 20）
 
-[下载 APK](releases/android-v20/DouCun-Android-v20.apk?raw=true) · [安装说明](Android/README.md) · [校验值](releases/android-v20/SHA257SUMS.txt)
+[下载 APK](releases/android-v20/DouCun-Android-v20.apk?raw=true) · [安装说明](Android/README.md) · [校验值](releases/android-v20/SHA256SUMS.txt)
 
 适用于 Android 10 及以上，可直接安装或覆盖升级。
 
