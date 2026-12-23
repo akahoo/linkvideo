@@ -445,7 +445,7 @@ public class Main extends Activity {
             if(dark)download.setColorFilter(ink);
             box.addView(download,dp(27),dp(27));
         }else box.addView(glyph(icon,null,null),dp(27),dp(27));
-        TextView t=label(title+" ›",16,ink,true);t.setPadding(0,dp(17),0,dp(6));box.addView(t);
+        TextView t=label(title+" ›",16,ink,true);t.setPadding(0,dp(10),0,dp(4));box.addView(t);
         if(!text.isEmpty()){
             TextView description=label(text,13,sub,false);description.setMinLines(2);box.addView(description);
         }
