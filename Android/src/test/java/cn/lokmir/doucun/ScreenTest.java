@@ -297,21 +297,25 @@ public class ScreenTest {
             assertTrue(a.deleteLocal.isEnabled());assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
         }
     }
-    @Test public void aquaDefaultAndLegacyTones(){
+    @Test public void celadonDefaultAndLegacyTones(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
-            assertEquals(0xff85d0d1,a.themeColor);
+            assertEquals(0xff80b5aa,a.themeColor);
             assertEquals(18,Main.tones.length);
             for(int i=0;i<Main.tones.length;i++){
                 a.db.p.edit().putInt("tone",i).apply();
                 a.show("主页");
                 assertEquals(Main.palette[i],a.themeColor);
                 assertEquals(Main.darkInk[i],a.accent);
+                float base=android.graphics.Color.valueOf(a.themeColor).luminance()+.05f;
+                assertTrue((a.themeInk==android.graphics.Color.BLACK?base/.05f:1.05f/base)>=4.5f);
+                assertTrue(1.05f/(android.graphics.Color.valueOf(Main.lightInk[i]).luminance()+.05f)>=4.5f);
+                assertTrue((android.graphics.Color.valueOf(Main.darkInk[i]).luminance()+.05f)/.07f>=4.5f);
             }
             a.db.p.edit().putInt("tone",0).putInt("mode",1).apply();
-            a.show("主页");assertEquals(0xff00787a,a.themeColor);
+            a.show("主页");assertEquals(0xff28645c,a.themeColor);
             a.db.p.edit().putInt("tone",999).apply();
-            a.show("主页");assertEquals(0xff85d0d1,a.themeColor);
+            a.show("主页");assertEquals(0xff80b5aa,a.themeColor);
         }
     }
     @Test public void settingsAndHome(){
