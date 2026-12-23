@@ -324,6 +324,9 @@ public class ScreenTest {
             assertNotNull(((View)find(a.body,"最近保存").getParent().getParent()).getBackground());
             assertTrue(((View)find(a.body,"最近保存").getParent()).isClickable());
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
+            View inputBar=(View)a.input.getParent();
+            android.graphics.drawable.GradientDrawable background=(android.graphics.drawable.GradientDrawable)inputBar.getBackground();
+            assertTrue(background.getCornerRadius()>=inputBar.getHeight()/2f);
             for(String title:new String[]{"下载视频","分享内容"}){
                 assertNull(find(a.body,title));
                 ImageButton icon=a.body.findViewWithTag(title);

@@ -472,7 +472,7 @@ public class Main extends Activity {
         }
     }
     void home(){
-        LinearLayout bar=row();bar.setPadding(dp(12),0,dp(9),0);bar.setBackground(shape(card,15));
+        LinearLayout bar=row();bar.setPadding(dp(18),0,dp(14),0);bar.setBackground(shape(card,999));
         input=new EditText(this);input.setTextSize(16);input.setHint("粘贴链接或分享文案");input.setHintTextColor(sub);
         input.setBackground(null);input.setTextColor(ink);input.setMaxLines(3);input.setText(draft);input.setEnabled(!loading);
         input.setMinHeight(dp(54));bar.addView(input,new LinearLayout.LayoutParams(0,-2,1));
