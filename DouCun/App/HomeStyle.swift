@@ -389,9 +389,15 @@ struct HomeGlyph: Shape {
             p.addCurve(to: CGPoint(x: 34, y: 25), control1: CGPoint(x: 16, y: 13), control2: CGPoint(x: 34, y: 13))
             p.closeSubpath()
         }
-        let scale = min(rect.width, rect.height) / 50
+        // Trim the built-in padding so the visible glyph fits the 20 pt frame.
+        let bounds: CGRect
+        switch kind {
+        case .download, .share: bounds = p.boundingRect
+        default: bounds = CGRect(x: 0, y: 0, width: 50, height: 50)
+        }
+        let scale = min(rect.width / bounds.width, rect.height / bounds.height)
         return p.applying(CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
-                                           tx: rect.midX - 25 * scale, ty: rect.midY - 25 * scale))
+                                           tx: rect.midX - bounds.midX * scale, ty: rect.midY - bounds.midY * scale))
     }
 }
 
@@ -402,10 +408,10 @@ struct HomeActionCard: View {
     var body: some View {
         HomeGlyph(kind: download ? .download : .share)
             .fill(palette.foreground)
-            .frame(width: 55, height: 55)
-            .frame(width: 100, height: 100)
+            .frame(width: 20, height: 20)
+            .frame(width: 40, height: 40)
             .background(palette.button, in: Circle())
-            .frame(maxWidth: .infinity, minHeight: 116)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .opacity(enabled ? 1 : 0.55)
             .contentShape(Rectangle())
             .accessibilityLabel(download ? "下载视频" : "分享内容")
