@@ -1,18 +1,10 @@
 import SwiftUI
 import UIKit
-import Photos
 
 struct ContentView: View {
     @StateObject private var store = AppServices.shared.store
     @StateObject private var browser = AppServices.shared.browser
     @StateObject private var clipboard = ClipboardController()
-    @AppStorage("autoSaveCopiedLinks") private var automaticSaving = true
-    @AppStorage("completionAlerts") private var completionAlerts = true
-    @AppStorage("liveProgress") private var liveProgress = true
-    @AppStorage("lastDNSMetric") private var lastDNSMetric = ""
-    @AppStorage("smartDns") private var smartDNS = true
-    @AppStorage("systemDownloads") private var systemDownloads = true
-    @State private var deniedAlerts = false
     @State private var showBrowser = false
     @State private var manualBrowser: BrowserModel?
     @State private var privacyExpanded = true
@@ -22,10 +14,7 @@ struct ContentView: View {
 
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("palette") private var palette = Palette.aqua
-    @AppStorage("haptics") private var haptics = true
-    @AppStorage("groupAlbum") private var groupAlbum = true
     @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
-    @AppStorage("askAgain") private var askAgain = true
     @AppStorage("preferLive") private var preferLive = true
     @AppStorage("historyEnabled") private var historyEnabled = true
     @Environment(\.colorScheme) private var scheme
@@ -151,10 +140,6 @@ struct ContentView: View {
             .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { resumeDownloads() } }
             .onChange(of: store.status) { _ in copiedDiagnostics = false; if store.isError { inputChanged = false } }
             .onChange(of: store.diagnostics) { _ in copiedDiagnostics = false }
-            .onChange(of: automaticSaving) { enabled in
-                clipboard.resetInspection()
-                if enabled { becameActive() } else { clipboard.suspendAutomaticCheck() }
-            }
             .onChange(of: store.resavePrompt?.id) { _ in
                 #if DEBUG && targetEnvironment(simulator)
                 if let prompt = store.resavePrompt, ProcessInfo.processInfo.arguments.contains("--test-confirm-resave") {
@@ -279,7 +264,7 @@ struct ContentView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         } footer: {
-            if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && automaticSaving && store.input.isEmpty && !clipboard.hint.isEmpty {
+            if store.inputWarning == nil && !store.busy && !store.isError && !clipboard.checking && !success && store.input.isEmpty && !clipboard.hint.isEmpty {
                 Text(clipboard.hint).font(.caption)
             }
         }
@@ -294,19 +279,25 @@ struct ContentView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("设置").font(.headline).padding(.leading, 8).accessibilityAddTraits(.isHeader)
+                        FeatureGrid(single: true) {
+                            NavigationLink(value: SettingsTopic.saving) {
+                                FeatureCard(symbol: SettingsTopic.saving.symbol, title: SettingsTopic.saving.rawValue,
+                                            detail: SettingsTopic.saving.summary)
+                            }
+                        }
                         FeatureGrid {
-                            ForEach(SettingsTopic.allCases) { topic in
+                            ForEach(SettingsTopic.allCases.filter { $0 != .saving }) { topic in
                                 NavigationLink(value: topic) {
                                     FeatureCard(symbol: topic.symbol, title: topic.rawValue,
-                                                detail: topic == .appearance ? palette.rawValue + " · 显示与触感" : topic.summary)
+                                                detail: topic == .appearance ? palette.displayName + " · 主题色" : topic.summary)
                                 }
                             }
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.9 · Build 61.1 · 兼容版")
+                            Text("DouCun 3.8.10 · Build 62.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.9 · Build 61")
+                            Text("DouCun 3.8.10 · Build 62")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -327,57 +318,10 @@ struct ContentView: View {
             switch topic {
             case .saving:
                 Section {
-                    Toggle(isOn: $automaticSaving) { SettingLabel("回到 App 时自动下载", "arrow.down.to.line") }
                     Toggle(isOn: $autoAlbumVideos) { SettingLabel("下载视频自动存入手机相册", "photo.on.rectangle") }
-                    Toggle(isOn: $askAgain) { SettingLabel("重复保存提醒", "bell") }
                 } footer: {
-                    Text("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。关闭重复提醒后，手动下载也会跳过已缓存项目。")
+                    Text("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。")
                 }.disabled(store.busy)
-                Section {
-                    Toggle(isOn: $groupAlbum) { SettingLabel("自动归类到 DouCun 相簿", "rectangle.stack") }
-                        .onChange(of: groupAlbum) { enabled in
-                            if enabled { Task { await AlbumWriter.shared.organize(requestAccess: true) } }
-                        }
-                    if groupAlbum && PHPhotoLibrary.authorizationStatus(for: .readWrite) != .authorized {
-                        Button("管理照片权限") {
-                            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
-                                Task { await AlbumWriter.shared.organize(requestAccess: true) }
-                            } else if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("自动将保存到手机的图片和视频归入 DouCun 专属相簿，方便查找和管理。开启后会补充归类可核实的旧下载。需要完整照片权限，仅允许添加时仍会保存到图库。")
-                }
-                Section {
-                    Toggle(isOn: $smartDNS) { SettingLabel("智能 DNS 容灾", "network") }
-                    if store.journal.enabled && !lastDNSMetric.isEmpty {
-                        LabeledContent("最近一次 DNS 耗时", value: lastDNSMetric)
-                    }
-                } footer: {
-                    Text("原生请求优先使用系统 DNS。域名解析失败时，App 在重试期间请求加密解析，备用服务为阿里公共 DNS 和腾讯 DNSPod。系统已有的加密解析可能优先使用。不修改手机网络设置。")
-                }.disabled(store.busy)
-                Section {
-                    Toggle(isOn: $systemDownloads) { SettingLabel("后台下载", "arrow.down.circle") }
-#if !DOUCUN_COMPAT
-                    if #available(iOS 16.1, *) {
-                        Toggle(isOn: $liveProgress) { SettingLabel("锁屏与灵动岛进度", "timer") }
-                    }
-#endif
-                    Toggle(isOn: $completionAlerts) { SettingLabel("保存完成通知", "bell.badge") }
-                        .onChange(of: completionAlerts) { enabled in
-                            if enabled { Task { deniedAlerts = !(await SaveFeedback.requestAlerts()) } }
-                        }
-                    if deniedAlerts && completionAlerts {
-                        Button("在系统设置中允许通知") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        }
-                    }
-                } header: { Text("下载与提醒") } footer: {
-                    Text("每次复制一条作品链接后返回 App，可自动加入下载队列。新作品会在前台按顺序解析。在设置、分享或预览页面返回 App 也会检查剪贴板。支持的媒体直链可在锁屏后继续传输。系统决定后台运行时间。下载完成后发送通知。")
-                }.disabled(store.busy)
-            case .live:
                 Section {
                     Toggle(isOn: $preferLive) { SettingLabel("优先保存实况照片", "livephoto") }
                 } footer: {
@@ -386,7 +330,6 @@ struct ContentView: View {
             case .appearance:
                 Section {
                     AppearanceMenus(appearance: $appearance, palette: $palette)
-                    Toggle(isOn: $haptics) { SettingLabel("保存与选择触感反馈", "waveform") }
                 }
             case .history:
                 cacheSettings
@@ -653,7 +596,7 @@ struct ContentView: View {
                     CenteredSaveLabel(title: !store.failedItems.isEmpty || !store.liveFallbackKeys.isEmpty ? "重试未完成项目" : "下载到 App", systemImage: "photo.on.rectangle")
                         .padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity).disabled(store.busy)
-                Text(store.allCurrentItemsSaved ? "已保存的项目会自动跳过。开启重复保存提醒后可确认重新下载。" : "保存未完成时，可点上方按钮重试；只补完未完成的项目。")
+                Text(store.allCurrentItemsSaved ? "已保存的项目会自动跳过。手动下载时可确认重新下载。" : "保存未完成时，可点上方按钮重试；只补完未完成的项目。")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(store.albumCandidates) { candidate in
                     albumRow(candidate)
@@ -735,7 +678,7 @@ struct ContentView: View {
     }
 
     private func becameActive() {
-        if groupAlbum { Task { await AlbumWriter.shared.organize() } }
+        Task { await AlbumWriter.shared.organize() }
         store.refreshCache()
         let continuing = store.enteredForeground(using: browser)
         if !continuing && runDebugStartIfRequested() { return }
@@ -745,7 +688,7 @@ struct ContentView: View {
     private func inspectForegroundClipboard() {
         guard !debugHasManualStart else { return }
         resumeDownloads()
-        clipboard.considerAutomaticSave(store: store, browser: browser, enabled: automaticSaving)
+        clipboard.considerAutomaticSave(store: store, browser: browser)
     }
 
     private func resumeDownloads() {

@@ -25,20 +25,12 @@ final class ClipboardController: ObservableObject {
     private var inspection: Inspection?
     private var inspectionTask: Task<Void, Never>?
     private var metadataTimeoutTask: Task<Void, Never>?
-    private var latestEnabled = false
     private var manualReadInFlight = false
     // This is only the normalized link last inserted by this controller, held in memory.
     private var lastInsertedLink: String?
 
-    /// Call for foreground activation or an explicit enable action, not ordinary clipboard changes.
-    func considerAutomaticSave(store: VideoStore, browser: BrowserModel, enabled: Bool) {
-        latestEnabled = enabled
+    func considerAutomaticSave(store: VideoStore, browser: BrowserModel) {
         guard !manualReadInFlight else { return }
-        guard enabled else {
-            suspendAutomaticCheck()
-            hint = "自动下载已关闭，可点下载按钮手动处理。"
-            return
-        }
         // Presentation state is independent of the pasteboard. The download queue
         // handles active transfers, pauses and confirmation prompts.
         guard UIApplication.shared.applicationState == .active else { return }
@@ -53,15 +45,8 @@ final class ClipboardController: ObservableObject {
         task?.cancel()
     }
 
-    func resetInspection() {
-        suspendAutomaticCheck()
-        changes.reset()
-        hint = "下一次前台检查会重新识别剪贴板链接。"
-    }
-
     private func startAutomaticInspection(store: VideoStore, browser: BrowserModel) {
-        guard latestEnabled,
-              UIApplication.shared.applicationState == .active else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
         let board = UIPasteboard.general
         let count = board.changeCount
         if inspection?.changeCount == count { return }
@@ -147,7 +132,7 @@ final class ClipboardController: ObservableObject {
         let state = UIApplication.shared.applicationState
         // A system paste confirmation may transiently make the app inactive.
         // Only accept the result of a read already started in the foreground.
-        guard latestEnabled, state == .active || (state == .inactive && inspection?.readAttempted == true) else {
+        guard state == .active || (state == .inactive && inspection?.readAttempted == true) else {
             finishInspection(token, retryUnread: true)
             return false
         }

@@ -187,7 +187,6 @@ final class VideoStore: ObservableObject {
     private var ledgerHealthy = true
     private(set) var savedThisOperation = 0
     private var preferLive: Bool { UserDefaults.standard.object(forKey: "preferLive") as? Bool ?? true }
-    private var askAgain: Bool { UserDefaults.standard.object(forKey: "askAgain") as? Bool ?? true }
     private static let legacyURL = URL.cachesDirectory.appendingPathComponent("DouCun-recent.plist")
     private static let historyURL = URL.applicationSupportDirectory.appendingPathComponent("DouCun/recent.plist")
     @Published private(set) var recent = RecentSaves()
@@ -597,7 +596,7 @@ final class VideoStore: ObservableObject {
                     selected = try recovery.selectCandidates(from: candidates, resolvedPage: pageURL)
                 }
                 guard !selected.isEmpty else { throw DouCunError.noVideo }
-                if askAgain && recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
+                if recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                         message: "这条作品已在 App 内，重新下载会替换原缓存。")
                     notify("这条作品已保存过。确认后可再保存一份；自动流程不会重复写入。")
@@ -622,16 +621,13 @@ final class VideoStore: ObservableObject {
         }
     }
 
-    private var smartDNS: Bool {
-        UserDefaults.standard.object(forKey: "smartDns") as? Bool ?? true
-    }
 
     // The shared store serializes saves. Scope Apple's default app context to a
     // single retry, restoring it on success, cancellation and every error path.
     private func withResolver<T>(_ provider: DNSRecovery.Provider?,
                                  operation: () async throws -> T) async throws -> T {
         try Task.checkCancellation()
-        guard smartDNS, let provider else { return try await operation() }
+        guard let provider else { return try await operation() }
         let context = NWParameters.PrivacyContext.default
         let addresses: [NWEndpoint] = provider == .ali
             ? [.hostPort(host: "223.5.5.5", port: 443), .hostPort(host: "223.6.6.6", port: 443)] : []
@@ -654,7 +650,7 @@ final class VideoStore: ObservableObject {
                 }
             } catch {
                 try Task.checkCancellation()
-                guard recovery.advance(error, enabled: smartDNS) else {
+                guard recovery.advance(error, enabled: true) else {
                     if DNSRecovery.isLookupFailure(error) { diagnostics.append("DNS 解析失败") }
                     throw error
                 }
@@ -903,7 +899,7 @@ final class VideoStore: ObservableObject {
 
     private func startSaving(_ selected: [VideoCandidate], force: Bool, confirmIfAllSaved: Bool, recovering: Bool = false) {
         guard !busy, !removingDownloads, !selected.isEmpty, let workID = currentWorkID else { return }
-        if askAgain && confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
+        if confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
             resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                 message: "这些项目已在 App 内，重新下载会替换原缓存。")
             return
@@ -933,7 +929,7 @@ final class VideoStore: ObservableObject {
         itemFailureStage = nil; failedRoute = nil
         trace = FailureLog.Trace()
         if journal.enabled {
-            trace.page("环境 · " + (applicationIsActive ? "前台" : "后台") + " · 实况 " + (preferLive ? "开" : "关") + " · 智能 DNS " + (smartDNS ? "开" : "关"))
+            trace.page("环境 · " + (applicationIsActive ? "前台" : "后台") + " · 实况 " + (preferLive ? "开" : "关") + " · 智能 DNS 开")
         }
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0; exhaustedTransfers = 0
         silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
@@ -971,8 +967,7 @@ final class VideoStore: ObservableObject {
                            failed: failedThisOperation, messages: [status] + diagnostics.suffix(16).reversed(),
                            page: pageURL, input: inputPage, redirect: failedRoute, trace: trace)
         }
-        if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active &&
-            (UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true) {
+        if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
         SaveFeedback.shared.finish(stage, saved: savedThisOperation, failed: failedThisOperation)
@@ -1006,7 +1001,7 @@ final class VideoStore: ObservableObject {
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
         var exported = 0, exportFailures = 0
-        if applicationIsActive && (UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) {
+        if applicationIsActive {
             _ = await SaveFeedback.requestAlerts()
         }
         let ahead = ImageAhead()
@@ -1386,8 +1381,7 @@ final class VideoStore: ObservableObject {
             do {
                 let file: URL
                 if dns.provider == nil, !refreshed, plan.tried.count == 1, let job = pendingSave, let key = transferringKey, job.remainingKeys?.contains(key) == true,
-                   TransferMeter.directCDN(url, kind: candidate.kind),
-                   UserDefaults.standard.object(forKey: "systemDownloads") as? Bool ?? true {
+                   TransferMeter.directCDN(url, kind: candidate.kind) {
                     defer { if !applicationIsActive { beginBackgroundExecution() } }
                     file = try await SystemTransfers.shared.download(url, key: transferKey(job, key),
                         kind: candidate.kind, referer: referer, meter: downloader)
@@ -1435,7 +1429,7 @@ final class VideoStore: ObservableObject {
                 }
                 if case DouCunError.tooLarge = error { throw error }
                 if case DouCunError.imageTooLarge = error { throw error }
-                _ = dns.advance(error, enabled: smartDNS)
+                _ = dns.advance(error, enabled: true)
                 if let refusal = error as? MediaRedirectError {
                     if refusal.reason == .untrustedDestination {
                         redirected.insert(url)

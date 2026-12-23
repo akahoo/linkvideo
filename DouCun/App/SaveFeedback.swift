@@ -15,7 +15,6 @@ final class SaveFeedback {
     private var lastFraction: Double?
     private var delayed: Task<Void, Never>?
     private var idle: Task<Void, Never>?
-    private var wantsActivity: Bool { UserDefaults.standard.object(forKey: "liveProgress") as? Bool ?? true }
 
     func begin() {
         enabled = true
@@ -51,7 +50,7 @@ final class SaveFeedback {
 
     func publish() {
 #if !DOUCUN_COMPAT
-        guard enabled, wantsActivity, #available(iOS 16.1, *) else { return }
+        guard enabled, #available(iOS 16.1, *) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if now - lastUpdate < 1 {
             if delayed == nil {
@@ -80,7 +79,7 @@ final class SaveFeedback {
 #endif
         guard let message = SaveAlertPolicy.message(saved: saved, failed: failed,
                 finished: outcome == .completed || outcome == .failed,
-                enabled: UserDefaults.standard.object(forKey: "completionAlerts") as? Bool ?? true) else { return }
+                enabled: true) else { return }
         let content = UNMutableNotificationContent()
         content.title = outcome == .completed ? "保存完成" : "保存结果需要查看"
         content.body = message

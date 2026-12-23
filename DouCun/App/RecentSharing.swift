@@ -391,7 +391,6 @@ struct RecentRow: View {
     let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
     @AppStorage("palette") private var palette = Palette.aqua
-    @AppStorage("haptics") private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewID: String?
     @State private var previewData: Data?
@@ -478,7 +477,7 @@ struct RecentRow: View {
     }
 
     private func activate(_ entry: RecentSaves.Entry) {
-        if selected != nil && haptics { UISelectionFeedbackGenerator().selectionChanged() }
+        if selected != nil { UISelectionFeedbackGenerator().selectionChanged() }
         tap(entry)
     }
 
@@ -534,8 +533,6 @@ actor AlbumWriter {
 
     // Album membership never grants permission to remove an asset.
     func organize(requestAccess: Bool = false) async {
-        let defaults = UserDefaults.standard
-        guard defaults.object(forKey: "groupAlbum") as? Bool ?? true else { return }
         if requestAccess && PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
             _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         }
@@ -545,8 +542,7 @@ actor AlbumWriter {
 
     private func organizeOwned() {
         let defaults = UserDefaults.standard
-        guard defaults.object(forKey: "groupAlbum") as? Bool ?? true,
-              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
         let albumKey = "groupAlbumID.v1", doneKey = "groupedAssets.v1"
         let previous = defaults.string(forKey: albumKey)
         var album = previous.flatMap { PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [$0], options: nil).firstObject }
