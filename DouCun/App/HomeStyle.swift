@@ -405,14 +405,14 @@ struct HomeGlyph: Shape {
 struct HomeActionCard: View {
     let download: Bool
     let palette: Palette
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         VStack(spacing: 6) {
             HomeGlyph(kind: download ? .download : .share)
-                .fill(palette.foreground)
+                .fill(palette.accent(scheme))
                 .frame(width: 20, height: 20)
                 .frame(width: 40, height: 40)
-                .background(palette.button, in: Circle())
             Text(download ? "保存" : "分享")
                 .font(.footnote)
                 .foregroundStyle(.primary)
@@ -420,8 +420,7 @@ struct HomeActionCard: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .opacity(enabled ? 1 : 0.55)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-        .contentShape(Capsule())
+        .contentShape(Rectangle())
     }
 }
 
@@ -435,6 +434,7 @@ struct RecentChevron: View {
         }
         .stroke(Color(white: 0.69), style: StrokeStyle(lineWidth: height * 0.18, lineCap: .round, lineJoin: .round))
         .frame(width: height * 0.46, height: height)
+        .offset(y: height / 12) // 对齐中文标题的视觉中心。
         .accessibilityHidden(true)
     }
 }
