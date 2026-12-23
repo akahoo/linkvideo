@@ -314,7 +314,7 @@ public class ScreenTest {
             Main a=controller.get();
             layout(a);
             assertNotNull(find(a.body,"删除所有内容"));
-            assertTrue(find(a.body,"最近保存 ›").isClickable());
+            assertTrue(((View)find(a.body,"最近保存").getParent()).isClickable());
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
             for(String title:new String[]{"下载视频","分享内容"}){
                 assertNull(find(a.body,title));

@@ -214,6 +214,9 @@ public class Main extends Activity {
         }
         host.post(this::drain);
     };
+    int sp(int n){
+        return Math.round(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,n,getResources().getDisplayMetrics()));
+    }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w,h);}
     LinearLayout row(){
@@ -497,10 +500,16 @@ public class Main extends Activity {
         queueButton.setBackground(shape(card,16));add(queueButton,6);queueStatus();
         if(checkClip||deferred||downloads.count()>0)host.post(this::drain);
         if(db.on("history")){
-            TextView recentLink=action("最近保存 ›",()->share(null));
-            recentLink.setTextColor(ink);recentLink.setTextSize(18);
+            LinearLayout recentLink=row();
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            recentLink.setPadding(dp(4),0,0,0);
+            recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(4),0,0,0);
+            TextView recentTitle=label("最近保存",18,ink,true);
+            recentTitle.setIncludeFontPadding(false);
+            recentLink.addView(recentTitle);
+            ImageView arrow=new ImageView(this);
+            arrow.setImageResource(R.drawable.recent_chevron);
+            recentLink.addView(arrow,sp(22),sp(18));
+            click(recentLink,()->share(null));
             add(recentLink,14);
             if(recent.length()==0)note("下载后可在这里预览，点「分享」可选取文件存入相册。");
             GridLayout grid=grid();
@@ -515,12 +524,16 @@ public class Main extends Activity {
         remove.setGravity(Gravity.CENTER);
         remove.setMinimumHeight(dp(58));
         ImageView trash=new ImageView(this);
-        trash.setBackground(shape(Color.WHITE,20));
+        int diameter=dp(16)+sp(24);
+        trash.setBackground(shape(Color.WHITE,100));
         trash.setImageResource(R.drawable.home_trash);
         trash.setPadding(dp(8),dp(8),dp(8),dp(8));
-        remove.addView(trash,dp(40),dp(40));
+        remove.addView(trash,diameter,diameter);
         remove.addView(new Space(this),dp(9),1);
-        remove.addView(label("删除所有内容",16,dark?0xffd99b9f:0xff863f46,true));
+        TextView removalTitle=label("删除所有内容",16,dark?0xffd99b9f:0xff863f46,true);
+        removalTitle.setGravity(Gravity.CENTER);
+        removalTitle.setIncludeFontPadding(false);
+        remove.addView(removalTitle);
         click(remove,this::reviewRemoval);
         add(remove,20);
         note("同时删除 App 缓存和手机相册中的下载内容").setGravity(Gravity.CENTER);
