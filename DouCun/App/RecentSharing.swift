@@ -502,13 +502,14 @@ actor AlbumWriter {
         Set(UserDefaults.standard.stringArray(forKey: createdKey) ?? [])
     }
 
-    private func inspection() throws -> (DownloadRemoval.Plan, [PHAsset]) {
+    private func inspection(scope: Set<String>? = nil) throws -> (DownloadRemoval.Plan, [PHAsset]) {
         let defaults = UserDefaults.standard
         let created = createdIDs
         let inferred = Set(defaults.stringArray(forKey: inferredKey) ?? [])
         let receipts = defaults.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
         let legacy = Set(receipts.values).subtracting(inferred)
-        let ids = created.union(legacy)
+        let owned = created.union(legacy)
+        let ids = scope.map { owned.intersection($0) } ?? owned
         var plan = DownloadRemoval.Plan()
         guard !ids.isEmpty else { return (plan, []) }
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
@@ -531,21 +532,91 @@ actor AlbumWriter {
         return (plan, targets)
     }
 
-    func reviewRemoval() async throws -> DownloadRemoval.Plan {
+    // Album membership never grants permission to remove an asset.
+    func organize(requestAccess: Bool = false) async {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "groupAlbum") as? Bool ?? true else { return }
+        if requestAccess && PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        guard !exporting, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        organizeOwned()
+    }
+
+    private func organizeOwned() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "groupAlbum") as? Bool ?? true,
+              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+        let albumKey = "groupAlbumID.v1", doneKey = "groupedAssets.v1"
+        let previous = defaults.string(forKey: albumKey)
+        var album = previous.flatMap { PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [$0], options: nil).firstObject }
+        if album == nil {
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: "title == %@", "DouCun")
+            album = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
+        }
+        var done = previous == album?.localIdentifier && album != nil ? Set(defaults.stringArray(forKey: doneKey) ?? []) : []
+        let receipts = defaults.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
+        let pending = createdIDs.union(receipts.values).subtracting(done)
+        guard !pending.isEmpty, let (_, assets) = try? inspection(scope: pending), !assets.isEmpty else { return }
+        var existing = Set<String>()
+        if let album {
+            guard album.canPerform(.addContent) else { return }
+            let contents = PHAsset.fetchAssets(in: album, options: nil)
+            for i in 0..<contents.count { existing.insert(contents.object(at: i).localIdentifier) }
+        }
+        let additions = assets.filter { !existing.contains($0.localIdentifier) }
+        var identifier = album?.localIdentifier
+        do {
+            if !additions.isEmpty {
+                try PHPhotoLibrary.shared().performChangesAndWait {
+                    if let album {
+                        guard let request = PHAssetCollectionChangeRequest(for: album) else { identifier = nil; return }
+                        request.addAssets(additions as NSArray)
+                    } else {
+                        let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "DouCun")
+                        request.addAssets(additions as NSArray)
+                        identifier = request.placeholderForCreatedAssetCollection.localIdentifier
+                    }
+                }
+            }
+            guard let identifier else { return }
+            done.formUnion(assets.map { $0.localIdentifier })
+            defaults.set(identifier, forKey: albumKey)
+            defaults.set(Array(done), forKey: doneKey)
+        } catch {
+            // Never retry the media write. The next foreground pass retries membership only.
+            return
+        }
+    }
+
+    func reviewRemoval(items: [RecentSaves.Entry]? = nil) async throws -> DownloadRemoval.Plan {
         guard !exporting else { throw MediaOperationError(message: "请等相册导出完成后重试。") }
         exporting = true
         defer { exporting = false }
         if !createdIDs.isEmpty || !(UserDefaults.standard.dictionary(forKey: receiptsKey) ?? [:]).isEmpty {
             _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         }
-        return try inspection().0
+        guard let items else { return try inspection().0 }
+        let receipts = UserDefaults.standard.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
+        var scope = Set(items.compactMap { $0.assetID })
+        let cached = items.filter { $0.cache != nil }
+        if !cached.isEmpty && !receipts.isEmpty {
+            let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let keys = try RecentMediaCache.local.albumItems(cached, in: folder).map(AlbumExport.fingerprint)
+            scope.formUnion(DownloadRemoval.receiptIDs(keys: keys, receipts: receipts))
+        }
+        var plan = try inspection(scope: scope).0
+        plan.scope = scope
+        return plan
     }
 
     func removeReviewed(_ plan: DownloadRemoval.Plan) async throws {
         guard !exporting else { throw MediaOperationError(message: "请等相册导出完成后重试。") }
         exporting = true
         defer { exporting = false }
-        let (fresh, targets) = try inspection()
+        let (fresh, targets) = try inspection(scope: plan.scope)
         guard fresh.photos == plan.photos, fresh.videos == plan.videos else {
             throw MediaOperationError(message: "相册内容已变化，未执行删除，请重新核对。")
         }
@@ -555,6 +626,8 @@ actor AlbumWriter {
         }
         let defaults = UserDefaults.standard
         let removed = plan.ids
+        let grouped = Set(defaults.stringArray(forKey: "groupedAssets.v1") ?? [])
+        defaults.set(Array(grouped.subtracting(removed)), forKey: "groupedAssets.v1")
         defaults.set(Array(createdIDs.subtracting(removed)), forKey: createdKey)
         let receipts = defaults.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
         defaults.set(receipts.filter { !removed.contains($0.value) }, forKey: receiptsKey)
@@ -585,6 +658,7 @@ actor AlbumWriter {
         guard !exporting else { throw MediaOperationError(message: "上一次相册导出仍在进行。") }
         exporting = true
         defer { exporting = false }
+        defer { organizeOwned() }
         let folder = ShareStorage.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let files = try RecentMediaCache.local.albumItems(entries, in: folder)
@@ -734,6 +808,9 @@ struct RecentSharing: View {
     @State private var activeFolder: URL?
     @State private var progress: String?
     @State private var failure: String?
+    @State private var removal: DownloadRemoval.Plan?
+    @State private var confirmRemoval = false
+    @State private var deleting = false
     @State private var albumResult: AlbumExport.Plan?
     @State private var task: Task<Void, Never>?
 
@@ -760,120 +837,134 @@ struct RecentSharing: View {
         if selected != retained { selected = retained }
     }
 
+    private var pickerGrid: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if entries.contains(where: { !$0.hasOriginalID }) {
+                        Text("已过期的作品需重新下载。旧版相册记录可以分享，重新下载后可导出。")
+                            .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
+                    }
+                    ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
+                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, swipe: swipe, play: { videoPreview = $0 }) { item in
+                            ShareSelection.toggle(item, in: &selected)
+                        }.id(offset)
+                    }
+                }.padding(.horizontal, 5).padding(.vertical, 6)
+            }.disabled(task != nil)
+            .onDisappear { swipe.stop() }
+            .onAppear {
+                swipe.entries = entries
+                swipe.selection = $selected
+                if let focusIndex, focusIndex >= 3 {
+                    reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
+                }
+            }
+        }
+        .navigationTitle(selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { task?.cancel(); dismiss() }.disabled(deleting)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("清空选择") { selected.removeAll() }.disabled(selected.isEmpty || task != nil)
+            }
+        }
+    }
+
+    private var pickerFooter: some View {
+        VStack(spacing: 10) {
+            if let progress {
+                HStack { ProgressView(); Text(progress); Spacer(); if !deleting { Button("停止") { task?.cancel() } } }
+            } else if let index = fileIndex, selected.indices.contains(index) {
+                Text(notice ?? "原文件逐个分享 · 第 \(index + 1) / \(selected.count) 项")
+                    .font(.footnote).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    sequenceActions(index, vertical: false)
+                    sequenceActions(index, vertical: true)
+                }
+            } else {
+                if continuation?.offerWeChatFallback == true {
+                    Text(notice ?? "微信没弹出联系人？可在聊天中点「＋」→「相册」选择原件。")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("打开微信，从相册选取", action: openWeChat)
+                } else {
+                    Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "横滑多选，长按预览 · 实况仅分享静态图"))
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
+                }
+                HStack(spacing: 10) {
+                    iconButton("保存到本地", "square.and.arrow.down", palette.button, action: saveToAlbum)
+                        .disabled(!canSaveToAlbum)
+                    iconButton("删除", "trash", .red, action: reviewSelected)
+                        .disabled(selected.isEmpty)
+                    Button { showShareOptions = true } label: {
+                        Image(systemName: "square.and.arrow.up").font(.title3.weight(.semibold))
+                    }
+                    .accessibilityLabel("分享")
+                    .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
+                }
+                .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
+                    Button("分享原文件") {
+                        if selected.count > 1 { chooseFileMode = true }
+                        else { prepare(.files) }
+                    }
+                    Button("分享到微信") { prepare(.media) }
+                    if continuation?.offerWeChatFallback == true,
+                       entries.contains(where: { $0.isVideo && selected.contains($0.id) }) {
+                        Button("改用兼容 MP4 分享") { prepare(.compatible) }
+                    }
+                    Button("取消", role: .cancel) {}
+                }
+                .alert("分享原文件", isPresented: $chooseFileMode) {
+                    Button("逐个分享（微信兼容）") { prepare(.singleFile) }
+                    Button("一次分享全部") { prepare(.files) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("部分应用一次只接收一个文件。逐个分享可按顺序确认每一项。")
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 560)
+        .modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: 32, style: .continuous)))
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private var pickerContent: some View {
+        pickerGrid
+        .safeAreaInset(edge: .bottom) { pickerFooter }
+        .interactiveDismissDisabled(deleting)
+        .alert("删除选中的内容？", isPresented: $confirmRemoval, presenting: removal) { plan in
+            Button("取消", role: .cancel) { removal = nil }
+            Button("确认删除", role: .destructive) { deleteSelected(plan) }
+        } message: { Text($0.message) }
+        .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
+        .alert(albumResult?.missing.isEmpty == true ? "保存失败" : "已补存到相册",
+               isPresented: Binding(get: { albumResult != nil }, set: { if !$0 { albumResult = nil } }),
+               presenting: albumResult) { _ in
+            Button("好", role: .cancel) {}
+        } message: { plan in
+            Text(plan.missing.isEmpty ? "系统相册里已有全部所选内容，无需重复保存。" :
+                    "系统相册里已有 \(plan.existing) 项，已补存缺少的 \(plan.missing.count) 项。")
+        }
+        .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("好", role: .cancel) {}
+            Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+        } message: { Text(failure ?? "") }
+        .alert("继续分享下一项？", isPresented: Binding(
+            get: { promptNext != nil }, set: { if !$0 { promptNext = nil } }
+        ), presenting: promptNext) { next in
+            Button("分享下一项") { prepare(.singleFile, index: next) }
+            Button("稍后", role: .cancel) {}
+        } message: { next in
+            Text("下一项是第 \(next + 1) 项，共 \(selected.count) 项。还剩 \(selected.count - next) 项。")
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 3) {
-                        if entries.contains(where: { !$0.hasOriginalID }) {
-                            Text("已过期的作品需重新下载。旧版相册记录可以分享，重新下载后可导出。")
-                                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
-                        }
-                        ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, swipe: swipe, play: { videoPreview = $0 }) { item in
-                                ShareSelection.toggle(item, in: &selected)
-                            }.id(offset)
-                        }
-                    }.padding(.horizontal, 5).padding(.vertical, 6)
-                }.disabled(task != nil)
-                .onDisappear { swipe.stop() }
-                .onAppear {
-                    swipe.entries = entries
-                    swipe.selection = $selected
-                    if let focusIndex, focusIndex >= 3 {
-                        reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
-                    }
-                }
-            }
-            .navigationTitle(selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { task?.cancel(); dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("清空选择") { selected.removeAll() }.disabled(selected.isEmpty || task != nil)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 10) {
-                    if let progress {
-                        HStack { ProgressView(); Text(progress); Spacer(); Button("停止") { task?.cancel() } }
-                    } else if let index = fileIndex, selected.indices.contains(index) {
-                        Text(notice ?? "原文件逐个分享 · 第 \(index + 1) / \(selected.count) 项")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        ViewThatFits(in: .horizontal) {
-                            sequenceActions(index, vertical: false)
-                            sequenceActions(index, vertical: true)
-                        }
-                    } else {
-                        if continuation?.offerWeChatFallback == true {
-                            Text(notice ?? "微信没弹出联系人？可在聊天中点「＋」→「相册」选择原件。")
-                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            Button("打开微信，从相册选取", action: openWeChat)
-                        } else {
-                            Text(notice ?? (!selected.isEmpty && !canSaveToAlbum ? "已选旧版相册记录，重新下载后可导出" : "横滑多选，长按预览 · 实况仅分享静态图"))
-                                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 8)
-                        }
-                        HStack(spacing: 10) {
-                            Button(action: saveToAlbum) {
-                                Text("保存到本地相册").font(.headline).lineLimit(1).minimumScaleFactor(0.72)
-                                    .frame(maxWidth: .infinity, minHeight: 52)
-                                    .background(Capsule().fill(palette.button.opacity(0.14)))
-                            }
-                            .disabled(!canSaveToAlbum)
-                            Button { showShareOptions = true } label: {
-                            Label("分享", systemImage: "square.and.arrow.up")
-                        }
-                            .buttonStyle(PrimaryCapsule(color: palette.button)).disabled(selected.isEmpty)
-                        }
-                        .confirmationDialog("", isPresented: $showShareOptions, titleVisibility: .hidden) {
-                            Button("分享原文件") {
-                                if selected.count > 1 { chooseFileMode = true }
-                                else { prepare(.files) }
-                            }
-                            Button("分享到微信") { prepare(.media) }
-                            if continuation?.offerWeChatFallback == true,
-                               entries.contains(where: { $0.isVideo && selected.contains($0.id) }) {
-                                Button("改用兼容 MP4 分享") { prepare(.compatible) }
-                            }
-                            Button("取消", role: .cancel) {}
-                        }
-                        .alert("分享原文件", isPresented: $chooseFileMode) {
-                            Button("逐个分享（微信兼容）") { prepare(.singleFile) }
-                            Button("一次分享全部") { prepare(.files) }
-                            Button("取消", role: .cancel) {}
-                        } message: {
-                            Text("部分应用一次只接收一个文件。逐个分享可按顺序确认每一项。")
-                        }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: 560)
-                .modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: 32, style: .continuous)))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-            }
-            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
-            .alert(albumResult?.missing.isEmpty == true ? "保存失败" : "已补存到相册",
-                   isPresented: Binding(get: { albumResult != nil }, set: { if !$0 { albumResult = nil } }),
-                   presenting: albumResult) { _ in
-                Button("好", role: .cancel) {}
-            } message: { plan in
-                Text(plan.missing.isEmpty ? "系统相册里已有全部所选内容，无需重复保存。" :
-                        "系统相册里已有 \(plan.existing) 项，已补存缺少的 \(plan.missing.count) 项。")
-            }
-            .alert("操作未完成", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("好", role: .cancel) {}
-                Button("打开设置") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
-            } message: { Text(failure ?? "") }
-            .alert("继续分享下一项？", isPresented: Binding(
-                get: { promptNext != nil }, set: { if !$0 { promptNext = nil } }
-            ), presenting: promptNext) { next in
-                Button("分享下一项") { prepare(.singleFile, index: next) }
-                Button("稍后", role: .cancel) {}
-            } message: { next in
-                Text("下一项是第 \(next + 1) 项，共 \(selected.count) 项。还剩 \(selected.count - next) 项。")
-            }
+            pickerContent
             .onChange(of: selected) { _ in endSequence() }
             .onReceive(store.$recent) { refresh($0) }
             .onChange(of: usingSelection) { inUse in
@@ -945,6 +1036,48 @@ struct RecentSharing: View {
     private var canSaveToAlbum: Bool {
         guard let items = ShareSelection.ordered(selected, in: entries) else { return false }
         return items.allSatisfy { $0.cache != nil }
+    }
+
+    private func iconButton(_ title: String, _ symbol: String, _ tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.title3.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Capsule().fill(tint.opacity(0.13)))
+                .contentShape(Capsule())
+        }
+        .tint(tint)
+        .accessibilityLabel(Text(title))
+    }
+
+    private func reviewSelected() {
+        guard task == nil, !selected.isEmpty else { return }
+        let ids = selected
+        progress = "正在核对所选内容…"
+        task = Task { @MainActor in
+            defer { progress = nil; task = nil }
+            do {
+                let plan = try await store.reviewDownloads(selection: ids)
+                guard !Task.isCancelled else { return }
+                removal = plan
+                confirmRemoval = true
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func deleteSelected(_ plan: DownloadRemoval.Plan) {
+        guard task == nil, plan.selection == selected else { return }
+        deleting = true
+        progress = "正在删除所选内容…"
+        task = Task { @MainActor in
+            notice = await store.removeDownloads(plan)
+            deleting = false
+            progress = nil
+            removal = nil
+            task = nil
+            refresh(store.recent)
+        }
     }
 
     private func saveToAlbum() {

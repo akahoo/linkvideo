@@ -241,6 +241,37 @@ struct DouCunMasthead<Accessory: View>: View {
     }
 }
 
+struct HomeActionCard: View {
+    let symbol: String
+    let title: String
+    let tint: Color
+    @Environment(\.isEnabled) private var enabled
+    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 50
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: diameter * 0.47, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: diameter, height: diameter)
+                .background(tint.opacity(0.11), in: Circle())
+                .accessibilityHidden(true)
+            HStack(spacing: 5) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Image(systemName: "chevron.right").font(.caption.bold())
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, minHeight: 134, alignment: .center)
+        .opacity(enabled ? 1 : 0.58)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct FeatureCard: View {
     let symbol: String
     let title: String

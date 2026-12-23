@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Photos
 
 struct ContentView: View {
     @StateObject private var store = AppServices.shared.store
@@ -22,6 +23,7 @@ struct ContentView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("palette") private var palette = Palette.sea
     @AppStorage("haptics") private var haptics = true
+    @AppStorage("groupAlbum") private var groupAlbum = true
     @AppStorage("autoAlbumVideos") private var autoAlbumVideos = true
     @AppStorage("askAgain") private var askAgain = true
     @AppStorage("preferLive") private var preferLive = true
@@ -57,6 +59,7 @@ struct ContentView: View {
     }
     @State private var inputChanged = false
     @FocusState private var editing: Bool
+    @State private var clipboardPreview: String?
 
     private var preferredScheme: ColorScheme? { appearance == 1 ? .light : appearance == 2 ? .dark : nil }
     private var accent: Color { palette.accent(preferredScheme ?? scheme) }
@@ -135,7 +138,7 @@ struct ContentView: View {
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active { becameActive() }
-                else if phase == .background { clipboard.suspendAutomaticCheck(); store.enteredBackground() }
+                else if phase == .background { clipboardPreview = nil; editing = false; clipboard.suspendAutomaticCheck(); store.enteredBackground() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 // UIKit may finish activation after the scene callback, including
@@ -172,6 +175,31 @@ struct ContentView: View {
         }.tint(accent).preferredColorScheme(preferredScheme)
     }
 
+    private func acceptPaste(_ text: String) {
+        clipboardPreview = nil
+        clipboard.paste(text, into: store, browser: browser)
+        if store.busy { editing = false }
+    }
+
+    private var keyboardSuggestion: some View {
+        HStack {
+            if let text = clipboardPreview {
+                Button { acceptPaste(text) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "doc.on.clipboard").foregroundStyle(accent)
+                        Text(text.replacingOccurrences(of: "\n", with: " "))
+                            .font(.callout).lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("填入剪贴板内容，识别到抖音链接时下载")
+            }
+            Spacer(minLength: 4)
+            Button("完成") { editing = false }
+        }
+    }
+
     private var inputSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
@@ -181,9 +209,17 @@ struct ContentView: View {
                         .lineLimit(1...3).font(.callout).textInputAutocapitalization(.never)
                         .autocorrectionDisabled().accessibilityLabel("抖音分享链接")
                         .focused($editing)
+                        .onChange(of: editing) { focused in
+                            clipboardPreview = focused ? clipboard.keyboardPreview() : nil
+                        }
+                        .toolbar {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                keyboardSuggestion
+                            }
+                        }
                     if store.input.isEmpty {
                         PasteButton(payloadType: String.self) { strings in
-                            clipboard.paste(strings.joined(separator: " "), into: store)
+                            acceptPaste(strings.joined(separator: " "))
                         }.labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small).tint(palette.button)
                     } else {
                         Button { store.input = ""; editing = true } label: {
@@ -207,14 +243,13 @@ struct ContentView: View {
                         editing = false
                         clipboard.manualSave(store: store, browser: browser)
                     } label: {
-                        FeatureCard(symbol: "square.and.arrow.down", title: "下载视频", detail: "")
+                        HomeActionCard(symbol: "square.and.arrow.down", title: "下载视频", tint: accent)
                     }
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
                     Group {
                         Button { editing = false; openSharing() } label: {
-                            FeatureCard(symbol: "paperplane", title: "分享",
-                                        detail: store.recent.entries.isEmpty ? "保存作品后即可分享" : "保存到本地相册或分享原文件")
+                            HomeActionCard(symbol: "paperplane", title: "分享内容", tint: accent)
                         }
                         .disabled(store.recent.entries.isEmpty)
                         .accessibilityHint("打开全部保存项目，自由选择")
@@ -266,9 +301,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.6 · Build 58.1 · 兼容版")
+                            Text("DouCun 3.8.7 · Build 59.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.6 · Build 58")
+                            Text("DouCun 3.8.7 · Build 59")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -295,6 +330,23 @@ struct ContentView: View {
                 } footer: {
                     Text("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。关闭重复提醒后，手动下载也会跳过已缓存项目。")
                 }.disabled(store.busy)
+                Section {
+                    Toggle(isOn: $groupAlbum) { SettingLabel("自动归类到 DouCun 相簿", "rectangle.stack") }
+                        .onChange(of: groupAlbum) { enabled in
+                            if enabled { Task { await AlbumWriter.shared.organize(requestAccess: true) } }
+                        }
+                    if groupAlbum && PHPhotoLibrary.authorizationStatus(for: .readWrite) != .authorized {
+                        Button("管理照片权限") {
+                            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+                                Task { await AlbumWriter.shared.organize(requestAccess: true) }
+                            } else if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("自动将保存到手机的图片和视频归入 DouCun 专属相簿，方便查找和管理。开启后会补充归类可核实的旧下载。需要完整照片权限，仅允许添加时仍会保存到图库。")
+                }
                 Section {
                     Toggle(isOn: $smartDNS) { SettingLabel("智能 DNS 容灾", "network") }
                     if store.journal.enabled && !lastDNSMetric.isEmpty {
@@ -427,7 +479,7 @@ struct ContentView: View {
             Button("清除记录与缓存", role: .destructive) { cacheChange = .clearHistory }
             if !store.historyWarning.isEmpty { Text(store.historyWarning).foregroundStyle(.secondary) }
         } header: { Text("本机缓存") } footer: {
-            Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。App 缓存到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点「保存到本地相册」。分享临时文件单独清理。")
+            Text("首页最多显示 12 组，全部记录不限制作品数量。关闭显示只隐藏首页预览。App 缓存到期或超出上限时从最早的文件开始清理。要长期保留，请在分享页选中作品，点保存图标。分享临时文件单独清理。")
         }
         .disabled(store.busy)
         .onAppear { store.refreshCache() }
@@ -465,7 +517,7 @@ struct ContentView: View {
             } label: {
                 HStack {
                     if store.removingDownloads { ProgressView() }
-                    Label("删除所有下载内容", systemImage: "trash")
+                    Label("删除所有内容", systemImage: "trash")
                 }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
             }
             .disabled(store.busy || store.hasPendingSave || clipboard.checking)
@@ -489,8 +541,16 @@ struct ContentView: View {
                     .listRowSeparator(.hidden)
             }
         } header: {
-            Text("最近保存").font(.headline).foregroundStyle(Color.primary)
-                .textCase(nil).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+            Button { editing = false; openSharing() } label: {
+                HStack(spacing: 6) {
+                    Text("最近保存").font(.headline).foregroundStyle(Color.primary)
+                    Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).textCase(nil).accessibilityLabel("最近保存")
+            .accessibilityHint("进入多选页，保存、删除或分享")
         }
     }
 
@@ -652,7 +712,7 @@ struct ContentView: View {
     private var privacySection: some View {
         Section {
             DisclosureGroup(isExpanded: $privacyExpanded) {
-                Text("只在 App 前台检查剪贴板中的链接；非抖音内容不展示、不保存。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
+                Text("返回前台时按设置自动检查抖音链接。点输入框会预览剪贴板文字，点选后填入，单条抖音作品链接会开始下载。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("下载的完整媒体、封面与记录保存在本机。下载视频自动存入手机相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -672,6 +732,7 @@ struct ContentView: View {
     }
 
     private func becameActive() {
+        if groupAlbum { Task { await AlbumWriter.shared.organize() } }
         store.refreshCache()
         let continuing = store.enteredForeground(using: browser)
         if !continuing && runDebugStartIfRequested() { return }

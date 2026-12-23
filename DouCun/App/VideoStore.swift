@@ -206,16 +206,23 @@ final class VideoStore: ObservableObject {
     }
 
     @Published private(set) var removingDownloads = false
-    func reviewDownloads() async throws -> DownloadRemoval.Plan {
+    func reviewDownloads(selection: [String]? = nil) async throws -> DownloadRemoval.Plan {
         guard !busy, !removingDownloads, !hasPendingSave, !needsHistoryLoad else {
             throw MediaOperationError(message: "请等下载和缓存读取完成后重试。")
         }
         removingDownloads = true
         do {
-            var plan = try await AlbumWriter.shared.reviewRemoval()
-            for entry in recent.entries where RecentMediaCache.local.resolve(entry.cache) != nil {
+            let items = selection.flatMap { ShareSelection.ordered($0, in: recent.entries) }
+            guard selection == nil || items != nil else {
+                throw MediaOperationError(message: "所选内容已变化，请重新选择。")
+            }
+            var plan = try await AlbumWriter.shared.reviewRemoval(items: items)
+            plan.selection = selection
+            plan.snapshot = items?.flatMap { [$0.id, $0.assetID ?? ""] + ($0.cache?.names ?? []) } ?? []
+            for entry in items ?? recent.entries where RecentMediaCache.local.resolve(entry.cache) != nil {
                 if entry.isVideo { plan.appVideos += 1 } else { plan.appPhotos += 1 }
             }
+            if selection != nil { finishRemoval() }
             plan.bytes = cacheBytes
             if plan.ids.isEmpty && recent.entries.isEmpty && cacheBytes == 0 {
                 throw MediaOperationError(message: "没有可确认的下载内容。")
@@ -230,6 +237,13 @@ final class VideoStore: ObservableObject {
     func finishRemoval() { removingDownloads = false }
 
     func removeDownloads(_ plan: DownloadRemoval.Plan) async -> String {
+        if let selection = plan.selection {
+            guard !busy, !removingDownloads, !hasPendingSave, !needsHistoryLoad,
+                  let items = ShareSelection.ordered(selection, in: recent.entries),
+                  items.flatMap({ [$0.id, $0.assetID ?? ""] + ($0.cache?.names ?? []) }) == plan.snapshot
+            else { return "所选内容已变化，请重新核对。" }
+            removingDownloads = true
+        }
         guard removingDownloads, !busy else { return "当前无法删除，请稍后再试。" }
         defer { finishRemoval() }
         do {
@@ -240,6 +254,23 @@ final class VideoStore: ObservableObject {
         }
         let summary = "手机相册已删除\(plan.albumSummary)。"
         do {
+            if let selection = plan.selection {
+                let selectedIDs = Set(selection)
+                let targets = Set(recent.entries.filter { selectedIDs.contains($0.id) }.flatMap { $0.cache?.names ?? [] })
+                var remaining = recent
+                remaining.removeSelected(selectedIDs)
+                try persistHistory(remaining)
+                recent = remaining
+                cacheGeneration += 1
+                let names = Set(remaining.entries.flatMap { $0.cache?.names ?? [] })
+                let bytes: Int64 = try await withCheckedThrowingContinuation { continuation in
+                    RecentMediaCache.io.async {
+                        continuation.resume(with: Result { try RecentMediaCache.local.sweep(keeping: names, removingOnly: targets) })
+                    }
+                }
+                cacheBytes = bytes + remaining.entries.reduce(Int64(0)) { $0 + Int64($1.cover?.count ?? 0) }
+                return summary + "已清除选中项的缓存和记录。"
+            }
             try persistHistory(RecentSaves())
             recent = RecentSaves()
             cacheGeneration += 1
@@ -1043,6 +1074,9 @@ final class VideoStore: ObservableObject {
                         do {
                             let plan = try await AlbumWriter.shared.save([entry], fullAccess: false, addOnly: true)
                             exported += plan.missing.count
+                            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+                                await AlbumWriter.shared.organize(requestAccess: true)
+                            }
                         } catch {
                             exportFailures += 1
                             journal.recordFailure(.album, items: [entry], permission: false, error: error, automatic: true)

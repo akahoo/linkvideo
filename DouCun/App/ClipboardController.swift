@@ -2,7 +2,7 @@ import Foundation
 import Combine
 @preconcurrency import UIKit
 
-/// Foreground activation checks only: no pasteboard observers, polling or writes.
+/// Foreground checks and explicit input actions only: no pasteboard observers, polling or writes.
 @MainActor
 final class ClipboardController: ObservableObject {
     @Published private(set) var checking = false
@@ -167,18 +167,33 @@ final class ClipboardController: ObservableObject {
         checking = false
     }
 
-    func paste(_ text: String, into store: VideoStore) {
-        guard !store.busy else { return }
+    func keyboardPreview() -> String? {
+        guard UIApplication.shared.applicationState == .active, !manualReadInFlight else { return nil }
+        suspendAutomaticCheck()
+        manualReadInFlight = true
+        defer { manualReadInFlight = false }
+        let board = UIPasteboard.general
+        let count = board.changeCount
+        guard case .text(let text) = readClipboard(board), count == board.changeCount,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    func paste(_ text: String, into store: VideoStore, browser: BrowserModel) {
+        guard !store.busy, !store.removingDownloads, !store.waitingToResume else { return }
         suspendAutomaticCheck()
         _ = changes.shouldInspect(UIPasteboard.general.changeCount)
-        guard let url = normalizedLink(text) else {
-            if rejectMultiple(text, store: store) { return }
-            store.inputWarning = "请粘贴有效的抖音作品链接。"
+        guard hasReasonableLength(text) else {
+            store.inputWarning = DouCunError.inputTooLong.localizedDescription
             return
         }
-        lastInsertedLink = nil
-        store.input = url.absoluteString
-        store.inputWarning = nil
+        guard let url = normalizedLink(text) else {
+            lastInsertedLink = nil
+            store.input = text
+            return
+        }
+        submitManual(url, store: store, browser: browser, outcome: "explicit-paste", didRead: false,
+                     message: "已识别抖音链接，正在下载。")
     }
 
     func manualSave(store: VideoStore, browser: BrowserModel) {

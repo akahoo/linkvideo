@@ -3,6 +3,24 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testSelectionKeepsUnselectedSibling() {
+        var history = RecentSaves()
+        for key in ["one","two"] {
+            history.add(work: "group", key: key, cover: nil, video: false, duration: nil, live: false, assetID: key)
+        }
+        history.removeSelected(["group|one"])
+        XCTAssertEqual(history.entries.map { $0.id }, ["group|two"])
+    }
+
+    func testSelectedAlbumReceiptsIncludeOnlyMatchingPair() {
+        let receipts = ["one":"still", "one:clip":"motion", "two":"other"]
+        XCTAssertEqual(DownloadRemoval.receiptIDs(keys: ["one"], receipts: receipts), ["still","motion"])
+        XCTAssertTrue(DownloadRemoval.receiptIDs(keys: ["unknown"], receipts: receipts).isEmpty)
+        var plan = DownloadRemoval.Plan()
+        plan.selection = ["one"]
+        XCTAssertFalse(plan.message.contains("清空最近保存"))
+    }
+
     func testRemovalRequiresAnExactRecordedIdentifier() {
         let name = UUID().uuidString + ".mp4"
         XCTAssertFalse(DownloadRemoval.eligible(id: "other", created: ["original"], legacy: ["old"], original: name))
@@ -222,6 +240,7 @@ final class RecentSavesTests: XCTestCase {
         try FileManager.default.removeItem(at: source)
         try FileManager.default.removeItem(at: video)
         let selected = try XCTUnwrap(ShareSelection.ordered(["p|1"], in: recent.entries)?.first?.cache)
+        XCTAssertEqual(try cache.sweep(keeping: [], removingOnly: ["another.jpg"]), 6)
         XCTAssertEqual(try cache.sweep(keeping: Set(selected.names)), 6)
         XCTAssertEqual(cache.poster(selected), Data([9]))
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(cache.resolve(selected, motion: true))), Data([3,4,5]))
