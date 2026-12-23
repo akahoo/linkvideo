@@ -334,7 +334,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<6;i+=2)pair(tile(i),tile(i+1));
-                centered("DouCun Android 1.8.6  ·  Build 22\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.7  ·  Build 23\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -416,8 +416,11 @@ public class Main extends Activity {
         queueButton.setBackground(shape(card,16));add(queueButton,6);queueStatus();
         if(checkClip||deferred||downloads.count()>0)host.post(this::drain);
         if(db.on("history")){
-            LinearLayout r=row();r.addView(label(" 最近保存",18,ink,true),new LinearLayout.LayoutParams(0,-2,1));
-            r.addView(action("分享",()->share(null)));add(r,14);
+            TextView recentLink=action("最近保存 ›",()->share(null));
+            recentLink.setTextColor(ink);recentLink.setTextSize(18);
+            recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            recentLink.setPadding(dp(4),0,0,0);
+            add(recentLink,14);
             if(recent.length()==0)note("下载后可在这里预览，点「分享」可选取文件存入相册。");
             GridLayout grid=grid();
             for(int i=0;i<Math.min(12,recent.length());i++){
@@ -427,7 +430,7 @@ public class Main extends Activity {
                 cell(grid,cover,items,null);
             }
         }
-        TextView remove=action("删除所有下载内容",this::reviewRemoval);
+        TextView remove=action("删除所有内容",this::reviewRemoval);
         remove.setTextColor(dark?0xffff8585:0xffc42430);
         remove.setBackground(shape(card,14));add(remove,20);
         note("同时删除 App 缓存和手机相册中的下载内容").setGravity(Gravity.CENTER);
