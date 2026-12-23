@@ -551,6 +551,7 @@ public class Main extends Activity {
             }
         }
         LinearLayout remove=row();
+        remove.setBaselineAligned(false);
         remove.setGravity(Gravity.CENTER);
         remove.setMinimumHeight(dp(58));
         remove.setBackground(shape(card,999));
@@ -563,6 +564,7 @@ public class Main extends Activity {
         remove.addView(trash,diameter,diameter);
         remove.addView(new Space(this),dp(9),1);
         TextView removalTitle=label("删除所有内容",16,dark?0xffd99b9f:0xff863f46,true);
+        removalTitle.setTextSize(HOME_TITLE_SP);
         removalTitle.setGravity(Gravity.CENTER);
         removalTitle.setIncludeFontPadding(false);
         remove.addView(removalTitle);

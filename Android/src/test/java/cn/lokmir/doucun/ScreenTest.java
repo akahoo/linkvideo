@@ -332,6 +332,10 @@ public class ScreenTest {
             android.graphics.Rect glyph=new android.graphics.Rect();
             recent.getPaint().getTextBounds("最",0,1,glyph);
             assertEquals(a.dp(2),recent.getX()+glyph.left,0.5f);
+            TextView removal=(TextView)find(a.body,"删除所有内容");
+            View trash=((ViewGroup)removal.getParent()).getChildAt(0);
+            assertEquals(recent.getTextSize(),removal.getTextSize(),0.5f);
+            assertEquals(trash.getY()+trash.getHeight()/2f,removal.getY()+removal.getHeight()/2f,1f);
             assertEquals(recent.getTextSize(),((TextView)find(a.body,"粘贴")).getTextSize(),0.5f);
             assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,46f/3,a.getResources().getDisplayMetrics()),recent.getTextSize(),0.5f);
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
