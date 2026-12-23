@@ -341,6 +341,11 @@ public class ScreenTest {
                 assertTrue(tile.getHeight()>=a.dp(140)&&tile.getWidth()>0);
                 assertTrue(tile.performClick());layout(a);
                 assertEquals(a.topics[n],a.page);
+                if(n==1){
+                    assertEquals("外观",a.page);
+                    assertNull(find(a.body,"保存与选择触感反馈"));
+                    assertNotNull(find(a.body,"主题色"));
+                }
                 assertTrue(find(a.body,check[n]).getHeight()>0);
             }
             a.show("保存设置");

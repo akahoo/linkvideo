@@ -42,8 +42,8 @@ public class Main extends Activity {
     int httpStatus;
     boolean failed;
 
-    final String[] topics={"保存设置","外观与反馈","最近保存","故障记录","使用与隐私"};
-    final String[] details={"手机相册与实况照片","显示模式、主题色与触感","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
+    final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私"};
+    final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
     // Indices 0–2 are persisted by older versions.
     static final int DEFAULT_TONE=3;
     int themeColor,themeInk;
@@ -238,7 +238,7 @@ public class Main extends Activity {
     }
     TextView note(String s){TextView t=label(s,13,sub,false);t.setLineSpacing(dp(3),1);add(t,10);return t;}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
-    void buzz(){if(db.on("haptic"))root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
+    void buzz(){root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
     void remember(){if(input!=null)draft=input.getText().toString();}
     public void onCreate(Bundle b){
         super.onCreate(b);db=new Store(this);media=new MediaCache(db);
@@ -432,7 +432,7 @@ public class Main extends Activity {
         box.addView(button,diameter,diameter);
         return box;
     }
-    View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 显示与触感":details[i],()->show(topics[i]));}
+    View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 主题色":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
@@ -714,8 +714,8 @@ public class Main extends Activity {
                 note("开启后，新下载的视频会存入手机相册。关闭后，视频只保留在 App 的「最近保存」中。已下载过的视频不会重复存入相册。");
                 toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
-            case "外观与反馈":
-                pick("显示模式","mode",modes);chooseTheme();toggle("保存与选择触感反馈","haptic");break;
+            case "外观":
+                pick("显示模式","mode",modes);chooseTheme();break;
             case "最近保存":
                 cacheSettings();break;
             case "故障记录":
