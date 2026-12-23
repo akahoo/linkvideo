@@ -17,10 +17,18 @@ public class Transfer extends Service {
     static String pageReport="";
     final FailureTrace trace=new FailureTrace();
     int separateMotion,exported,exportFailures;
+    void autoExport(JSONObject saved){
+        if(!db.shouldExportMedia(saved.optString("id")))return;
+        try{exported+=new MediaCache(db).saveToAlbum(Collections.singletonList(saved));}
+        catch(IOException|RuntimeException failed){
+            exportFailures++;
+            db.fail("自动存入相册失败 · "+failed.getClass().getSimpleName()+" · App 已缓存");
+        }
+    }
     static String saveMessage(int saved,int written){
         if(saved==0)return "未存入APP";
         if(written==0)return "已存入APP";
-        return "已存入APP，已存入本地相册"+(saved==written?"":" "+written+" 个视频");
+        return "已存入APP，已存入本地相册"+(saved==written?"":" "+written+" 项");
     }
     int fileAttempts;
     String pairedId;
@@ -128,7 +136,7 @@ public class Transfer extends Service {
             JSONArray left=Tasks.remaining(all,done);
             if(discard)db.clearTask();else db.checkpoint(left,work,referer,stop?"paused":"failed");
             String result=(stop?(discard?"已取消 · ":"已暂停 · "):"")+saveMessage(ok,exported)
-                +(exportFailures>0?" · "+exportFailures+" 个视频未存入相册，请检查空间和权限后在分享页手动保存":"")
+                +(exportFailures>0?" · "+exportFailures+" 项未存入相册，请检查空间和权限后在分享页手动保存":"")
                 +(separateMotion>0?" · "+separateMotion+" 项动态照片未合成，已尝试分别保存":"")+(bad>0?" · "+bad+" 项失败，"+error:"");
             new Handler(Looper.getMainLooper()).post(()->{
                 stopForeground(STOP_FOREGROUND_REMOVE);
@@ -236,15 +244,8 @@ public class Transfer extends Service {
                     validated=true;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
-                    boolean export=video&&db.shouldExportVideo(id);
                     JSONObject saved=db.record(work,id,uri,video,duration,copy);
-                    if(export){
-                        try{exported+=new MediaCache(db).saveToAlbum(Collections.singletonList(saved));}
-                        catch(IOException|RuntimeException failed){
-                            exportFailures++;
-                            db.fail("自动存入相册失败 · "+failed.getClass().getSimpleName()+" · App 已缓存");
-                        }
-                    }
+                    autoExport(saved);
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
                 }catch(CacheProblem e){throw e;}

@@ -118,20 +118,21 @@ public class MediaCacheTest {
     @Test public void messageUsesActualAlbumWrites(){
         assertEquals("已存入APP",Transfer.saveMessage(2,0));
         assertEquals("已存入APP，已存入本地相册",Transfer.saveMessage(1,1));
-        assertEquals("已存入APP，已存入本地相册 1 个视频",Transfer.saveMessage(3,1));
+        assertEquals("已存入APP，已存入本地相册 1 项",Transfer.saveMessage(3,1));
         assertEquals("未存入APP",Transfer.saveMessage(0,0));
     }
     @Test public void cachedVideoCanRetryAlbumExport()throws Exception{
-        assertTrue(db.shouldExportVideo("1v"));
-        assertFalse(db.shouldExportVideo("1m"));
-        assertFalse(db.shouldExportVideo("1p"));
+        assertTrue(db.shouldExportMedia("1v"));
+        assertFalse(db.shouldExportMedia("1m"));
+        assertTrue(db.shouldExportMedia("1p"));
         db.p.edit().putBoolean("autoAlbumVideos",false).apply();
         db.record("work","1v",Uri.EMPTY,true,1,media.keep(album("video"),"mp4"));
-        assertFalse(db.shouldExportVideo("1v"));
+        assertFalse(db.shouldExportMedia("1v"));
+        assertFalse(db.shouldExportMedia("2p"));
         db.p.edit().putBoolean("autoAlbumVideos",true).apply();
-        assertTrue(db.shouldExportVideo("1v"));
+        assertTrue(db.shouldExportMedia("1v"));
         media.sweep(true,true,now);
-        assertTrue(db.shouldExportVideo("1v"));
+        assertTrue(db.shouldExportMedia("1v"));
     }
     @Test public void exportCreatesOnlyMissingAlbumRows()throws Exception{
         class Album extends android.content.ContentProvider {
@@ -147,8 +148,9 @@ public class MediaCacheTest {
             }
             public Uri insert(Uri uri,android.content.ContentValues values){
                 assertEquals(Integer.valueOf(1),values.getAsInteger("is_pending"));
-                assertEquals("video/mp4",values.getAsString("mime_type"));
-                assertTrue(values.getAsString("_display_name").endsWith(".mp4"));
+                boolean photo=uri.equals(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                assertEquals(photo?"image/jpeg":"video/mp4",values.getAsString("mime_type"));
+                assertTrue(values.getAsString("_display_name").endsWith(photo?".jpg":".mp4"));
                 rows.add(new File(db.context.getCacheDir(),"export-"+rows.size()));
                 return android.content.ContentUris.withAppendedId(uri,rows.size()-1);
             }
@@ -187,7 +189,27 @@ public class MediaCacheTest {
             assertEquals(0,media.saveToAlbum(both));
             assertTrue(album.rows.get(0).delete());
             assertEquals(1,media.saveToAlbum(both));
-            assertEquals(3,album.published);
+            java.util.List<JSONObject> gallery=new java.util.ArrayList<>();
+            for(int i=1;i<=3;i++){
+                File image=media.keep(album("photo-"+i),"jpg");
+                JSONObject photo=db.record("gallery",i+"p",Uri.EMPTY,false,0,image);
+                gallery.add(photo);
+                transfer.autoExport(photo);
+            }
+            assertEquals(3,transfer.exported);
+            assertEquals(6,album.published);
+            for(JSONObject photo:gallery)transfer.autoExport(photo);
+            assertEquals(3,transfer.exported);
+            assertTrue(album.rows.get(4).delete());
+            db.p.edit().putBoolean("autoAlbumVideos",false).apply();
+            transfer.autoExport(gallery.get(1));
+            assertEquals(6,album.published);
+            db.p.edit().putBoolean("autoAlbumVideos",true).apply();
+            for(JSONObject photo:gallery)transfer.autoExport(photo);
+            assertEquals(7,album.published);
+            assertEquals(4,transfer.exported);
+            assertEquals(0,transfer.exportFailures);
+
             assertArrayEquals("selected".getBytes("UTF-8"),Files.readAllBytes(album.rows.get(2).toPath()));
         }
     }

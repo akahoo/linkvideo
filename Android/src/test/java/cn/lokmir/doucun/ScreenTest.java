@@ -373,7 +373,7 @@ public class ScreenTest {
                 assertEquals(a.dp(20),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
                 assertEquals(a.dp(20),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
             }
-            String[] check={"下载视频自动存入手机相册","显示模式","显示最近保存","自动记录失败","设置软件权限"};
+            String[] check={"图片和视频自动存入手机相册","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
                 a.show("设置");layout(a);
                 assertNull(find(a.body,"实况照片 ›"));
@@ -397,7 +397,7 @@ public class ScreenTest {
             assertNull(find(a.body,"自动归类到 DouCun 相簿"));
             assertNull(find(a.body,"自动将保存到手机"));
             assertTrue(new Store(a).on("autoAlbumVideos"));
-            find(a.body,"下载视频自动存入手机相册").performClick();
+            find(a.body,"图片和视频自动存入手机相册").performClick();
             assertFalse(new Store(a).on("autoAlbumVideos"));
             assertNull(find(a.body,"回到 App 时自动下载"));
             assertNull(find(a.body,"重复保存提醒"));

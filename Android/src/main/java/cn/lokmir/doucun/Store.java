@@ -29,7 +29,7 @@ final class Store {
         if(link.isEmpty())link=input;
         String detail=link.isEmpty()?"":"\n作品链接 "+link;
         if(!input.equals(link)&&input.startsWith("https://v.douyin.com/"))detail+="\n分享短链 "+input;
-        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  1.8.19 (35) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
+        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  1.8.20 (36) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
         Report.export(this);
     }
     void checkpoint(JSONArray tasks,String key,String url,String state){
@@ -43,9 +43,9 @@ final class Store {
         edit.commit();
     }
     void clearTask(){checkpoint(new JSONArray(),"","","");}
-    boolean shouldExportVideo(String id){
+    boolean shouldExportMedia(String id){
         // "saved" records cache writes. MediaCache checks actual album content.
-        return id.endsWith("v")&&on("autoAlbumVideos");
+        return (id.endsWith("v")||id.endsWith("p"))&&on("autoAlbumVideos");
     }
     JSONObject record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy)throws Exception{
         synchronized(Store.class){
