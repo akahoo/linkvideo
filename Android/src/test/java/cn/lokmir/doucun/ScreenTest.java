@@ -326,7 +326,13 @@ public class ScreenTest {
             for(String title:new String[]{"下载视频","分享内容"}){
                 assertNull(find(a.body,title));
                 ImageButton icon=a.body.findViewWithTag(title);
-                assertEquals(title,icon.getContentDescription());
+                String expected=title.equals("下载视频")?"保存":"分享";
+                assertEquals(expected,icon.getContentDescription());
+                TextView caption=(TextView)((ViewGroup)icon.getParent()).getChildAt(1);
+                assertEquals(expected,caption.getText().toString());
+                assertTrue(caption.isClickable());
+                assertTrue(caption.getTop()>=icon.getBottom());
+                assertEquals(Gravity.CENTER,caption.getGravity() & Gravity.CENTER);
                 assertNotNull(icon.getDrawable());assertTrue(icon.isClickable());
                 assertEquals(a.dp(48),icon.getHeight());
                 assertEquals(a.dp(48),icon.getWidth());

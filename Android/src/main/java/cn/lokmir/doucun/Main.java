@@ -385,7 +385,7 @@ public class Main extends Activity {
                 add(label(" 设置",18,ink,true),14);
                 pair(tile(0),null);
                 for(int i=1;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):null);
-                centered("DouCun Android 1.8.11  ·  Build 27\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.12  ·  Build 28\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -415,14 +415,14 @@ public class Main extends Activity {
     }
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
-        box.setMinimumHeight(dp(56));
         box.setGravity(Gravity.CENTER);
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
         button.setBackground(new InsetDrawable(shape(themeColor,20),dp(4)));
         button.setColorFilter(themeInk);
-        button.setContentDescription(download?"下载视频":"分享内容");
-        button.setTag(button.getContentDescription());
+        String title=download?"保存":"分享";
+        button.setContentDescription(title);
+        button.setTag(download?"下载视频":"分享内容");
         int diameter=dp(48), gap=diameter-dp(20);
         button.setPadding(gap/2,gap/2,gap-gap/2,gap-gap/2);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -430,6 +430,13 @@ public class Main extends Activity {
         button.setOnClickListener(v->run.run());
         button.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20888888),null,new InsetDrawable(shape(Color.WHITE,20),dp(4))));
         box.addView(button,diameter,diameter);
+        TextView caption=label(title,13,ink,false);
+        caption.setGravity(Gravity.CENTER);
+        caption.setIncludeFontPadding(false);
+        caption.setPadding(0,dp(2),0,dp(4));
+        caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        caption.setOnClickListener(v->button.performClick());
+        box.addView(caption,LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);
         return box;
     }
     View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 主题色":details[i],()->show(topics[i]));}
