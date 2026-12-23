@@ -349,17 +349,34 @@ public class Main extends Activity {
         "M12 3h4l1 3 3 1 3-1 2 4-3 3v2l3 3-2 4-4-1-2 1-1 3h-4l-1-3-3-1-3 1-2-4 3-3v-2l-3-3 2-4 4 1 2-1z M14 10a4 4 0 1 0 .1 0",
         "M3 13L25 3l-6 21-6-7-10-4 M13 17L25 3"
     };
-    View glyph(int index,Runnable run,String desc){
+    View glyph(int index,Runnable run,String desc){return glyph(index,run,desc,index==6?accent:ink);}
+    View glyph(int index,Runnable run,String desc,int color){
         View v=new View(this){
             final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
             final Path path=androidx.core.graphics.PathParser.createPathFromPathData(paths[index]);
             protected void onDraw(Canvas c){
                 float size=dp(27);c.translate((getWidth()-size)/2,(getHeight()-size)/2);c.scale(size/28,size/28);
                 pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(1.8f);pen.setStrokeJoin(Paint.Join.ROUND);
-                pen.setStrokeCap(Paint.Cap.ROUND);pen.setColor(index==6?accent:ink);c.drawPath(path,pen);
+                pen.setStrokeCap(Paint.Cap.ROUND);pen.setColor(color);c.drawPath(path,pen);
             }
         };
         if(run!=null){click(v,run);v.setContentDescription(desc);}return v;
+    }
+    View homeAction(int icon,String title,Runnable run){
+        LinearLayout box=column();
+        box.setMinimumHeight(dp(142));
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(shape(card,16));
+        box.setPadding(dp(8),dp(18),dp(8),dp(18));
+        View badge=glyph(icon,null,null,accent);
+        badge.setBackground(shape((accent&0x00ffffff)|0x1c000000,25));
+        box.addView(badge,dp(50),dp(50));
+        TextView caption=label(title+" ›",17,ink,true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setPadding(0,dp(12),0,0);
+        box.addView(caption);
+        click(box,run);
+        return box;
     }
     View tile(int i){return tile(i,topics[i],i==2?tones[db.p.getInt("tone",0)]+" · 显示与触感":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
@@ -404,8 +421,8 @@ public class Main extends Activity {
         });
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        pair(tile(0,"下载视频","",this::save),
-            tile(7,"分享","",()->share(null)));
+        pair(homeAction(0,"下载视频",this::save),
+            homeAction(7,"分享内容",()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);

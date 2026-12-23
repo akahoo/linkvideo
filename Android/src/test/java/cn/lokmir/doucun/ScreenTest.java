@@ -264,7 +264,7 @@ public class ScreenTest {
             Main a=controller.get();
             a.db.p.edit().putBoolean("history",false).apply();
             a.show("主页");layout(a);
-            assertNotNull(find(a.body,"分享 ›"));
+            assertNotNull(find(a.body,"分享内容 ›"));
             a.show("分享");layout(a);
             assertEquals("删除",a.deleteLocal.getContentDescription().toString());assertFalse(a.deleteLocal.isEnabled());
             assertEquals("保存到本地",a.saveLocal.getContentDescription().toString());
@@ -282,9 +282,12 @@ public class ScreenTest {
             assertNotNull(find(a.body,"删除所有内容"));
             assertTrue(find(a.body,"最近保存 ›").isClickable());
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
-            for(String t:new String[]{"下载视频","分享 ›"}){
+            for(String t:new String[]{"下载视频","分享内容 ›"}){
                 View card=(View)find(a.body,t).getParent();
                 assertTrue(card.getHeight()>=a.dp(140)&&card.getWidth()>0);
+                android.widget.LinearLayout home=(android.widget.LinearLayout)card;
+                assertEquals(android.view.Gravity.CENTER,home.getGravity());
+                assertEquals(2,home.getChildCount());
             }
             String[] check={"回到 App 时自动下载","同时保存动态片段","显示模式","显示最近保存","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
