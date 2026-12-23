@@ -530,8 +530,9 @@ public class Main extends Activity {
             LinearLayout recentLink=row();
             recentLink.setBaselineAligned(false);
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(6),0,0,0);
-            TextView recentTitle=label("最近保存",18,ink,true);
+            recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(2),0,0,0);
+            TextView recentTitle=label("最近保存",15,ink,true);
+            recentTitle.setTextSize(46f/3);
             recentTitle.setIncludeFontPadding(false);
             recentLink.addView(recentTitle);
             ImageView arrow=new ImageView(this);

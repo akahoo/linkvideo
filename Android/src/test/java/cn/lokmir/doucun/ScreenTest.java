@@ -327,7 +327,10 @@ public class ScreenTest {
             layout(a);
             assertNotNull(((View)find(a.body,"删除所有内容").getParent()).getBackground());
             assertNotNull(((View)find(a.body,"最近保存").getParent().getParent()).getBackground());
-            assertTrue(((View)find(a.body,"最近保存").getParent()).isClickable());
+            TextView recent=(TextView)find(a.body,"最近保存");
+            assertTrue(((View)recent.getParent()).isClickable());
+            assertEquals(a.dp(2),recent.getLeft());
+            assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,46f/3,a.getResources().getDisplayMetrics()),recent.getTextSize(),0.5f);
             assertNotNull(find(a.body,"同时删除 App 缓存和手机相册中的下载内容"));
             View inputBar=(View)a.input.getParent();
             android.graphics.drawable.GradientDrawable background=(android.graphics.drawable.GradientDrawable)inputBar.getBackground();
