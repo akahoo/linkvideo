@@ -30,6 +30,23 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void keyboardPreviewRequiresTapAndOnlyDownloadsSingleDouyinLink(){
+        try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
+            ReturningActivity a=controller.get();
+            a.db.p.edit().putBoolean("auto",false).apply();
+            a.clip=android.content.ClipData.newPlainText("","普通文字");
+            a.input.performClick();assertTrue(a.started.isEmpty());
+            a.suggestion.performClick();assertEquals("普通文字",a.input.getText().toString());
+            assertTrue(a.started.isEmpty());
+            String url="https://v.douyin.com/Example/";
+            a.clip=android.content.ClipData.newPlainText("","复制分享 "+url);
+            a.input.performClick();assertTrue(a.started.isEmpty());
+            assertEquals("复制分享 "+url,a.suggestion.getText().toString());
+            a.suggestion.performClick();
+            assertEquals(java.util.Collections.singletonList(url),a.started);
+            assertEquals(View.GONE,a.suggestion.getVisibility());
+        }
+    }
     @Test public void returningToSettingsRunsQueueAndPreservesHomeDraft(){
         try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
             ReturningActivity a=controller.get();

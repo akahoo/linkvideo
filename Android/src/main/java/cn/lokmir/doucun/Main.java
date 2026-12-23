@@ -258,7 +258,7 @@ public class Main extends Activity {
         }
     }
     protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
-    protected void onPause(){resumed=false;super.onPause();}
+    protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
     protected void onStop(){
         if(Transfer.busy&&!Transfer.stop&&!db.on("background")&&!isChangingConfigurations())Transfer.halt(false);
         super.onStop();
@@ -277,6 +277,38 @@ public class Main extends Activity {
         if(item.getText()!=null)return item.getText().toString();
         return item.getUri()!=null?item.getUri().toString():"";
     }
+    TextView suggestion;
+    void clearSuggestion(){
+        if(suggestion==null)return;
+        suggestion.setText("");
+        suggestion.setOnClickListener(null);
+        suggestion.setVisibility(View.GONE);
+    }
+    void showSuggestion(){
+        clearSuggestion();
+        if(input==null||suggestion==null||loading||removing)return;
+        ClipData clip=readClip();
+        String text=clipText(clip);
+        if(text.isEmpty()||text.length()>16384||text.trim().isEmpty())return;
+        android.os.PersistableBundle extras=clip.getDescription().getExtras();
+        if(extras!=null&&extras.getBoolean("android.content.extra.IS_SENSITIVE",false))return;
+        long stamp=clip.getDescription().getTimestamp();
+        suggestion.setText(text.replaceAll("\\s+"," ").trim());
+        suggestion.setVisibility(View.VISIBLE);
+        click(suggestion,()->acceptPaste(text,stamp));
+    }
+    void acceptPaste(String text,long stamp){
+        clearSuggestion();
+        if(input==null||loading||removing||choosingDuplicate||text.isEmpty())return;
+        String link=Parser.link(text);
+        input.setText(link==null?text:link);
+        input.setSelection(input.length());
+        if(link==null)return;
+        observed=link;clipStamp=stamp;
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(),0);
+        input.clearFocus();
+        save();
+    }
     String clipboard(){return clipText(readClip());}
     protected void onDestroy(){
         if(removalDialog!=null)removalDialog.dismiss();
@@ -290,7 +322,7 @@ public class Main extends Activity {
     }
     void show(String name){
         usage=null;queueButton=null;refreshGallery=null;progress=null;
-        remember();input=null;page=name;
+        remember();clearSuggestion();suggestion=null;input=null;page=name;
         int mode=db.p.getInt("mode",0),tone=db.p.getInt("tone",0);
         dark=mode==2||(mode==0&&(getResources().getConfiguration().uiMode&48)==32);
         ink=dark?0xfff6f6f7:0xff202124;sub=dark?0xffb2b2bb:0xff73757b;card=dark?0xff202024:Color.WHITE;
@@ -411,11 +443,30 @@ public class Main extends Activity {
         input=new EditText(this);input.setTextSize(16);input.setHint("粘贴链接或分享文案");input.setHintTextColor(sub);
         input.setBackground(null);input.setTextColor(ink);input.setMaxLines(3);input.setText(draft);input.setEnabled(!loading);
         input.setMinHeight(dp(54));bar.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        suggestion=label("",15,accent,true);
+        suggestion.setSingleLine(true);
+        suggestion.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        suggestion.setGravity(Gravity.CENTER);
+        suggestion.setPadding(dp(16),0,dp(16),0);
+        suggestion.setBackground(shape(card,12));
+        suggestion.setVisibility(View.GONE);
+        root.addView(suggestion,-1,dp(48));
+        input.setOnClickListener(v->showSuggestion());
+        input.setOnFocusChangeListener((v,focus)->{if(!focus)clearSuggestion();});
+        input.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=30&&!insets.isVisible(WindowInsets.Type.ime()))clearSuggestion();
+            return v.onApplyWindowInsets(insets);
+        });
         TextView paste=action(input.length()==0?"粘贴":"清空",()->{
-            if(loading)return; if(input.length()>0)input.setText("");else input.setText(clipboard());
+            if(loading)return;
+            if(input.length()>0)input.setText("");
+            else{
+                ClipData clip=readClip();
+                if(clip!=null)acceptPaste(clipText(clip),clip.getDescription().getTimestamp());
+            }
         });
         input.addTextChangedListener(new android.text.TextWatcher(){
-            public void afterTextChanged(android.text.Editable e){paste.setText(e.length()==0?"粘贴":"清空");}
+            public void afterTextChanged(android.text.Editable e){clearSuggestion();paste.setText(e.length()==0?"粘贴":"清空");}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
         });
