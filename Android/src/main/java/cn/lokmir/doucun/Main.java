@@ -1037,7 +1037,7 @@ public class Main extends Activity {
         int n=selected.size();
         count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setAlpha(n==0?.4f:1f);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
-        if(albumHint!=null)albumHint.setText(n>0&&!canSave?"选中了旧版相册记录，重新下载后可导出":"横滑多选 · 长按预览 · 按勾选顺序分享");
+        if(albumHint!=null)albumHint.setVisibility(n>0&&!canSave?View.VISIBLE:View.GONE);
         deleteLocal.setEnabled(n>0);deleteLocal.setAlpha(n>0?1f:.4f);
         saveLocal.setEnabled(canSave);saveLocal.setAlpha(canSave?1f:.4f);
         // During a swipe only redraw badges whose selection or rank changed.
@@ -1182,7 +1182,7 @@ public class Main extends Activity {
         };
         batch.more=action("加载更多",batch);add(batch.more,8);
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setBackground(shape(card,20));
-        TextView hint=label("横滑多选 · 长按预览 · 按勾选顺序分享",13,sub,false);hint.setGravity(Gravity.CENTER);
+        TextView hint=label("选中了旧版相册记录，重新下载后可导出",13,sub,false);hint.setGravity(Gravity.CENTER);
         albumHint=hint;footer.addView(hint,-1,dp(30));
         send=iconAction("分享",R.drawable.share_action,themeInk,()->dialog("分享").setItems(new String[]{"分享原文件","分享到微信"},(d,i)->{
             ArrayList<Uri> list=new ArrayList<>(selected.keySet());

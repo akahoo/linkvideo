@@ -283,6 +283,7 @@ public class ScreenTest {
             a.show("主页");layout(a);
             assertNotNull(a.body.findViewWithTag("分享内容"));
             a.show("分享");layout(a);
+            assertEquals(View.GONE,a.albumHint.getVisibility());
             assertEquals("删除",a.deleteLocal.getContentDescription().toString());assertFalse(a.deleteLocal.isEnabled());
             assertEquals("保存到本地",a.saveLocal.getContentDescription().toString());
             assertSame(a.send.getParent(),a.saveLocal.getParent());
