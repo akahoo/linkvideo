@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.16  ·  Build 32\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.17  ·  Build 33\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -415,7 +415,7 @@ public class Main extends Activity {
     View homeAction(boolean download,Runnable run){
         LinearLayout box=column();
         box.setGravity(Gravity.CENTER);
-        box.setPadding(0,dp(6),0,dp(6));
+        box.setPadding(0,dp(3),0,dp(15));
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
         button.setBackground(null);
@@ -424,7 +424,8 @@ public class Main extends Activity {
         button.setContentDescription(title);
         button.setTag(download?"下载视频":"分享内容");
         int diameter=dp(48), gap=diameter-dp(20);
-        button.setPadding(gap/2,gap/2,gap-gap/2,gap-gap/2);
+        // Keep the 48 dp touch target while leaving 7 dp below the glyph.
+        button.setPadding(gap/2,gap-dp(7),gap-gap/2,dp(7));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setElevation(0);
         button.setOnClickListener(v->run.run());
@@ -435,7 +436,6 @@ public class Main extends Activity {
         TextView caption=label(title,13,ink,false);
         caption.setGravity(Gravity.CENTER);
         caption.setIncludeFontPadding(false);
-        caption.setPadding(0,dp(2),0,dp(4));
         caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         caption.setOnClickListener(v->button.performClick());
         box.addView(caption,LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);

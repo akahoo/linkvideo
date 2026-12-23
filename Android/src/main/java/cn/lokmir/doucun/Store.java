@@ -29,7 +29,7 @@ final class Store {
         if(link.isEmpty())link=input;
         String detail=link.isEmpty()?"":"\n作品链接 "+link;
         if(!input.equals(link)&&input.startsWith("https://v.douyin.com/"))detail+="\n分享短链 "+input;
-        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  1.8.16 (32) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
+        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  1.8.17 (33) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
         Report.export(this);
     }
     void checkpoint(JSONArray tasks,String key,String url,String state){
