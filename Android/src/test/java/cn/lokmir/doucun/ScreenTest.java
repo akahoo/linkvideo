@@ -331,7 +331,7 @@ public class ScreenTest {
             assertTrue(((View)recent.getParent()).isClickable());
             android.graphics.Rect glyph=new android.graphics.Rect();
             recent.getPaint().getTextBounds("最",0,1,glyph);
-            assertEquals(a.dp(2)+2,recent.getX()+glyph.left,0.5f);
+            assertEquals(a.dp(2)+8,recent.getX()+glyph.left,0.5f);
             TextView removal=(TextView)find(a.body,"删除所有内容");
             View trash=((ViewGroup)removal.getParent()).getChildAt(0);
             assertEquals(recent.getTextSize(),removal.getTextSize(),0.5f);

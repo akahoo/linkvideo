@@ -527,7 +527,7 @@ public class Main extends Activity {
             recentLink.setBaselineAligned(false);
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             recentLink.setMinimumHeight(dp(46));
-            recentLink.setPadding(dp(2)+2,0,0,0); // 缩略图边距外再右移两个物理像素。
+            recentLink.setPadding(dp(2)+8,0,0,0); // 缩略图边距外的视觉偏移，单位为物理像素。
             TextView recentTitle=label("最近保存",15,ink,true);
             recentTitle.setTextSize(HOME_TITLE_SP);
             Rect firstGlyph=new Rect();
