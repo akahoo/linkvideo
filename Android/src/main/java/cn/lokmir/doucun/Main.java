@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.17  ·  Build 33\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.18  ·  Build 34\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -416,6 +416,8 @@ public class Main extends Activity {
         LinearLayout box=column();
         box.setGravity(Gravity.CENTER);
         box.setPadding(0,dp(3),0,dp(15));
+        box.setBackground(shape(card,999));
+        box.setClipToOutline(true);
         ImageButton button=new ImageButton(this);
         button.setImageResource(download?R.drawable.home_download:R.drawable.home_share);
         button.setBackground(null);
@@ -451,13 +453,12 @@ public class Main extends Activity {
         }
         click(box,run);return box;
     }
-    LinearLayout pair(View a,View b){
+    void pair(View a,View b){
         LinearLayout r=row();r.setBaselineAligned(false);
         r.addView(a,new LinearLayout.LayoutParams(0,-2,1));
         r.addView(new Space(this),dp(12),1);
         r.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         add(r,12);
-        return r;
     }
     void progressAction(){
         if(Transfer.busy){controls();return;}
@@ -507,9 +508,7 @@ public class Main extends Activity {
         paste.setTextSize(HOME_TITLE_SP);
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        LinearLayout actions=pair(homeAction(true,this::save),homeAction(false,()->share(null)));
-        actions.setBackground(shape(card,999));
-        actions.setClipToOutline(true);
+        pair(homeAction(true,this::save),homeAction(false,()->share(null)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);

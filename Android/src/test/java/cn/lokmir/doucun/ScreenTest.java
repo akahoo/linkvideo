@@ -346,10 +346,14 @@ public class ScreenTest {
                 assertNull(find(a.body,title));
                 ImageButton icon=a.body.findViewWithTag(title);
                 View action=(View)icon.getParent();
-                assertNull(action.getBackground());
+                assertTrue(action.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+                assertTrue(((android.graphics.drawable.GradientDrawable)action.getBackground()).getCornerRadius()>=action.getHeight()/2f);
                 assertTrue(action.isClickable());
                 View strip=(View)action.getParent();
-                assertNotNull(strip.getBackground());
+                assertNull(strip.getBackground());
+                ViewGroup row=(ViewGroup)strip;
+                assertEquals(a.dp(12),row.getChildAt(2).getLeft()-row.getChildAt(0).getRight());
+                assertTrue(Math.abs(row.getChildAt(0).getWidth()-row.getChildAt(2).getWidth())<=1);
                 assertSame(a.body.findViewWithTag("下载视频").getParent().getParent(),strip);
                 String expected=title.equals("下载视频")?"保存":"分享";
                 assertEquals(expected,icon.getContentDescription());
