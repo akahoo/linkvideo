@@ -523,13 +523,15 @@ public class Main extends Activity {
             panel.setPadding(dp(12),dp(4),dp(12),dp(12));
             add(panel,14);
             LinearLayout recentLink=row();
+            recentLink.setBaselineAligned(false);
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(4),0,0,0);
+            recentLink.setMinimumHeight(dp(46));recentLink.setPadding(dp(6),0,0,0);
             TextView recentTitle=label("最近保存",18,ink,true);
             recentTitle.setIncludeFontPadding(false);
             recentLink.addView(recentTitle);
             ImageView arrow=new ImageView(this);
             arrow.setImageResource(R.drawable.recent_chevron);
+            arrow.setTranslationY(sp(1));
             recentLink.addView(arrow,sp(22),sp(18));
             click(recentLink,()->share(null));
             panel.addView(recentLink,-1,-2);
