@@ -74,9 +74,9 @@ final class FailureJournal: ObservableObject {
 
     func record(stage: SaveStage, permission: Bool, live: Bool, web: Bool,
                 images: Int, videos: Int, failed: Int, messages: [String], page: URL?, input: URL?,
-                redirect: FailureLog.Redirect? = nil) {
+                redirect: FailureLog.Redirect? = nil, trace: FailureLog.Trace = .init()) {
         append(stage: stage.rawValue, reason: FailureLog.classify(messages, permission: permission, live: live),
-               web: web, images: images, videos: videos, failed: failed, page: page, input: input, redirect: redirect)
+               web: web, images: images, videos: videos, failed: failed, page: page, input: input, redirect: redirect, trace: trace)
     }
 
     enum MediaAction: String { case share = "分享", album = "存入相册" }
@@ -89,7 +89,7 @@ final class FailureJournal: ObservableObject {
     }
 
     func recordFailure(_ action: MediaAction, items: [RecentSaves.Entry], permission: Bool = false,
-                       motion: MotionIssue? = nil) {
+                       motion: MotionIssue? = nil, error: Error? = nil, automatic: Bool = false) {
         guard enabled, !items.isEmpty else { return }
         let videos = items.filter(\.isVideo).count
         var page: URL?
@@ -99,22 +99,34 @@ final class FailureJournal: ObservableObject {
             page = URL(string: "https://www.douyin.com/\(route)/\(work)")
         }
         let reason = permission ? "相册权限" : motion?.rawValue ?? (action == .album ? "相册导出未完成" : "分享未完成")
+        var trace = FailureLog.Trace()
+        trace.page((automatic ? "自动" : "手动") + action.rawValue + " · 选择 \(items.count) 项 · 实况 \(items.filter(\.live).count) 项")
+        if let error { trace.failure(FailureLog.Trace.code(error)) }
         append(stage: action.rawValue, reason: reason, web: false, images: items.count - videos,
-               videos: videos, failed: 1, page: page, input: nil, redirect: nil)
+               videos: videos, failed: 1, page: page, input: nil, redirect: nil, trace: trace)
     }
 
     private func append(stage: String, reason: String, web: Bool, images: Int, videos: Int, failed: Int,
-                        page: URL?, input: URL?, redirect: FailureLog.Redirect?) {
+                        page: URL?, input: URL?, redirect: FailureLog.Redirect?, trace: FailureLog.Trace = .init()) {
         guard enabled else { return }
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         log.record(.init(build: version + " (" + build + ")", system: UIDevice.current.systemVersion,
                          stage: stage, reason: reason, web: web, images: images, videos: videos, failed: failed, redirect: redirect),
-                   page: page, input: input)
+                   page: page, input: input, trace: trace)
         if connected { dirty = true }
         persist()
         if connected { retry() }
+    }
+
+    func removalFailure(photos: Int, videos: Int, error: Error, stage: String) {
+        let ns = error as NSError
+        guard !(ns.domain == "PHPhotosErrorDomain" && ns.code == 3072) else { return }
+        var trace = FailureLog.Trace()
+        trace.failure("操作阶段 " + stage + " · " + FailureLog.Trace.code(error))
+        append(stage: "删除下载内容", reason: stage, web: false, images: photos, videos: videos,
+               failed: 1, page: nil, input: nil, redirect: nil, trace: trace)
     }
 
     private func persist() {
@@ -282,7 +294,7 @@ struct DiagnosticsSection: View {
             if !journal.exportStatus.isEmpty { Text(journal.exportStatus).font(.caption) }
             if !journal.localWarning.isEmpty { Text(journal.localWarning).font(.caption) }
         } header: { Text("故障记录") } footer: {
-            Text("本机保留最近 30 天内的 50 组故障。新记录包含对应的作品链接和可识别的分享短链，长按可复制。选择 iCloud 云盘中的文件夹后，每次记录故障都会更新同一份汇总。汇总含作品链接和被拒绝的跳转域名，不含媒体请求路径和签名。")
+            Text("本机保留最近 30 天内的 50 组故障。新记录包含对应的作品链接和可识别的分享短链，长按可复制。选择 iCloud 云盘中的文件夹后，每次记录故障都会更新同一份汇总。汇总包含作品链接、网页检测、重试域名、错误码和耗时，不包含媒体请求路径、签名或 Cookie。")
         }.disabled(journal.writing)
     }
 }

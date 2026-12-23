@@ -496,6 +496,70 @@ actor AlbumWriter {
     static let shared = AlbumWriter()
     private let receiptsKey = "albumExportIDs.v1"
 
+    private let createdKey = "albumCreatedIDs.v1"
+    private let inferredKey = "albumInferredIDs.v1"
+    private var createdIDs: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: createdKey) ?? [])
+    }
+
+    private func inspection() throws -> (DownloadRemoval.Plan, [PHAsset]) {
+        let defaults = UserDefaults.standard
+        let created = createdIDs
+        let inferred = Set(defaults.stringArray(forKey: inferredKey) ?? [])
+        let receipts = defaults.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
+        let legacy = Set(receipts.values).subtracting(inferred)
+        let ids = created.union(legacy)
+        var plan = DownloadRemoval.Plan()
+        guard !ids.isEmpty else { return (plan, []) }
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+            throw MediaOperationError(message: "需要完整照片访问权限才能核对已保存的内容。未删除任何文件，可在系统设置中授权后重试。")
+        }
+        var targets = [PHAsset]()
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(ids), options: nil)
+        for i in 0..<assets.count {
+            let asset = assets.object(at: i)
+            let id = asset.localIdentifier
+            guard asset.sourceType == .typeUserLibrary, asset.canPerform(.delete),
+                  asset.mediaType == .image || asset.mediaType == .video else { continue }
+            let original = created.contains(id) ? nil : PHAssetResource.assetResources(for: asset)
+                .first(where: { $0.type == .photo || $0.type == .video })?.originalFilename
+            guard DownloadRemoval.eligible(id: id, created: created, legacy: legacy, original: original) else { continue }
+            if asset.mediaType == .image { plan.photos.insert(id) } else { plan.videos.insert(id) }
+            targets.append(asset)
+        }
+        plan.skipped = assets.count - targets.count
+        return (plan, targets)
+    }
+
+    func reviewRemoval() async throws -> DownloadRemoval.Plan {
+        guard !exporting else { throw MediaOperationError(message: "请等相册导出完成后重试。") }
+        exporting = true
+        defer { exporting = false }
+        if !createdIDs.isEmpty || !(UserDefaults.standard.dictionary(forKey: receiptsKey) ?? [:]).isEmpty {
+            _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        return try inspection().0
+    }
+
+    func removeReviewed(_ plan: DownloadRemoval.Plan) async throws {
+        guard !exporting else { throw MediaOperationError(message: "请等相册导出完成后重试。") }
+        exporting = true
+        defer { exporting = false }
+        let (fresh, targets) = try inspection()
+        guard fresh.photos == plan.photos, fresh.videos == plan.videos else {
+            throw MediaOperationError(message: "相册内容已变化，未执行删除，请重新核对。")
+        }
+        guard !targets.isEmpty else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(targets as NSArray)
+        }
+        let defaults = UserDefaults.standard
+        let removed = plan.ids
+        defaults.set(Array(createdIDs.subtracting(removed)), forKey: createdKey)
+        let receipts = defaults.dictionary(forKey: receiptsKey) as? [String:String] ?? [:]
+        defaults.set(receipts.filter { !removed.contains($0.value) }, forKey: receiptsKey)
+    }
+
     private var exporting = false
 
     // Each transaction either commits all its resources or leaves no receipt.
@@ -552,6 +616,10 @@ actor AlbumWriter {
                 autoreleasepool {
                     for resource in PHAssetResource.assetResources(for: asset) where resource.type == .photo || resource.type == .video {
                         if let key = names.removeValue(forKey: resource.originalFilename.lowercased()) {
+                            // A filename match can prevent re-export, but cannot authorize deletion.
+                            var inferred = Set(UserDefaults.standard.stringArray(forKey: inferredKey) ?? [])
+                            inferred.insert(asset.localIdentifier)
+                            UserDefaults.standard.set(Array(inferred), forKey: inferredKey)
                             receipts[key] = asset.localIdentifier
                             present.insert(asset.localIdentifier)
                         }
@@ -565,6 +633,9 @@ actor AlbumWriter {
         }
         try Task.checkCancellation()
         func checkpoint(_ created: [String:String]) {
+            if !created.isEmpty {
+                UserDefaults.standard.set(Array(createdIDs.union(created.values)), forKey: createdKey)
+            }
             receipts.merge(created) { _, latest in latest }
             UserDefaults.standard.set(receipts, forKey: receiptsKey)
         }
@@ -821,7 +892,7 @@ struct RecentSharing: View {
                     continuation?.finish(completed: completed, failed: error != nil, index: fileIndex, count: selected.count)
                     if let error {
                         if let items = ShareSelection.ordered(selected, in: entries) {
-                            store.journal.recordFailure(.share, items: items)
+                            store.journal.recordFailure(.share, items: items, error: error)
                         }
                         notice = "分享未完成：" + error.localizedDescription
                     }
@@ -911,7 +982,7 @@ struct RecentSharing: View {
                 else if result.existing > 0 { albumResult = result }
             } catch {
                 if !Task.isCancelled {
-                    store.journal.recordFailure(.album, items: items, motion: items.allSatisfy(\.live) ? .write : nil)
+                    store.journal.recordFailure(.album, items: items, motion: items.allSatisfy(\.live) ? .write : nil, error: error)
                     failure = "保存失败。\n" + error.localizedDescription
                 }
             }
@@ -940,7 +1011,7 @@ struct RecentSharing: View {
                 batch = files
             } catch {
                 if !Task.isCancelled {
-                    store.journal.recordFailure(.share, items: items)
+                    store.journal.recordFailure(.share, items: items, error: error)
                     failure = error.localizedDescription
                 }
             }

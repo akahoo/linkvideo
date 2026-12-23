@@ -23,6 +23,44 @@ struct FailureLog: Codable, Equatable {
         }
     }
 
+    /// Keep only structured observations. Never forward a raw NSError description, page body or query.
+    struct Trace {
+        private(set) var pages = [String]()
+        private(set) var attempts = [String]()
+        var lines: [String] { pages + attempts }
+
+        static func route(_ url: URL) -> String {
+            guard ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased(), host.count <= 100,
+                  host.range(of: #"^[a-z0-9.-]+$"#, options: .regularExpression) != nil else { return "未知地址" }
+            guard host == "aweme.snssdk.com",
+                  let line = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                    .first(where: { $0.name == "line" })?.value, ["0","1","2"].contains(line) else { return host }
+            return host + " 线路" + line
+        }
+
+        static func code(_ error: Error) -> String {
+            if case DouCunError.http(let status) = error { return "HTTP \(status)" }
+            if case DouCunError.invalidDownload = error { return "视频校验失败" }
+            if case DouCunError.invalidImage = error { return "图片校验失败" }
+            if case DouCunError.expiredVideo = error { return "地址过期" }
+            if case DouCunError.unsafeURL = error { return "地址不安全" }
+            if case DouCunError.noVideo = error { return "未匹配媒体" }
+            let ns = error as NSError
+            let domain = [NSURLErrorDomain, NSCocoaErrorDomain, "PHPhotosErrorDomain", "AVFoundationErrorDomain",
+                          "NSOSStatusErrorDomain", NSPOSIXErrorDomain, "WKErrorDomain"].contains(ns.domain) ? ns.domain : "其他错误"
+            return "\(domain) \(ns.code)"
+        }
+
+        mutating func page(_ line: String) {
+            pages.append(String(line.prefix(220)))
+            if pages.count > 8 { pages.remove(at: 1) }
+        }
+        mutating func failure(_ line: String) {
+            attempts.append(String(line.prefix(380)))
+            if attempts.count > 9 { attempts.removeFirst() }
+        }
+    }
+
     struct Signature: Codable, Equatable {
         let build: String
         let system: String
@@ -40,6 +78,7 @@ struct FailureLog: Codable, Equatable {
         let issue: Signature
         var count: Int
         var last: Date
+        var details: [String]?
     }
     private(set) var groups: [Group] = []
     static let lifetime: TimeInterval = 30 * 86400
@@ -103,7 +142,7 @@ struct FailureLog: Codable, Equatable {
         return "https://www.douyin.com/\(kind)/\(id)"
     }
 
-    mutating func record(_ signature: Signature, page: URL? = nil, input: URL? = nil, now: Date = Date()) {
+    mutating func record(_ signature: Signature, page: URL? = nil, input: URL? = nil, trace: Trace = Trace(), now: Date = Date()) {
         var issue = signature
         let original = Self.publicLink(input)
         issue.link = Self.publicLink(page) ?? original
@@ -111,7 +150,7 @@ struct FailureLog: Codable, Equatable {
         prune(now: now)
         let count = groups.first(where: { $0.issue == issue })?.count ?? 0
         groups.removeAll { $0.issue == issue }
-        groups.insert(Group(issue: issue, count: min(999999, count + 1), last: now), at: 0)
+        groups.insert(Group(issue: issue, count: min(999999, count + 1), last: now, details: trace.lines.isEmpty ? nil : trace.lines), at: 0)
         prune(now: now)
     }
 
@@ -124,6 +163,9 @@ struct FailureLog: Codable, Equatable {
             if let shortLink = s.shortLink { entry += "\n分享短链 " + shortLink }
             if let route = s.redirect {
                 entry += "\n\(route.refreshed ? "刷新后" : "首次请求")第 \(route.hop) 次跳转 \(route.source) → \(route.destination)"
+            }
+            if let details = group.details, !details.isEmpty {
+                entry += "\n最近一次诊断\n" + details.joined(separator: "\n")
             }
             return entry
         }).joined(separator: "\n\n")

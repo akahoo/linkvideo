@@ -31,6 +31,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private var manualID: UUID?
     private var expectedWorkID: String?
     private var lastAutomaticDiagnostic: String?
+    private(set) var probeSummary = "尚未收到网页数据"
     private var automaticTimeout: UInt64 {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--test-auto-timeout") { return 1_000_000 }
@@ -138,6 +139,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let token = gate.begin()
         expectedWorkID = Self.workID(url)
         lastAutomaticDiagnostic = nil
+        probeSummary = "尚未收到网页数据"
         return try await withTaskCancellationHandler {
             do { try Task.checkCancellation() }
             catch { _ = gate.finish(token); throw error }
@@ -238,7 +240,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         probeTask = Task { @MainActor [weak self] in
             guard let self else { return }
             // Finite checks allow JS hydration, bounded independently by the 45-second deadline.
-            var previousImageSignature: [String]?
+            var previousImageSignature: [[String]]?
             let delays: [UInt64] = [350_000_000, 1_000_000_000, 2_000_000_000, 3_000_000_000, 4_000_000_000, 5_000_000_000]
             for (checkIndex, delay) in delays.enumerated() {
                 do { try await Task.sleep(nanoseconds: delay) }
@@ -247,7 +249,11 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                 do {
                     let result = try await self.snapshot()
                     guard self.gate.isCurrent(token), generation == self.navigationGeneration else { return }
+                    let capture = result.workResponsePending ? "等待中" : result.hasCapturedWorkResponse ? "已返回" : "未捕获"
+                    let paired = result.candidates.filter(\.hasPairedVideo).count
+                    self.probeSummary = "第 \(checkIndex+1) 次检测 · 接口\(capture) · 结构化图集 \(result.hasStructuredAlbum ? "是" : "否") · 候选 \(result.candidates.count) · 配对 \(paired)"
                     if let expected = self.expectedWorkID, Self.workID(result.page) != expected {
+                        self.probeSummary += " · 作品编号不匹配"
                         self.lastAutomaticDiagnostic = "网页已跳转，未确认仍是原来的作品。"
                         continue
                     }
@@ -264,7 +270,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                             self.lastAutomaticDiagnostic = "当前只有图片预览，正在等待作品数据和可能的实况片段；可手动打开网页继续检查。"
                             continue
                         }
-                        let signature = items.map { $0.id + "|" + $0.pairedVideoURLs.map(\.absoluteString).joined(separator: "|") }
+                        let signature = items.map(\.inspectionIdentity)
                         guard previousImageSignature == signature else {
                             previousImageSignature = signature
                             continue
@@ -278,6 +284,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                 } catch is CancellationError { return }
                 catch {
                     guard self.gate.isCurrent(token) else { return }
+                    self.probeSummary = "第 \(checkIndex+1) 次检测异常 · " + FailureLog.Trace.code(error)
                     self.lastAutomaticDiagnostic = "网页检测：\(error.localizedDescription)"
                 }
             }
@@ -347,6 +354,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         guard webView === self.webView, (error as NSError).code != NSURLErrorCancelled else { return }
         message = "网页加载失败：\(error.localizedDescription)"
         if let token = gate.active {
+            probeSummary = "页面加载失败 · " + FailureLog.Trace.code(error)
             lastAutomaticDiagnostic = message
             finishAutomatic(.failure(manualRequiredError(timeout: false)), token: token)
         }

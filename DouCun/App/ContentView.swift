@@ -87,6 +87,7 @@ struct ContentView: View {
                     }
                     if historyEnabled { recentSection }
                     if showWorkDetails && !store.albumCandidates.isEmpty && store.inputWarning == nil && !store.busy && !inputChanged { resultSection }
+                    deleteDownloadsSection
                     Text(verbatim: "版权所有@lokmir")
                         .font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -96,6 +97,20 @@ struct ContentView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
             }
+            .disabled(store.removingDownloads)
+            .alert("删除所有下载内容？", isPresented: $confirmingDeletion, presenting: deletionPlan) { plan in
+                Button("取消", role: .cancel) { store.finishRemoval(); deletionPlan = nil; resumeDownloads() }
+                Button("确认删除", role: .destructive) {
+                    Task { @MainActor in
+                        deletionNotice = await store.removeDownloads(plan)
+                        deletionPlan = nil
+                        showDeletionNotice = true
+                    }
+                }
+            } message: { plan in Text(plan.message) }
+            .alert("删除下载内容", isPresented: $showDeletionNotice) {
+                Button("好") { resumeDownloads() }
+            } message: { Text(deletionNotice) }
             .background(ThemeWash())
             .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
             .toolbar(.hidden, for: .navigationBar)
@@ -251,9 +266,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.5 · Build 57.1 · 兼容版")
+                            Text("DouCun 3.8.6 · Build 58.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.5 · Build 57")
+                            Text("DouCun 3.8.6 · Build 58")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -426,6 +441,37 @@ struct ContentView: View {
                 case .clearHistory: store.refreshCache(clearHistory: true)
                 }
             }, secondaryButton: .cancel(Text("取消")))
+        }
+    }
+
+    @State private var deletionPlan: DownloadRemoval.Plan?
+    @State private var deletionNotice = ""
+    @State private var confirmingDeletion = false
+    @State private var showDeletionNotice = false
+
+    private var deleteDownloadsSection: some View {
+        Section {
+            Button(role: .destructive) {
+                editing = false
+                Task { @MainActor in
+                    do {
+                        deletionPlan = try await store.reviewDownloads()
+                        confirmingDeletion = true
+                    } catch {
+                        deletionNotice = error.localizedDescription
+                        showDeletionNotice = true
+                    }
+                }
+            } label: {
+                HStack {
+                    if store.removingDownloads { ProgressView() }
+                    Label("删除所有下载内容", systemImage: "trash")
+                }.font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .disabled(store.busy || store.hasPendingSave || clipboard.checking)
+        } footer: {
+            Text("同时删除 App 缓存和手机相册中的下载内容")
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
     }
 

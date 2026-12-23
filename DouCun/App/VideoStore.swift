@@ -163,6 +163,7 @@ final class VideoStore: ObservableObject {
     @Published private(set) var backgroundSchedulingNotice = ""
     let downloader = DownloadManager()
     private var itemFailureStage: SaveStage?
+    private var trace = FailureLog.Trace()
     private var failedRoute: FailureLog.Redirect?
     private var operation: Task<Void, Never>?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
@@ -204,8 +205,66 @@ final class VideoStore: ObservableObject {
         historyWarning = ""
     }
 
+    @Published private(set) var removingDownloads = false
+    func reviewDownloads() async throws -> DownloadRemoval.Plan {
+        guard !busy, !removingDownloads, !hasPendingSave, !needsHistoryLoad else {
+            throw MediaOperationError(message: "请等下载和缓存读取完成后重试。")
+        }
+        removingDownloads = true
+        do {
+            var plan = try await AlbumWriter.shared.reviewRemoval()
+            for entry in recent.entries where RecentMediaCache.local.resolve(entry.cache) != nil {
+                if entry.isVideo { plan.appVideos += 1 } else { plan.appPhotos += 1 }
+            }
+            plan.bytes = cacheBytes
+            if plan.ids.isEmpty && recent.entries.isEmpty && cacheBytes == 0 {
+                throw MediaOperationError(message: "没有可确认的下载内容。")
+            }
+            return plan
+        } catch {
+            removingDownloads = false
+            throw error
+        }
+    }
+
+    func finishRemoval() { removingDownloads = false }
+
+    func removeDownloads(_ plan: DownloadRemoval.Plan) async -> String {
+        guard removingDownloads, !busy else { return "当前无法删除，请稍后再试。" }
+        defer { finishRemoval() }
+        do {
+            try await AlbumWriter.shared.removeReviewed(plan)
+        } catch {
+            journal.removalFailure(photos: plan.photos.count, videos: plan.videos.count, error: error, stage: "相册删除")
+            return "相册删除已取消或未完成，App 缓存已保留。"
+        }
+        let summary = "手机相册已删除\(plan.albumSummary)。"
+        do {
+            try persistHistory(RecentSaves())
+            recent = RecentSaves()
+            cacheGeneration += 1
+            thumbnails = [:]; candidates = []; stage = .ready
+            notify("")
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                RecentMediaCache.io.async {
+                    do {
+                        _ = try RecentMediaCache.local.sweep(keeping: [])
+                        continuation.resume()
+                    } catch { continuation.resume(throwing: error) }
+                }
+            }
+            cacheBytes = 0
+            return summary + "已清除 App 缓存和最近保存记录。" +
+                (plan.skipped > 0 ? "另有 \(plan.skipped) 项未删除。" : "")
+        } catch {
+            journal.removalFailure(photos: plan.appPhotos, videos: plan.appVideos, error: error, stage: "缓存清理")
+            historyWarning = "App 缓存清理未完成，请重试。"
+            return summary + historyWarning
+        }
+    }
+
     func refreshCache(clearHistory: Bool = false) {
-        guard !busy else { return }
+        guard !busy, !removingDownloads else { return }
         if needsHistoryLoad && !clearHistory {
             let file = FileManager.default.fileExists(atPath: Self.historyURL.path) ? Self.historyURL : Self.legacyURL
             do {
@@ -463,7 +522,7 @@ final class VideoStore: ObservableObject {
 
     /// One user-intended operation: link -> parse -> verified temporary media -> recent cache.
     func saveLink(_ text: String, using browser: BrowserModel, automatic: Bool, recovery: PendingAlbumSave? = nil) {
-        guard !busy else { return }
+        guard !busy, !removingDownloads else { return }
         let url: URL
         do { url = try ShareLink.extract(from: text) }
         catch { notify(error.localizedDescription, error: true); writeDebugReport(); return }
@@ -519,6 +578,7 @@ final class VideoStore: ObservableObject {
             catch let error as URLError where error.code == .cancelled { reportCancellation() }
             catch {
                 if !applicationIsActive && !scheduledBackgroundWork { pauseRequested = true; return }
+                if journal.enabled { trace.failure("解析或保存终止 · " + FailureLog.Trace.code(error)) }
                 if isResolving || error is PendingAlbumSave.SelectionError { needsManualWeb = true }
                 if error is PendingAlbumSave.SelectionError, let recovery {
                     // Don't offer another work's preview after a rejected refresh.
@@ -606,10 +666,12 @@ final class VideoStore: ObservableObject {
             try Task.checkCancellation()
             candidates = VideoParser.supplement(candidates, workID: id, page: final, extra: extra)
             let added = candidates.filter(\.hasPairedVideo).count - before
+            if journal.enabled { trace.page("实况补查 · 候选 \(extra.count) · 新增配对 \(added)") }
             diagnostics.append("同作品补查取得 \(added) 个新实况片段。")
             if added > 0 { clearRecoveredMotionWarnings() }
         } catch {
             try Task.checkCancellation()
+            if journal.enabled { trace.page("实况补查失败 · " + FailureLog.Trace.code(error)) }
             diagnostics.append("作品页补查未完成，保留已取得的资源。")
         }
     }
@@ -660,6 +722,9 @@ final class VideoStore: ObservableObject {
                 try await worker.value
             } onCancel: { worker.cancel() }
             try Task.checkCancellation()
+            if journal.enabled {
+                trace.page("直接解析 \(attempt+1) · HTTP 200 · \(parsed.candidates.count) 个候选 · \(parsed.candidates.filter(\.hasPairedVideo).count) 个配对")
+            }
             diagnostics.append("HTTP 200 · \(finalURL.host ?? "")\(finalURL.path) · 媒体地址 \(parsed.candidates.count) 个" + (parsed.diagnostic.map { "\n" + $0 } ?? ""))
             if !parsed.candidates.isEmpty {
                 let photos = parsed.candidates.filter { $0.kind == .image }
@@ -691,6 +756,9 @@ final class VideoStore: ObservableObject {
                     guard applicationIsActive, !scheduledBackgroundWork else { break }
                     batchProgress = "正在自动重新解析作品 \(index + 1)/3"
                     try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                defer {
+                    if journal.enabled { trace.page("网页轮次 \(index+1) · " + browser.probeSummary) }
                 }
                 do {
                     let result = try await browser.resolveAutomatically(target, revision: cookieRevision)
@@ -803,7 +871,7 @@ final class VideoStore: ObservableObject {
     }
 
     private func startSaving(_ selected: [VideoCandidate], force: Bool, confirmIfAllSaved: Bool, recovering: Bool = false) {
-        guard !busy, !selected.isEmpty, let workID = currentWorkID else { return }
+        guard !busy, !removingDownloads, !selected.isEmpty, let workID = currentWorkID else { return }
         if askAgain && confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
             resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                 message: "这些项目已在 App 内，重新下载会替换原缓存。")
@@ -832,6 +900,10 @@ final class VideoStore: ObservableObject {
         stage = .ready
         beginBackgroundExecution()
         itemFailureStage = nil; failedRoute = nil
+        trace = FailureLog.Trace()
+        if journal.enabled {
+            trace.page("环境 · " + (applicationIsActive ? "前台" : "后台") + " · 实况 " + (preferLive ? "开" : "关") + " · 智能 DNS " + (smartDNS ? "开" : "关"))
+        }
         savedThisOperation = 0; skippedThisOperation = 0; failedThisOperation = 0; exhaustedTransfers = 0
         silentMotionCount = 0; livePhotoSavedCount = 0; staticFallbackCount = 0; animatedCount = 0; motionVideoCount = 0; staticCount = 0
         downloader.resetProgress(); batchProgress = nil
@@ -859,11 +931,14 @@ final class VideoStore: ObservableObject {
             stage = operationCancelled ? .ready : (isError ? .failed : .completed)
         }
         if stage == .failed {
+            if journal.enabled {
+                trace.page("结果 · 已存 \(savedThisOperation) · 跳过 \(skippedThisOperation) · 失败 \(failedThisOperation) · 静态回退 \(staticFallbackCount) · 达重试上限 \(exhaustedTransfers)")
+            }
             journal.record(stage: failedStage, permission: needsPhotosPermission,
                            live: staticFallbackCount > 0 || motionInspectionIncomplete,
                            web: usedAutomaticWeb, images: imageCandidates.count, videos: videoCandidates.count,
                            failed: failedThisOperation, messages: [status] + diagnostics.suffix(16).reversed(),
-                           page: pageURL, input: inputPage, redirect: failedRoute)
+                           page: pageURL, input: inputPage, redirect: failedRoute, trace: trace)
         }
         if stage == .completed && savedThisOperation > 0 && UIApplication.shared.applicationState == .active &&
             (UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true) {
@@ -970,11 +1045,11 @@ final class VideoStore: ObservableObject {
                             exported += plan.missing.count
                         } catch {
                             exportFailures += 1
-                            journal.recordFailure(.album, items: [entry], permission: false)
+                            journal.recordFailure(.album, items: [entry], permission: false, error: error, automatic: true)
                         }
                     } else {
                         exportFailures += 1
-                        journal.recordFailure(.album, items: [entry], permission: true)
+                        journal.recordFailure(.album, items: [entry], permission: true, automatic: true)
                     }
                 }
                 #if DEBUG && targetEnvironment(simulator)
@@ -989,6 +1064,7 @@ final class VideoStore: ObservableObject {
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch {
                 if !applicationIsActive && !scheduledBackgroundWork { throw error }
+                if journal.enabled { trace.failure("第 \(index+1) 项终止 · " + stage.rawValue + " · " + FailureLog.Trace.code(error)) }
                 itemFailureStage = stage
                 failedThisOperation += 1; failedItems[key] = error.localizedDescription
                 if force { forcedRetryKeys.insert(key) }
@@ -1243,6 +1319,7 @@ final class VideoStore: ObservableObject {
                     guard !snapshot.hasStructuredAlbum, !snapshot.hasStructuredImages else { throw DouCunError.noVideo }
                     let fresh = VideoDownloadPolicy.refreshedURLs(workID: id, page: snapshot.page,
                         candidates: snapshot.candidates, attempted: plan.tried, redirected: redirected)
+                    if journal.enabled { trace.page("地址刷新 \(refreshCount) · 可用 \(fresh.count) · " + browser.probeSummary) }
                     if !fresh.isEmpty {
                         plan.refresh(fresh)
                         referer = snapshot.page
@@ -1251,7 +1328,10 @@ final class VideoStore: ObservableObject {
                     }
                 } catch is CancellationError { throw CancellationError() }
                 catch let error as URLError where error.code == .cancelled { throw CancellationError() }
-                catch { diagnostics.append("备用地址获取失败：" + error.localizedDescription) }
+                catch {
+                    if journal.enabled { trace.page("地址刷新 \(refreshCount) 失败 · " + FailureLog.Trace.code(error) + " · " + browser.probeSummary) }
+                    diagnostics.append("备用地址获取失败：" + error.localizedDescription)
+                }
             }
             refreshReason = nil
             guard let url = plan.next() else {
@@ -1267,6 +1347,7 @@ final class VideoStore: ObservableObject {
             }
             try Task.checkCancellation()
             var temporary: URL?
+            let attemptStart = ProcessInfo.processInfo.systemUptime
             var usedForeground = false
             do {
                 let file: URL
@@ -1298,6 +1379,22 @@ final class VideoStore: ObservableObject {
                 if let temporary { TransferFiles.remove(temporary) }
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 lastError = error
+                if journal.enabled {
+                    let ms = Int((ProcessInfo.processInfo.systemUptime - attemptStart) * 1000)
+                    let slot = candidate.albumIndex ?? candidate.imageIndex ?? albumCandidates.first(where: { itemKey($0) == transferringKey })?.imageIndex ?? 1
+                    var outcome = FailureLog.Trace.code(error)
+                    if let refusal = error as? MediaRedirectError {
+                        outcome = refusal.reason.rawValue
+                        if let route = refusal.route {
+                            outcome += " · 第 \(route.hop) 跳 \(route.source) → \(route.destination)"
+                        }
+                    }
+                    let mode = usedForeground ? "应用" : "系统"
+                    let bytes = usedForeground ? " · \(downloader.transferred)/\(downloader.expectedBytes) B" : ""
+                    let route = FailureLog.Trace.route(url)
+                    let kind = candidate.source == "Live Photo 配对视频" ? "动态片段" : label
+                    trace.failure("第 \(slot) 项\(kind) · 尝试 \(plan.tried.count)/3 · \(mode) · 候选 \(urls.count) · 刷新 \(refreshCount) · \(route) · \(outcome) · \(ms) ms\(bytes)")
+                }
                 if DNSRecovery.isLookupFailure(error) {
                     diagnostics.append("DNS 解析失败")
                     imageAhead?.close()
@@ -1327,7 +1424,9 @@ final class VideoStore: ObservableObject {
                 if candidate.kind == .image { imageAhead?.close() }
                 if plan.switchLine() {
                     diagnostics.append("原播放线路不可用，自动切换同一作品的播放线路。")
-                    refreshReason = nil
+                    // After two rejected routes, allow a refreshed same-work URL to replace
+                    // the last synthetic line. Keep that line if the page provides nothing new.
+                    if plan.tried.count == 1 { refreshReason = nil }
                 }
                 if !plan.hasUnused {
                     let delay = TransferMeter.retryDelay(error, attempt: plan.tried.count - 1) ?? 1
@@ -1575,7 +1674,7 @@ final class VideoStore: ObservableObject {
 
     func runNextDownload(using browser: BrowserModel) {
         guard applicationIsActive, UIApplication.shared.applicationState == .active,
-              !busy, !hasPendingSave, !userPaused, resavePrompt == nil, !scheduledBackgroundWork,
+              !busy, !removingDownloads, !hasPendingSave, !userPaused, resavePrompt == nil, !scheduledBackgroundWork,
               let page = downloads.waiting.first else { return }
         saveLink(page.absoluteString, using: browser, automatic: true)
     }

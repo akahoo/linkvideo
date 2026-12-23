@@ -2,6 +2,30 @@ import XCTest
 @testable import DouCunCore
 
 final class FailureLogTests: XCTestCase {
+    func testTraceDropsQueryCredentialsAndErrorMessages() throws {
+        let entry = try XCTUnwrap(URL(string: "https://aweme.snssdk.com/aweme/v1/play/?line=1&video_id=PRIVATE&sig=SECRET"))
+        XCTAssertEqual(FailureLog.Trace.route(entry), "aweme.snssdk.com 线路1")
+        XCTAssertEqual(FailureLog.Trace.code(DouCunError.http(403)), "HTTP 403")
+        let error = NSError(domain: "SECRET", code: 23, userInfo: [NSLocalizedDescriptionKey:"Cookie=PRIVATE"])
+        XCTAssertEqual(FailureLog.Trace.code(error), "其他错误 23")
+        XCTAssertEqual(FailureLog.Trace.route(try XCTUnwrap(URL(string: "https://a:secret@v3.douyinvod.com/s"))), "未知地址")
+    }
+
+    func testGroupKeepsOnlyLatestBoundedTraceWithoutSplittingCounts() throws {
+        var log = FailureLog(), trace = FailureLog.Trace()
+        trace.failure("上次失败")
+        log.record(sample(1), trace: trace)
+        trace = FailureLog.Trace()
+        for n in 1...20 { trace.page("检测 \(n)"); trace.failure("尝试 \(n)") }
+        log.record(sample(1), trace: trace)
+        XCTAssertEqual(log.groups.count, 1)
+        XCTAssertEqual(log.groups.first?.count, 2)
+        XCTAssertEqual(log.groups.first?.details?.count, 17)
+        XCTAssertFalse(log.report.contains("上次失败"))
+        XCTAssertTrue(log.report.contains("尝试 20"))
+        XCTAssertEqual(try JSONDecoder().decode(FailureLog.self, from: JSONEncoder().encode(log)), log)
+    }
+
     func testOneWriterCoalescesConcurrentErrorsAndRetriesWithoutAnotherTap() {
         var export = FailureExport()
         export.request()

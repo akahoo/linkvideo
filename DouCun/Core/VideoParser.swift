@@ -23,6 +23,18 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
         var seen = Set<String>()
         return ([url] + alternativeURLs).filter { seen.insert($0.absoluteString).inserted }
     }
+    // Stability checks compare resource identities, never expiring query signatures.
+    // The actual transfer always receives the latest, unmodified signed URL.
+    var inspectionIdentity: [String] {
+        func identity(_ value: URL) -> String {
+            guard var parts = URLComponents(url: value, resolvingAgainstBaseURL: false) else { return value.absoluteString }
+            if parts.path.contains("/aweme/v1/play") { return value.absoluteString }
+            parts.percentEncodedQuery = nil
+            return parts.string ?? value.absoluteString
+        }
+        return [kind.rawValue, String(albumIndex ?? imageIndex ?? 0), identity(url)] + pairedVideoURLs.map(identity)
+    }
+
     public init(url: URL, source: String, kind: MediaKind = .video, imageIndex: Int? = nil,
                 alternativeURLs: [URL] = [], pairedVideoURLs: [URL] = [], albumIndex: Int? = nil) {
         self.url = url; self.source = source; self.kind = kind
@@ -585,11 +597,21 @@ struct VideoAttempts {
         // A failed page refresh must not consume the remaining transfer budget.
         let replaced = tried.last.map { !urls.contains($0) } ?? false
         urls = current(VideoDownloadPolicy.downloadURLs(fresh + urls))
-        if replaced { preferred = urls.first { !tried.contains($0) } }
+        if replaced || preferred != nil {
+            if let newURL = current(VideoDownloadPolicy.downloadURLs(fresh)).first(where: { !tried.contains($0) }) {
+                preferred = newURL
+            } else if replaced { preferred = urls.first { !tried.contains($0) } }
+        }
     }
 
     mutating func switchLine() -> Bool {
         guard kind == .video, !exhausted else { return false }
+        // Do not exhaust all three attempts on line selectors of the same endpoint.
+        let usedHosts = Set(tried.compactMap { $0.host?.lowercased() })
+        if let mirror = current(urls).first(where: { !usedHosts.contains($0.host?.lowercased() ?? "") }) {
+            preferred = mirror
+            return true
+        }
         for origin in tried {
             for line in 1...2 {
                 guard let alternate = VideoDownloadPolicy.alternateLine(origin, number: line),

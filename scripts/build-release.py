@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '3.8.5'
-BUILD = 57
+VERSION = '3.8.6'
+BUILD = 58
 APP_NAME = 'DouCun'
 
 
@@ -120,7 +120,7 @@ def verify_app(app, *, compat=False):
     assert not (extension / '_CodeSignature').exists() and not (extension / 'embedded.mobileprovision').exists()
     return {'version': VERSION, 'build': BUILD, 'displayName': APP_NAME, 'architecture': 'arm64', 'sdk': 'iOS18.2',
             'minimumOS': info['MinimumOSVersion'], 'binarySHA256': digest(binary),
-            'formalPhotosPermission': 'read-write for album duplicate checks and manual export, legacy preview or share', 'testHooksExcludedFromRelease': True,
+            'formalPhotosPermission': 'add-only for automatic video saving, read-write for manual export, legacy preview and confirmed removal', 'testHooksExcludedFromRelease': True,
             'personallySigned': False, 'shareExtensionBundled': True, 'liveActivityBundled': not compat, 'shareHandoffRequiresAppGroupSignature': True,
             'backgroundProcessingScheduledBySystem': True}
 

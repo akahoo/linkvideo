@@ -47,6 +47,22 @@ final class LivePhotoParserTests: XCTestCase {
         XCTAssertEqual(result.candidates.first?.pairedVideoURLs.map(\.absoluteString), [motion])
     }
 
+    func testTwelvePhotoInspectionAcceptsRotatingSignaturesButNotChangedPairing() throws {
+        func frame(_ token: String, clip: Bool = true) -> [VideoCandidate] {
+            (1...12).map { slot in
+                let url = URL(string: "https://p3.douyinpic.com/photo-\(slot).jpg?sig=\(token)")!
+                let movie = URL(string: "https://v3.douyinvod.com/paired-\(slot).mov?sig=\(token)")!
+                return VideoCandidate(url: url, source: "fixture", kind: .image, imageIndex: slot,
+                                      pairedVideoURLs: clip ? [movie] : [])
+            }
+        }
+        let a = frame("a"), b = frame("b")
+        XCTAssertEqual(a.map(\.inspectionIdentity), b.map(\.inspectionIdentity))
+        XCTAssertNotEqual(a.map(\.inspectionIdentity), frame("b", clip: false).map(\.inspectionIdentity))
+        XCTAssertNotEqual(a[0].inspectionIdentity, b[1].inspectionIdentity)
+        XCTAssertEqual(b[0].pairedVideoURLs.first?.query, "sig=b")
+    }
+
     func testMotionSupplementRequiresSameWorkSlotAndPhoto() throws {
         let stills = try parsed(images: [["url_list": [photo]], ["url_list": [photo2]]]).candidates
         let richer = try parsed(images: [["url_list": [photo], "video": ["play_addr": [motion]]],

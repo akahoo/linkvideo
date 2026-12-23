@@ -3,6 +3,33 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testRemovalRequiresAnExactRecordedIdentifier() {
+        let name = UUID().uuidString + ".mp4"
+        XCTAssertFalse(DownloadRemoval.eligible(id: "other", created: ["original"], legacy: ["old"], original: name))
+        XCTAssertFalse(DownloadRemoval.eligible(id: "", created: [""], legacy: [], original: name))
+        XCTAssertTrue(DownloadRemoval.eligible(id: "original", created: ["original"], legacy: [], original: nil))
+    }
+
+    func testRemovalRejectsUnverifiedLegacyNames() {
+        for name in ["IMG_2345.jpg", "vacation.mp4", "../" + UUID().uuidString + ".jpg", ""] {
+            XCTAssertFalse(DownloadRemoval.eligible(id: "old", created: [], legacy: ["old"], original: name))
+        }
+        XCTAssertTrue(DownloadRemoval.eligible(id: "old", created: [], legacy: ["old"],
+                                              original: UUID().uuidString + ".jpg"))
+    }
+
+    func testRemovalCountsCacheAndAlbumSeparately() {
+        var plan = DownloadRemoval.Plan()
+        plan.videos = ["clip", "clip"]
+        plan.photos = ["photo", "live"]
+        plan.appPhotos = 4
+        plan.appVideos = 3
+        XCTAssertEqual(plan.ids.count, 3)
+        XCTAssertTrue(plan.message.contains("照片 2 张、视频 1 个"))
+        XCTAssertTrue(plan.message.contains("照片 4 张、视频 3 个"))
+        XCTAssertTrue(plan.message.contains("未导出的内容也会删除"))
+    }
+
     func testSwipeRangeOrderAndReversal() {
         let ids: [String?] = ["a", "b", nil, "d", "e", "f"]
         let initial = ["e", "b"]

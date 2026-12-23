@@ -113,6 +113,20 @@ extension ObservedCDNRedirectTests {
 }
 
 extension ObservedCDNRedirectTests {
+    func testIndependentMirrorAndFreshSignatureGetTheirOwnAttempt() throws {
+        let base = try XCTUnwrap(URL(string: "https://aweme.snssdk.com/aweme/v1/play/?line=0&video_id=test_1"))
+        let mirror = try XCTUnwrap(URL(string: "https://v3.douyinvod.com/fixture/movie.mp4?sig=a%2F1"))
+        let fresh = try XCTUnwrap(URL(string: "https://v3.douyinvod.com/fixture/movie.mp4?sig=b%2F2"))
+        var plan = VideoAttempts([base, mirror])
+        XCTAssertEqual(plan.next(), base)
+        XCTAssertTrue(plan.switchLine())
+        XCTAssertEqual(plan.next(), mirror)
+        XCTAssertTrue(plan.switchLine())
+        plan.refresh([fresh])
+        XCTAssertEqual(plan.next(), fresh)
+        XCTAssertNil(plan.next())
+    }
+
     func testPlaybackSwitchUsesOnlyUnsignedPublicEntry() throws {
         let base = "https://aweme.snssdk.com/aweme/v1/play/?line=0&ratio=720p&video_id=test_1&logo_name=abc"
         let url = try XCTUnwrap(URL(string: base))
