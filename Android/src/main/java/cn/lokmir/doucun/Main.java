@@ -384,7 +384,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.18  ·  Build 34\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.19  ·  Build 35\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -527,7 +527,7 @@ public class Main extends Activity {
             recentLink.setBaselineAligned(false);
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             recentLink.setMinimumHeight(dp(46));
-            recentLink.setPadding(dp(2)+8,0,0,0); // 缩略图边距外的视觉偏移，单位为物理像素。
+            recentLink.setPadding(dp(2)+8+dp(1),0,0,0); // 保留原有 8 像素偏移，再右移 1 dp。
             TextView recentTitle=label("最近保存",15,ink,true);
             recentTitle.setTextSize(HOME_TITLE_SP);
             Rect firstGlyph=new Rect();
@@ -537,8 +537,10 @@ public class Main extends Activity {
             recentLink.addView(recentTitle);
             ImageView arrow=new ImageView(this);
             arrow.setImageResource(R.drawable.recent_chevron);
-            arrow.setTranslationY(sp(1));
-            recentLink.addView(arrow,sp(22),sp(18));
+            int arrowHeight=Math.round(recentTitle.getTextSize()/3f);
+            LinearLayout.LayoutParams arrowParams=lp(Math.round(arrowHeight*.8f),arrowHeight);
+            arrowParams.setMarginStart(dp(6));
+            recentLink.addView(arrow,arrowParams);
             click(recentLink,()->share(null));
             panel.addView(recentLink,-1,-2);
             if(recent.length()==0)panel.addView(label("下载后可在这里预览，点「分享」可选取文件存入相册。",13,sub,false));
