@@ -3,6 +3,7 @@ import Photos
 import UniformTypeIdentifiers
 
 import AVKit
+import AVFoundation
 
 // One recognizer per sharing screen keeps tracking when a lazy row disappears.
 @MainActor
@@ -169,6 +170,7 @@ struct RecentVideoPreview: View {
     let entry: RecentSaves.Entry
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
+    @State private var previousAudio: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)?
     @Environment(\.scenePhase) private var phase
     @State private var resourceURL: URL?
     @State private var useOriginal = false
@@ -216,12 +218,33 @@ struct RecentVideoPreview: View {
         }
     }
 
+    private func activatePreviewAudio() {
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            if previousAudio == nil {
+                let previous = (audio.category, audio.mode, audio.categoryOptions)
+                try audio.setCategory(.playback, mode: .moviePlayback)
+                previousAudio = previous
+            }
+            try audio.setActive(true)
+        } catch {
+            // An interruption can deny activation. Keep video playback available.
+            return
+        }
+    }
+
     private func releasePlayer() {
         if let request { PHImageManager.default().cancelImageRequest(request) }
         request = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
+        if let previousAudio {
+            let audio = AVAudioSession.sharedInstance()
+            try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+            try? audio.setCategory(previousAudio.category, mode: previousAudio.mode, options: previousAudio.options)
+            self.previousAudio = nil
+        }
         started = false
         if let resourceURL { TransferFiles.remove(resourceURL) }
         resourceURL = nil
@@ -242,6 +265,7 @@ struct RecentVideoPreview: View {
             }
             if item.status == .readyToPlay {
                 if readyTicks == 0 || (readyTicks == 10 && video.timeControlStatus == .paused) {
+                    activatePreviewAudio()
                     video.playImmediately(atRate: 1)
                 }
                 readyTicks += 1

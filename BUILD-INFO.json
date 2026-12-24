@@ -1,7 +1,7 @@
 {
   "displayName": "DouCun",
-  "version": "3.8.27",
-  "build": 79,
+  "version": "3.8.28",
+  "build": 80,
   "date": "2026-12-24",
   "configuration": "Release",
   "architecture": "arm64",
@@ -44,7 +44,7 @@
   "iconSourceSHA256": "e571cb942d569eeb49ecfec7b4077bf96b7392cee8e12d8528f3d65d82d14eae",
   "state": "download-removal-device-unverified",
   "changes": [
-    "「最近保存」右侧箭头比上版再下移 1 像素，大小不变。"
+    "修复静音模式下长按预览视频听不到原声的问题。播放音量跟随媒体音量。"
   ],
   "currentValidation": {
     "deviceTested": false,
@@ -88,20 +88,20 @@
     "BGProcessingTask start and duration are chosen by iOS; no unlimited background or byte-level resume",
     "Device UI, file provider synchronization and Photos writes not tested"
   ],
-  "binarySHA256": "95468d9586f1f2f1d003215a7a844dcb6efbb125be19ba8dde9691d5306b97fe",
-  "ipaSHA256": "0901f4a6d7d8a310bef376da49b5e587273b67dacd2d5c2681f585f0d3588785",
+  "binarySHA256": "082922c6995671dafa9fe8cb6d5de320baeabf5ade4f3e674e9c62560a644558",
+  "ipaSHA256": "560abb7b4b95c4e6df545ffdf3403e932d5de54646b498743b48769151ec49dd",
   "sourceFingerprint": {
     "DouCun/App/BackgroundSaveScheduler.swift": "1787d6380991e1a5944ac5b9483421751235e272be9b6220fdbbf95c2759bd40",
     "DouCun/App/BrowserView.swift": "9a8bd0c255fcddedefe481577ee0eaa1f66bd9f2aaa26290821968aa799a1889",
     "DouCun/App/ClipboardController.swift": "51ee50b59b16ac5897c21cf3a2b570065aab5a9ddd53056d9af1d48fd1b38a45",
-    "DouCun/App/ContentView.swift": "0d56110ed9040c1cc4eb33e440432cf4f4e2b1772eb7065cb14a43ec935663e5",
+    "DouCun/App/ContentView.swift": "1623044682167e8e1e12f5875341998d8a18130cbed206861a52fc3eef94b750",
     "DouCun/App/DiagnosticsView.swift": "e9f8ecdcbc3c4e3a201b7259bd75785179dd9f352017340ec4e140c49161d727",
     "DouCun/App/DouCunApp.swift": "015984155f0fdef6c20c9cb75ed2049a2ce746e48b0610d0a6a48d29831648ca",
     "DouCun/App/DownloadActivity.swift": "50220ffab5e1553660a324ef17da869c76a4a63e26461d0b8fdcc7931e2f5791",
     "DouCun/App/DownloadManager.swift": "789ad4ca5a7448290339c9da72a75c52c27845ea298bb22a62c866bd3e1f5ccf",
     "DouCun/App/HomeStyle.swift": "9a0e4380d61a36938779d4b3f1a8a898f3644a9240c5f234fcbc11feff34e50b",
     "DouCun/App/LivePhotoBuilder.swift": "4869e5071f607bbe41188be3eb4aa658c1ea767f40bf2bdba47c5b0c1d872c57",
-    "DouCun/App/RecentSharing.swift": "c785ad0777ca88a6c541f0947e10e804afe44069d93142d5d0959c94fcdf5beb",
+    "DouCun/App/RecentSharing.swift": "ffc1aba4105285bd66808640e6d2496a3921bb1ce500bd7327e83622db439d2c",
     "DouCun/App/SaveFeedback.swift": "cb54b6122c593c7e8cdb77f5ec4bedd2ff1769258bddee645f3171fd934d24eb",
     "DouCun/App/SystemTransfers.swift": "5ec09741df869ce2617de86b9da78f8a780942b53923e209d154070d6c649289",
     "DouCun/App/VideoStore.swift": "1ca477c508b37bb6809a11dde0af8adea39438d6fba5301612ed206e8a00d375",
@@ -133,7 +133,7 @@
     "DouCun/Resources/Info.plist": "e8d1782316ff42b4d0ac98d1a43f10a050e4037fee20b98bde3d1e564fc596af",
     "DouCun/Resources/MediaCapture.js": "8baff1030df07802001157b62ed7e10ab17cc2b69ff21d497d102de2df8b0809",
     "DouCun/Resources/VideoProbe.js": "9470bdd6224b4623858474a58b7367cc201a4d00acb953bfaded7488c4efe062",
-    "DouCun.xcodeproj/project.pbxproj": "d89b3fd7f2605f964c36457a3161f553a3d93e26773ea3d14b93215ec4c54b3f",
+    "DouCun.xcodeproj/project.pbxproj": "5c3c771f8c7c82ccb070e421adc0d9874093333ffb1c11bf31bd467b05ebaad0",
     "LiveWidget/DouCunLive.swift": "112a472f2e0f46ea289047122179988ac478627bab81c689f1f295ee38e4051b",
     "LiveWidget/Info.plist": "7793d66eb646bce0bda8241c86e0a32d0ea600d32e956230bc08f3141bddc999",
     "ShareExtension/Info.plist": "8058d240237e0ed932cb29ceb8afee17fcf385a8a8f40629898e019a62c21424",
@@ -152,7 +152,7 @@
     "validAppGroupSignatureRequiredForHandoff": true
   },
   "distribution": {
-    "directory": "releases/v3.8.27-build79",
+    "directory": "releases/v3.8.28-build80",
     "method": "repository-files"
   },
   "shareHandoffRequiresAppGroupSignature": true,
