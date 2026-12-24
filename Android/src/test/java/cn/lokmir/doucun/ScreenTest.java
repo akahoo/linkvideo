@@ -30,6 +30,11 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void videoPreviewUsesMediaAudio(){
+        android.media.AudioAttributes audio=Main.previewAudio();
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA,audio.getUsage());
+        assertEquals(android.media.AudioAttributes.CONTENT_TYPE_MOVIE,audio.getContentType());
+    }
     @Test public void keyboardPreviewRequiresTapAndOnlyDownloadsSingleDouyinLink(){
         try(var controller=Robolectric.buildActivity(ReturningActivity.class).setup()){
             ReturningActivity a=controller.get();

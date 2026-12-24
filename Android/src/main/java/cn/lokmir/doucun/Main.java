@@ -6,6 +6,8 @@ import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.net.Uri;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.*;
 import android.provider.Settings;
 import android.util.*;
@@ -384,7 +386,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.27  ·  Build 43\n版权所有@lokmir");break;
+                centered("DouCun Android 1.8.28  ·  Build 44\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -1336,11 +1338,19 @@ public class Main extends Activity {
         if("doucun".equals(uri.getScheme()))throw new FileNotFoundException();
         return getContentResolver().loadThumbnail(uri,size,null);
     }
+    static AudioAttributes previewAudio(){
+        return new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
+    }
     void preview(Uri uri,JSONObject item){
         Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
         FrameLayout content=new FrameLayout(this);content.setBackgroundColor(Color.BLACK);d.setContentView(content);
         if(item.optBoolean("video")){
             VideoView v=new VideoView(this);content.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+            d.setVolumeControlStream(AudioManager.STREAM_MUSIC);
+            v.setAudioAttributes(previewAudio());
+            v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
             MediaController c=new MediaController(this);v.setMediaController(c);c.setAnchorView(v);
             v.setOnPreparedListener(m->{m.setLooping(true);v.start();});
             boolean[] tried={false};
