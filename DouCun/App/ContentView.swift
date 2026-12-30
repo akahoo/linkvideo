@@ -1,4 +1,3 @@
-import UniformTypeIdentifiers
 import SwiftUI
 import UIKit
 import CoreText
@@ -176,7 +175,10 @@ struct ContentView: View {
                 Button("取消", role: .cancel) { store.resavePrompt = nil }
                 Button("重新下载") { store.confirmResave(prompt) }
             } message: { prompt in Text(prompt.message) }
-            .task { if scenePhase == .active { becameActive() } }
+            .task {
+                LiveAlbumMovie.clearLegacySelection()
+                if scenePhase == .active { becameActive() }
+            }
             .onOpenURL { url in
                 guard url.scheme == "doucun", url.host == "save",
                       let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "url" })?.value else { return }
@@ -316,9 +318,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.1 · Build 85.1 · 兼容版")
+                            Text("DouCun 4.1.2 · Build 86.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.1 · Build 85")
+                            Text("DouCun 4.1.2 · Build 86")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -826,42 +828,11 @@ private struct TransferProgress: View {
 
 private struct LiveMovieSettings: View {
     @AppStorage("liveMovie") private var enabled = true
-    @State private var picking = false
-    @State private var importing = false
-    @State private var hasMusic = LiveAlbumMovie.musicURL != nil
-    @State private var message = ""
-
     var body: some View {
         Section {
             Toggle("额外保存实况合集视频", isOn: $enabled)
-            if enabled {
-                Button(hasMusic ? "更换合集配乐" : "从文件选择配乐") { picking = true }
-                if hasMusic { Button("移除配乐，恢复静音") { choose(nil) } }
-                if importing { ProgressView("正在导入…") }
-                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-            }
         } footer: {
-            Text("开启优先保存实况后，小红书图集有两张及以上实况时，额外按顺序生成一个视频。默认静音。可选择有权使用的音频或视频作为后续合集配乐，短则循环，长则截取。")
-        }
-        .disabled(importing)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .movie]) { result in
-            switch result {
-            case .success(let url): choose(url)
-            case .failure: message = "无法打开文件，请重新选择。"
-            }
-        }
-    }
-
-    private func choose(_ url: URL?) {
-        importing = true
-        message = ""
-        Task {
-            defer { importing = false }
-            do {
-                try await LiveAlbumMovie.choose(url)
-                hasMusic = LiveAlbumMovie.musicURL != nil
-                message = hasMusic ? "已导入配乐" : ""
-            } catch { message = "导入失败，请选择包含可用音轨的本地文件。" }
+            Text("开启优先保存实况后，两张及以上小红书实况会按顺序额外生成一个静音视频。")
         }
     }
 }

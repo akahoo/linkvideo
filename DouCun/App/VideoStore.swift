@@ -1043,7 +1043,6 @@ final class VideoStore: ObservableObject {
         let candidate: VideoCandidate
         let key: String
         let edition: String
-        let music: URL?
         let clips: [VideoCandidate]
     }
 
@@ -1053,13 +1052,12 @@ final class VideoStore: ObservableObject {
               !motionInspectionIncomplete, mediaAvailabilityWarning == nil, let pageURL else { return nil }
         let clips = albumCandidates.filter { $0.hasPairedVideo }
         guard clips.count >= 2 else { return nil }
-        let music = LiveAlbumMovie.musicURL
-        let edition = (music?.lastPathComponent ?? "silent") + ":" + clips.map { String($0.imageIndex ?? 0) }.joined(separator: ",")
+        let edition = "silent:" + clips.map { String($0.imageIndex ?? 0) }.joined(separator: ",")
         // The probe caps source albums at 50. Slot 51 is local and never downloaded.
         let candidate = VideoCandidate(url: pageURL, source: "实况合集", kind: .video, albumIndex: 51)
         let key = itemKey(candidate)
         guard !key.isEmpty, force || cached(key)?.cache?.compilationEdition != edition else { return nil }
-        return Compilation(candidate: candidate, key: key, edition: edition, music: music, clips: clips)
+        return Compilation(candidate: candidate, key: key, edition: edition, clips: clips)
     }
 
     private func saveCompilation(_ movie: Compilation) async throws {
@@ -1075,7 +1073,7 @@ final class VideoStore: ObservableObject {
         SaveFeedback.shared.change(.preparing, item: batchProgress)
         let out = try TransferFiles.newURL(extension: "mp4")
         defer { TransferFiles.remove(out) }
-        videoSeconds = try await LiveAlbumMovie.render(urls, music: movie.music, to: out)
+        videoSeconds = try await LiveAlbumMovie.render(urls, to: out)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 360, height: 360)
@@ -1184,7 +1182,7 @@ final class VideoStore: ObservableObject {
             do { try await saveCompilation(movie) }
             catch {
                 try Task.checkCancellation()
-                notify("已保留单张实况，合集生成失败。请检查配乐和可用空间后重新粘贴链接。", error: true)
+                notify("已保留单张实况，合集生成失败。请检查可用空间后重新粘贴链接。", error: true)
                 return
             }
         }

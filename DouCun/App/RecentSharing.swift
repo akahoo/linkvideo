@@ -285,14 +285,45 @@ struct RecentVideoPreview: View {
     @State private var error: String?
     @State private var needsAccess = false
 
-    @State private var pickMusic = false
-    @State private var confirmMusic = false
-    @State private var exporting = false
-    @State private var notice = ""
+    private struct Swipe {
+        var vertical: Bool?
+        var offset: CGFloat = 0
+    }
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.18)))
+    private var swipe = Swipe()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var exiting = false
+
+    private var exitGesture: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($swipe) { value, state, _ in
+                let x = abs(value.translation.width), y = abs(value.translation.height)
+                if state.vertical == nil {
+                    if y > x * 1.5 { state.vertical = true }
+                    else if x > y * 1.5 { state.vertical = false }
+                }
+                if state.vertical == true { state.offset = value.translation.height }
+            }
+            .onEnded { value in
+                let dy = value.translation.height
+                let predicted = value.predictedEndTranslation.height
+                guard swipe.vertical != false, abs(dy) > 1.5 * abs(value.translation.width),
+                      abs(dy) >= 96 || (abs(dy) >= 60 && dy * predicted > 0 && abs(predicted) >= 160)
+                else { return }
+                player?.pause()
+                if reduceMotion { dismiss(); return }
+                withAnimation(.easeOut(duration: 0.16)) { exiting = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { dismiss() }
+                }
+            }
+    }
 
     private var paging: Binding<Int> {
         Binding(get: { index }, set: { target in
-            if target != index && !exporting { move(target - index) }
+            if target != index && !exiting && swipe.vertical != true { move(target - index) }
         })
     }
 
@@ -337,10 +368,6 @@ struct RecentVideoPreview: View {
         ZStack {
             Text("\(index + 1) / \(items.count)").monospacedDigit()
             HStack {
-                if entry.cache?.compilationEdition != nil {
-                    Button("配乐") { player?.pause(); confirmMusic = true }
-                        .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
-                }
                 Spacer()
                 Button("退出预览") { dismiss() }
                     .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
@@ -358,6 +385,9 @@ struct RecentVideoPreview: View {
                 ForEach(items.indices, id: \.self) { i in page(i).tag(i) }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .simultaneousGesture(exitGesture)
+            .offset(y: reduceMotion ? 0 : swipe.offset)
+            .opacity(max(0.45, 1.0 - Double(abs(swipe.offset)) / 520))
             .ignoresSafeArea()
             VStack(spacing: 0) {
                 header
@@ -366,59 +396,16 @@ struct RecentVideoPreview: View {
                     PreviewTransport(player: player).id(generation).background(Color.black.opacity(0.65))
                 }
             }
-            if exporting {
-                Color.black.opacity(0.6).ignoresSafeArea()
-                ProgressView("正在另存配乐版…").foregroundStyle(.white).tint(.white)
-            }
         }
-        .disabled(exporting)
+        .opacity(exiting ? 0 : 1)
+        .allowsHitTesting(!exiting)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
-        .alert("为这条合集配乐", isPresented: $confirmMusic) {
-            Button("选择文件") { pickMusic = true }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("选择有权使用的本地音频或带配乐的视频。配乐版将单独存入相册，保留原合集。")
-        }
-        .fileImporter(isPresented: $pickMusic, allowedContentTypes: [.audio, .movie]) { result in
-            guard let url = try? result.get() else { notice = "无法读取文件，请重新选择。"; return }
-            exporting = true
-            Task { await saveWithMusic(url) }
-        }
-        .alert(notice, isPresented: Binding(get: { !notice.isEmpty }, set: { if !$0 { notice = "" } })) {
-            Button("知道了", role: .cancel) {}
-        }
         .task(id: generation) { await load(generation) }
         .onDisappear {
             generation = UUID()
             releasePlayer()
-        }
-    }
-
-    @MainActor private func saveWithMusic(_ music: URL) async {
-        defer { exporting = false }
-        guard let source = RecentMediaCache.local.resolve(entry.cache) else {
-            notice = "合集缓存已过期，请重新下载。"
-            return
-        }
-        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard access == .authorized || access == .limited else {
-            notice = "请在系统设置中允许添加照片。"
-            return
-        }
-        let scoped = music.startAccessingSecurityScopedResource()
-        defer { if scoped { music.stopAccessingSecurityScopedResource() } }
-        do {
-            let output = try TransferFiles.newURL(extension: "mp4")
-            defer { TransferFiles.remove(output) }
-            _ = try await LiveAlbumMovie.render([source], music: music, to: output)
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: output, options: nil)
-            }
-            notice = "配乐版已存入相册"
-        } catch {
-            notice = "另存失败，请检查文件是否有可用音轨和手机剩余空间。"
         }
     }
 

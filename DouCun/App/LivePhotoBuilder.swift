@@ -553,44 +553,23 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
 
 // The optional movie is built from local, already paired resources only.
 enum LiveAlbumMovie {
-    static let musicKey = "liveMovieAudio"
-    static var musicURL: URL? {
-        guard let name = UserDefaults.standard.string(forKey: musicKey),
-              UUID(uuidString: String(name.prefix(36))) != nil, !name.contains("/") else { return nil }
-        return folder.appendingPathComponent(name)
-    }
-    private static var folder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("LiveAlbumMusic", isDirectory: true)
-    }
-
-    static func choose(_ file: URL?) async throws {
-        let old = musicURL
-        let fm = FileManager.default
-        if let file {
-            let scoped = file.startAccessingSecurityScopedResource()
-            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-            let source = AVURLAsset(url: file)
-            guard file.isFileURL, try await !source.load(.hasProtectedContent),
-                  let audio = try await source.loadTracks(withMediaType: .audio).first,
-                  try await audio.load(.timeRange).duration.seconds >= 0.2 else { throw LivePhotoBuildError.invalidInput }
-            var dir = folder
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            var flags = URLResourceValues()
-            flags.isExcludedFromBackup = true
-            try dir.setResourceValues(flags)
-            let dest = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(file.pathExtension)
-            try fm.copyItem(at: file, to: dest)
-            UserDefaults.standard.set(dest.lastPathComponent, forKey: musicKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: musicKey)
+    // Remove only the app's imported copy, never the file chosen by the user.
+    static func clearLegacySelection() {
+        let defaults = UserDefaults.standard
+        guard let name = defaults.string(forKey: "liveMovieAudio") else { return }
+        if UUID(uuidString: String(name.prefix(36))) != nil, !name.contains("/"),
+           let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            let copy = folder.appendingPathComponent("LiveAlbumMusic").appendingPathComponent(name)
+            if (try? copy.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                try? FileManager.default.removeItem(at: copy)
+            }
         }
-        if let old { try? fm.removeItem(at: old) }
+        defaults.removeObject(forKey: "liveMovieAudio")
     }
 
-    static func render(_ urls: [URL], music: URL?, to output: URL) async throws -> Int {
+    static func render(_ urls: [URL], to output: URL) async throws -> Int {
         let mix = AVMutableComposition()
-        guard !urls.isEmpty, urls.count >= 2 || music != nil, let video = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+        guard urls.count >= 2, let video = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw LivePhotoBuildError.invalidInput }
         let layout = AVMutableVideoComposition()
         layout.frameDuration = CMTime(value: 1, timescale: 30)
@@ -623,21 +602,6 @@ enum LiveAlbumMovie {
             cursor = CMTimeAdd(cursor, range.duration)
         }
         layout.instructions = steps
-        if let music {
-            let source = AVURLAsset(url: music)
-            guard let audio = try await source.loadTracks(withMediaType: .audio).first,
-                  let bed = mix.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-            else { throw LivePhotoBuildError.invalidInput }
-            let range = try await audio.load(.timeRange)
-            guard range.duration.isNumeric, range.duration.seconds >= 0.2 else { throw LivePhotoBuildError.invalidInput }
-            var start = CMTime.zero
-            while start < cursor {
-                try Task.checkCancellation()
-                let duration = CMTimeMinimum(range.duration, CMTimeSubtract(cursor, start))
-                try bed.insertTimeRange(CMTimeRange(start: range.start, duration: duration), of: audio, at: start)
-                start = CMTimeAdd(start, duration)
-            }
-        }
         guard let export = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetHighestQuality) else {
             throw LivePhotoBuildError.cannotEncode
         }
@@ -658,7 +622,6 @@ enum LiveAlbumMovie {
         guard abs(duration - cursor.seconds) < 0.3, try await !saved.loadTracks(withMediaType: .video).isEmpty else {
             throw LivePhotoBuildError.cannotEncode
         }
-        if music != nil, try await saved.loadTracks(withMediaType: .audio).isEmpty { throw LivePhotoBuildError.cannotEncode }
         return Int(duration.rounded())
     }
 }
