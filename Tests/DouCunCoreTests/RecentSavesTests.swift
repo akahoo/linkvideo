@@ -299,6 +299,34 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(RecentSaves.load(from: file).entries.count, 70)
     }
 
+    func testAlbumDeletionOnlyRemovesBoundPhotoAndItsMotionCache() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = RecentMediaCache(root: root.appendingPathComponent("cache"))
+        let photo = root.appendingPathComponent("p.jpg"), motion = root.appendingPathComponent("m.mov")
+        try Data([1,2]).write(to: photo)
+        try Data([3,4]).write(to: motion)
+        let pair = try cache.store(photo, motion: motion, cover: Data([5]))
+        let local = try cache.store(photo), video = try cache.store(motion)
+        var history = RecentSaves()
+        history.add(work: "work", key: "live", cover: nil, video: false, duration: nil, live: true, cache: pair)
+        history.add(work: "work", key: "local", cover: nil, video: false, duration: nil, live: false, cache: local)
+        history.add(work: "work", key: "movie", cover: nil, video: true, duration: nil, live: false, cache: video)
+        let receipts = [pair.primary.name: "asset", video.primary.name: "movie"]
+        XCTAssertTrue(history.confirmedPhotoRemovals(receipts: receipts, deleted: ["other"]).isEmpty)
+        let remove = history.confirmedPhotoRemovals(receipts: receipts, deleted: ["asset","movie"])
+        XCTAssertEqual(remove, ["work|live"])
+        history.removeSelected(remove)
+        _ = try cache.sweep(keeping: Set(history.entries.flatMap { $0.cache?.names ?? [] }))
+        XCTAssertNil(cache.resolve(pair))
+        XCTAssertNil(cache.resolve(pair, motion: true))
+        XCTAssertNil(cache.poster(pair))
+        XCTAssertNotNil(cache.resolve(local))
+        XCTAssertNotNil(cache.resolve(video))
+        XCTAssertEqual(history.entries.count, 2)
+    }
+
     func testCachePairSurvivesAlbumDeletionAndStagedShareSurvivesClear() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -640,6 +668,41 @@ extension RecentSavesTests {
 }
 
 extension RecentSavesTests {
+    func testScrubbingPreviewsWhileHeldAndKeepsOnlyLatestTarget() {
+        var scrub = PreviewScrub()
+        scrub.begin(playing: true)
+        scrub.update(2, duration: 10)
+        XCTAssertEqual(scrub.takeTarget(), 2)
+        XCTAssertFalse(scrub.finish())
+        scrub.update(7, duration: 10)
+        scrub.update(4, duration: 10)
+        scrub.end()
+        XCTAssertFalse(scrub.finish())
+        XCTAssertEqual(scrub.takeTarget(), 4)
+        XCTAssertTrue(scrub.finish())
+        XCTAssertFalse(scrub.active)
+    }
+
+    func testPausedScrubStopsInsideFinalFrame() {
+        var scrub = PreviewScrub()
+        scrub.begin(playing: false)
+        scrub.update(10, duration: 10)
+        scrub.end()
+        XCTAssertEqual(scrub.takeTarget(), 9.999)
+        XCTAssertFalse(scrub.finish())
+        XCTAssertFalse(scrub.active)
+    }
+
+    func testPreviewControlsExcludeLiveAndDetachedMotionButKeepMovies() {
+        var entry = RecentSaves.Entry(id: "album|v2:123:video:1", date: Date(), video: true)
+        XCTAssertTrue(entry.showsPreviewControls)
+        entry.live = true
+        XCTAssertFalse(entry.showsPreviewControls)
+        let clip = RecentSaves.Entry(id: "album|v1:123:image:1", date: Date(), video: true)
+        XCTAssertFalse(clip.showsPreviewControls)
+        XCTAssertFalse(RecentSaves.Entry(id: "photo", date: Date()).showsPreviewControls)
+    }
+
     func testVideoPreviewRecognizesLegacyDurationAndVideoKey() {
         var entry = RecentSaves.Entry(id: "test", assetID: "asset", date: Date())
         XCTAssertFalse(entry.isVideo)
@@ -678,6 +741,7 @@ extension MotionRecoveryTests {
         }
         XCTAssertEqual(history.homeCovers.first?.id, "w|p")
         XCTAssertEqual(history.entries.map { $0.id }, ["w|p", "w|p:motion-original"])
+        XCTAssertFalse(history.entries[1].showsPreviewControls)
         let legacy = folder.appendingPathComponent("old.plist")
         let old = ["entries": Array(history.entries.reversed())]
         try PropertyListEncoder().encode(old).write(to: legacy)

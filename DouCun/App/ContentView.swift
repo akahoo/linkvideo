@@ -39,12 +39,14 @@ struct ContentView: View {
     @AppStorage("palette") private var palette = Palette.defaultTheme
     @AppStorage("autoAlbumVideos") private var autoAlbumMedia = true
     @AppStorage("preferLive") private var preferLive = true
+    @AppStorage(AlbumWriter.photoSyncKey) private var syncPhotoDeletion = true
     @AppStorage("historyEnabled") private var historyEnabled = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var browserAfterSettings = false
     @State private var videoPreview: RecentSaves.Entry?
+    @State private var openRecentAfterPreview = false
     @State private var sharingSession: RecentSaves.SharingSession?
     // Reversible presentation flags. Keep both workflows and their data intact.
     @AppStorage("showHomeTechnicalDetails") private var showTechnicalDetails = false
@@ -138,7 +140,16 @@ struct ContentView: View {
                     if !showBrowser { resumeDownloads() }
                 } else { resumeDownloads() }
             }) { settings }
-            .fullScreenCover(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0, entries: store.recent.entries) }
+            .fullScreenCover(item: $videoPreview, onDismiss: {
+                if openRecentAfterPreview {
+                    openRecentAfterPreview = false
+                    openSharing()
+                } else { resumeDownloads() }
+            }) { item in
+                RecentVideoPreview(entry: item, entries: store.recent.entries) {
+                    openRecentAfterPreview = true
+                }
+            }
             .sheet(item: $sharingSession, onDismiss: resumeDownloads) { session in
                 RecentSharing(session: session, store: store)
                     .tint(accent).preferredColorScheme(preferredScheme)
@@ -159,7 +170,7 @@ struct ContentView: View {
                 // behind a presented settings, preview or sharing sheet.
                 inspectForegroundClipboard()
             }
-            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { resumeDownloads() } }
+            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { store.syncDeletedPhotos(); resumeDownloads() } }
             .onChange(of: store.status) { _ in copiedDiagnostics = false; if store.isError { inputChanged = false } }
             .onChange(of: store.diagnostics) { _ in copiedDiagnostics = false }
             .onChange(of: store.resavePrompt?.id) { _ in
@@ -318,9 +329,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.12 · Build 96.1 · 兼容版")
+                            Text("DouCun 4.1.13 · Build 97.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.12 · Build 96")
+                            Text("DouCun 4.1.13 · Build 97")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -433,6 +444,10 @@ struct ContentView: View {
     private var cacheSettings: some View {
         Section {
             Toggle(isOn: $historyEnabled) { SettingLabel("首页显示最近保存", "photo.on.rectangle") }
+            Toggle(isOn: $syncPhotoDeletion) { SettingLabel("相册删图时同步清理缓存", "trash") }
+                .onChange(of: syncPhotoDeletion) { _ in store.resetPhotoSync() }
+            Text("默认开启，需要完整照片访问权限。回到抖存时，同步清除开启后新存入相册的照片及实况对应的缓存和记录。恢复相册照片不会恢复缓存。")
+                .font(.footnote).foregroundStyle(.secondary)
             Picker("缓存保留时间", selection: Binding(get: { cacheDays }, set: { value in
                 if value < cacheDays { cacheChange = .days(value) }
                 else { cacheDays = value; store.refreshCache() }
@@ -721,6 +736,7 @@ struct ContentView: View {
     private func becameActive() {
         Task { await AlbumWriter.shared.organize() }
         store.refreshCache()
+        store.syncDeletedPhotos()
         let continuing = store.enteredForeground(using: browser)
         if !continuing && runDebugStartIfRequested() { return }
         inspectForegroundClipboard()

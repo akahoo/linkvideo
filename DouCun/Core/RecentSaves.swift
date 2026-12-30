@@ -12,6 +12,38 @@ enum PreviewPlayback: Equatable {
     }
 }
 
+// Keep at most one seek in flight and one latest thumb position.
+struct PreviewScrub {
+    private(set) var dragging = false
+    private(set) var active = false
+    private(set) var resume = false
+    private var pending: Double?
+
+    mutating func begin(playing: Bool) {
+        if !active { resume = playing }
+        active = true
+        dragging = true
+    }
+
+    mutating func update(_ seconds: Double, duration: Double) {
+        guard active, seconds.isFinite, duration.isFinite, duration > 0 else { return }
+        pending = max(0, min(seconds, duration - 0.001))
+    }
+
+    mutating func takeTarget() -> Double? {
+        defer { pending = nil }
+        return pending
+    }
+
+    mutating func end() { dragging = false }
+
+    mutating func finish() -> Bool {
+        guard active, !dragging, pending == nil else { return false }
+        active = false
+        return resume
+    }
+}
+
 enum PreviewSwipe {
     // Reserve diagonal thumb strokes for dismissal. Only clearly horizontal strokes page.
     static func prefersExit(dx: CGFloat, dy: CGFloat) -> Bool {
@@ -253,6 +285,13 @@ struct RecentSaves: Codable {
         var live = false
         var video = false
 
+        var isMotionPhoto: Bool { live || cache?.motion != nil }
+
+        var showsPreviewControls: Bool {
+            // A separately stored motion clip can still be marked as a video.
+            isVideo && !isMotionPhoto && !id.hasSuffix(":motion-original") && !id.contains(":image:")
+        }
+
         // Legacy entries may retain duration or a video key without the flag.
         var isVideo: Bool {
             video || duration != nil || (keys.count == 1 && keys.first?.contains(":video:") == true)
@@ -260,6 +299,15 @@ struct RecentSaves: Codable {
     }
 
     private(set) var entries: [Entry] = []
+
+    // Match this particular cache copy, not the work, filename in Photos or image content.
+    func confirmedPhotoRemovals(receipts: [String:String], deleted: Set<String>) -> Set<String> {
+        Set(entries.compactMap { item -> String? in
+            guard !item.isVideo, let copy = item.cache,
+                  let asset = receipts[copy.primary.name], deleted.contains(asset) else { return nil }
+            return item.id
+        })
+    }
 
     mutating func removeSelected(_ ids: Set<String>) {
         entries.removeAll { ids.contains($0.id) }
@@ -424,7 +472,7 @@ enum ShareSelection {
         var isWeChat: Bool { self == .media || self == .compatible }
 
         func includesPreviewMotion(_ entry: RecentSaves.Entry) -> Bool {
-            self == .files && !entry.isVideo && (entry.live || entry.cache?.motion != nil)
+            self == .files && !entry.isVideo && entry.isMotionPhoto
         }
 
         func representation(video: Bool) -> Representation {

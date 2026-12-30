@@ -198,6 +198,38 @@ final class VideoStore: ObservableObject {
     private var videoSeconds: Int?
     private var cacheGeneration = 0
     private var needsHistoryLoad = true
+    private var photoSyncGeneration = 0
+
+    func resetPhotoSync() {
+        photoSyncGeneration += 1
+        UserDefaults.standard.removeObject(forKey: AlbumWriter.tokenKey)
+        if AlbumWriter.syncEnabled { syncDeletedPhotos() }
+    }
+
+    func syncDeletedPhotos() {
+        guard AlbumWriter.syncEnabled, !needsHistoryLoad, !removingDownloads, !busy else { return }
+        photoSyncGeneration += 1
+        let generation = photoSyncGeneration
+        Task { @MainActor in
+            guard let changes = await AlbumWriter.shared.photoChanges(),
+                  generation == photoSyncGeneration, !busy, !removingDownloads,
+                  AlbumWriter.syncEnabled, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
+            let defaults = UserDefaults.standard
+            let bindings = defaults.dictionary(forKey: AlbumWriter.bindingKey) as? [String:String] ?? [:]
+            let ids = recent.confirmedPhotoRemovals(receipts: bindings, deleted: changes.deleted)
+            if !ids.isEmpty {
+                var remaining = recent
+                remaining.removeSelected(ids)
+                do { try persistHistory(remaining) }
+                catch { historyWarning = "相册删除同步未完成，已保留缓存。"; return }
+                recent = remaining
+                sweepCache()
+            }
+            let retained = Set(recent.entries.compactMap { $0.cache?.primary.name })
+            defaults.set(bindings.filter { retained.contains($0.key) }, forKey: AlbumWriter.bindingKey)
+            defaults.set(changes.token, forKey: AlbumWriter.tokenKey)
+        }
+    }
 
     private func persistHistory(_ index: RecentSaves) throws {
         try index.write(to: Self.historyURL)

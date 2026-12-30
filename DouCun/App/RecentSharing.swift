@@ -170,8 +170,41 @@ private struct PreviewTransport: View {
     let toggle: () -> Void
     @State private var position = 0.0
     @State private var duration = 0.0
-    @State private var editing = false
+    @Binding var scrubbing: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var scrub = PreviewScrub()
+    @State private var seekTask: Task<Void, Never>?
     @State private var playing = true
+
+    private func dragChanged(_ active: Bool) {
+        if active {
+            scrub.begin(playing: player.timeControlStatus != .paused)
+            scrubbing = true
+            player.pause()
+            playing = false
+        } else {
+            scrub.end()
+        }
+        seekFrame()
+    }
+
+    private func seekFrame() {
+        scrub.update(position, duration: duration)
+        guard seekTask == nil else { return }
+        seekTask = Task { @MainActor in
+            while let seconds = scrub.takeTarget() {
+                let time = CMTime(seconds: seconds, preferredTimescale: 60_000)
+                await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+                guard !Task.isCancelled else { return }
+            }
+            seekTask = nil
+            if scrub.finish(), phase == .active, player.currentItem != nil {
+                player.play()
+                playing = true
+            }
+            scrubbing = scrub.active
+        }
+    }
 
     private func time(_ seconds: Double) -> String {
         String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
@@ -183,19 +216,23 @@ private struct PreviewTransport: View {
                 Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
             }.accessibilityLabel(playing ? "暂停" : "继续播放")
             Text(time(position))
-            Slider(value: $position, in: 0...max(duration, 0.01), onEditingChanged: { active in
-                editing = active
-                if !active {
-                    player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
-                                toleranceBefore: .zero, toleranceAfter: .zero)
-                }
-            }).disabled(duration <= 0).accessibilityLabel("播放进度")
+            Slider(value: Binding(get: { position }, set: { value in
+                position = value
+                if scrub.dragging { seekFrame() }
+            }), in: 0...max(duration, 0.01), onEditingChanged: dragChanged)
+                .disabled(duration <= 0).accessibilityLabel("播放进度")
             Text(time(duration))
         }
         .font(.callout.monospacedDigit()).foregroundStyle(.white).tint(.white).padding()
+        .onDisappear {
+            seekTask?.cancel()
+            seekTask = nil
+            scrub = PreviewScrub()
+            scrubbing = false
+        }
         .task {
             while !Task.isCancelled {
-                if let end = player.currentItem?.duration.seconds, end.isFinite, end > 0, !editing {
+                if let end = player.currentItem?.duration.seconds, end.isFinite, end > 0, !scrub.active {
                     duration = end
                     let now = player.currentTime().seconds
                     if now.isFinite { position = min(end, max(0, now)) }
@@ -422,14 +459,31 @@ private struct AnimatedPreview: View {
     }
 }
 
+private struct GalleryBackArrow: View {
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 10, y: 2))
+            path.addLine(to: CGPoint(x: 2, y: 10))
+            path.addLine(to: CGPoint(x: 10, y: 18))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+        .foregroundStyle(.tint)
+        .frame(width: 12, height: 20)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+}
+
 struct RecentVideoPreview: View {
+    private let onBack: () -> Void
     @State private var items: [RecentSaves.Entry]
     @State private var index: Int
     @State private var photo: UIImage?
     @State private var frames: PreviewFrames?
     private var entry: RecentSaves.Entry { items[index] }
 
-    init(entry: RecentSaves.Entry, entries: [RecentSaves.Entry]) {
+    init(entry: RecentSaves.Entry, entries: [RecentSaves.Entry], onBack: @escaping () -> Void = {}) {
+        self.onBack = onBack
         let available = entries.filter { !$0.expired }
         let start = available.firstIndex { $0.id == entry.id }
         _items = State(initialValue: start == nil ? [entry] : available)
@@ -457,6 +511,7 @@ struct RecentVideoPreview: View {
     @State private var useOriginal = false
     @State private var started = false
     @State private var pausedByUser = false
+    @State private var scrubbing = false
     @State private var request: PHImageRequestID?
     @State private var generation = UUID()
     @State private var error: String?
@@ -491,7 +546,7 @@ struct RecentVideoPreview: View {
     }
 
     private func togglePlayback() {
-        guard !turning, !exiting, phase == .active, let player, let item = player.currentItem else { return }
+        guard !scrubbing, !turning, !exiting, phase == .active, let player, let item = player.currentItem else { return }
         let action = PreviewPlayback.tap(playing: player.timeControlStatus != .paused,
                                          position: player.currentTime().seconds, duration: item.duration.seconds)
         pausedByUser = action == .pause
@@ -554,17 +609,22 @@ struct RecentVideoPreview: View {
         ZStack {
             Text("\(index + 1) / \(items.count)").monospacedDigit()
             HStack {
+                Button {
+                    guard !exiting else { return }
+                    onBack()
+                    exitPreview()
+                } label: { GalleryBackArrow() }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回最近保存")
+                Spacer()
                 Button("分享") { shareOptions = true }
                     .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
-                    .disabled(turning || exiting || shareFolder != nil)
+                    .disabled(scrubbing || turning || exiting || shareFolder != nil)
                     .confirmationDialog("", isPresented: $shareOptions, titleVisibility: .hidden) {
                         Button("分享源文件") { shareCurrent(.files) }
                         Button("分享到微信") { shareCurrent(.media) }
                         Button("取消", role: .cancel) {}
                     }
-                Spacer()
-                Button("退出预览") { exitPreview() }
-                    .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
             }
         }
         .font(.body.weight(.medium)).foregroundStyle(.white).tint(.white)
@@ -581,8 +641,8 @@ struct RecentVideoPreview: View {
             VStack(spacing: 0) {
                 header
                 Spacer()
-                if let player, !turning {
-                    PreviewTransport(player: player, toggle: togglePlayback).id(generation).background(Color.black.opacity(0.65))
+                if entry.showsPreviewControls, let player, !turning {
+                    PreviewTransport(player: player, toggle: togglePlayback, scrubbing: $scrubbing).id(generation).background(Color.black.opacity(0.65))
                 }
             }
         }
@@ -618,7 +678,7 @@ struct RecentVideoPreview: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
             guard let player, let item = event.object as? AVPlayerItem, player.currentItem === item,
-                  entry.live || entry.cache?.motion != nil, !pausedByUser, !turning, !exiting, phase == .active else { return }
+                  entry.isMotionPhoto, !pausedByUser, !turning, !exiting, phase == .active else { return }
             player.seek(to: .zero)
             player.play()
         }
@@ -670,7 +730,7 @@ struct RecentVideoPreview: View {
         var attempts = 0
         while attempts < 100 {
             guard !Task.isCancelled, token == generation, player === video else { return }
-            if turning || pausedByUser {
+            if turning || pausedByUser || scrubbing {
                 do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
                 continue
             }
@@ -709,7 +769,7 @@ struct RecentVideoPreview: View {
         let entry = self.entry
         error = nil
         needsAccess = false
-        let paired = entry.live || entry.cache?.motion != nil
+        let paired = entry.isMotionPhoto
         if !paired && !entry.isVideo {
             let result = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let url = RecentMediaCache.local.resolve(entry.cache),
@@ -927,6 +987,46 @@ struct RecentRow: View {
 /// Serialize checks and writes even if the picker is dismissed and immediately reopened.
 actor AlbumWriter {
     static let shared = AlbumWriter()
+    static let photoSyncKey = "syncAlbumPhotoDeletion"
+    static let tokenKey = "photoSyncToken.v1"
+    static let bindingKey = "photoCacheAssets.v1"
+    static var syncEnabled: Bool {
+        UserDefaults.standard.object(forKey: photoSyncKey) as? Bool ?? true
+    }
+
+    // A failed lookup, limited access, or a library reset is never a delete event.
+    func photoChanges() -> (token: Data, deleted: Set<String>)? {
+        guard !exporting, Self.syncEnabled,
+              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
+        let library = PHPhotoLibrary.shared()
+        guard let next = try? NSKeyedArchiver.archivedData(withRootObject: library.currentChangeToken,
+                                                         requiringSecureCoding: true) else { return nil }
+        let defaults = UserDefaults.standard
+        guard let data = defaults.data(forKey: Self.tokenKey),
+              let token = try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: data)
+        else { return (next, []) }
+        do {
+            var removed = Set<String>()
+            for change in try library.fetchPersistentChanges(since: token) {
+                let details = try change.changeDetails(for: .asset)
+                removed.formUnion(details.deletedLocalIdentifiers)
+                removed.subtract(details.insertedLocalIdentifiers)
+            }
+            removed.formIntersection(createdIDs)
+            if !removed.isEmpty {
+                let present = PHAsset.fetchAssets(withLocalIdentifiers: Array(removed), options: nil)
+                for i in 0..<present.count { removed.remove(present.object(at: i).localIdentifier) }
+            }
+            return (next, removed)
+        } catch {
+            // Expired change history cannot prove a deletion. Establish a fresh baseline.
+            if (error as NSError).code == PHPhotosError.persistentChangeTokenExpired.rawValue {
+                return (next, [])
+            }
+            return nil
+        }
+    }
+
     private let receiptsKey = "albumExportIDs.v1"
 
     private let createdKey = "albumCreatedIDs.v1"
@@ -1139,6 +1239,21 @@ actor AlbumWriter {
         func checkpoint(_ created: [String:String]) {
             if !created.isEmpty {
                 UserDefaults.standard.set(Array(createdIDs.union(created.values)), forKey: createdKey)
+                if Self.syncEnabled {
+                    if UserDefaults.standard.data(forKey: Self.tokenKey) == nil,
+                       PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+                       let token = try? NSKeyedArchiver.archivedData(withRootObject: PHPhotoLibrary.shared().currentChangeToken,
+                                                                     requiringSecureCoding: true) {
+                        UserDefaults.standard.set(token, forKey: Self.tokenKey)
+                    }
+                    var bindings = UserDefaults.standard.dictionary(forKey: Self.bindingKey) as? [String:String] ?? [:]
+                    for i in entries.indices where !entries[i].isVideo {
+                        if let id = created[keys[i]], let copy = entries[i].cache {
+                            bindings[copy.primary.name] = id
+                        }
+                    }
+                    UserDefaults.standard.set(bindings, forKey: Self.bindingKey)
+                }
             }
             receipts.merge(created) { _, latest in latest }
             UserDefaults.standard.set(receipts, forKey: receiptsKey)
@@ -1305,16 +1420,7 @@ struct RecentSharing: View {
                     swipe.stop()
                     dismiss()
                 } label: {
-                    Path { path in
-                        path.move(to: CGPoint(x: 10, y: 2))
-                        path.addLine(to: CGPoint(x: 2, y: 10))
-                        path.addLine(to: CGPoint(x: 10, y: 18))
-                    }
-                    .stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(.tint)
-                    .frame(width: 12, height: 20)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    GalleryBackArrow()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("退出")
