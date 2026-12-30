@@ -77,6 +77,37 @@ final class Motion {
             return us;
         }finally{r.release();}
     }
+    // Read only the APP1 segment written by join, never scan arbitrary JPEG bytes for MP4 signatures.
+    static File previewClip(File image,File directory)throws IOException{
+        try(RandomAccessFile in=new RandomAccessFile(image,"r")){
+            if(in.length()<32||in.readInt()!=0xffd8ffe1)return null;
+            int size=in.readUnsignedShort()-2;
+            if(size<=0||size>in.length()-24)return null;
+            byte[] bytes=new byte[size];in.readFully(bytes);
+            String xml=new String(bytes,StandardCharsets.UTF_8);
+            if(!xml.startsWith("http://ns.adobe.com/xap/1.0/\0")||!xml.contains("Camera:MotionPhoto='1'"))return null;
+            java.util.regex.Matcher offset=java.util.regex.Pattern.compile("Camera:MicroVideoOffset='([0-9]{1,9})'").matcher(xml);
+            if(!offset.find())return null;
+            long length=Long.parseLong(offset.group(1)), start=in.length()-length;
+            if(length<16||length>50L*1024*1024||start<in.getFilePointer()+2||
+                !xml.contains("Item:Length='"+length+"'"))return null;
+            in.seek(start);
+            int box=in.readInt();
+            if(box<16||box>length||in.readInt()!=0x66747970)return null;
+            in.seek(start);
+            File result=File.createTempFile("preview-motion-", ".mp4",directory);
+            try(OutputStream out=new FileOutputStream(result)){
+                byte[] buffer=new byte[65536];
+                while(length>0){
+                    int n=in.read(buffer,0,(int)Math.min(buffer.length,length));
+                    if(n<=0||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                    out.write(buffer,0,n);length-=n;
+                }
+            }catch(IOException e){result.delete();throw e;}
+            return result;
+        }
+    }
+
     static void join(File jpg,File clip,File dst)throws IOException{
         join(jpg,clip,dst,-1);
     }

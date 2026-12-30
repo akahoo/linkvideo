@@ -1406,6 +1406,7 @@ public class Main extends Activity {
         final FrameLayout content=new FrameLayout(Main.this);
         int index,generation;
         VideoView player;
+        File previewClip;
         MediaController controls;
         Drawable animation;
         float downX,downY;
@@ -1469,6 +1470,7 @@ public class Main extends Activity {
                 player.setOnPreparedListener(null);player.setOnErrorListener(null);
                 player.stopPlayback();player=null;
             }
+            if(previewClip!=null){previewClip.delete();previewClip=null;}
             if(animation instanceof Animatable anim)anim.stop();
             animation=null;
             if(pageView!=null)pageView.animate().cancel();
@@ -1584,6 +1586,49 @@ public class Main extends Activity {
             super.dispatchTouchEvent(e);
             return true;
         }
+        void playMotion(JSONObject item,int token,ImageView still){
+            thumbs.submit(()->{
+                File file=media.find(item,System.currentTimeMillis());
+                if(file==null)return;
+                try{
+                    File clip=Motion.previewClip(file,getCacheDir());
+                    if(clip==null)return;
+                    runOnUiThread(()->{
+                        if(token!=generation||isDestroyed()||!isShowing()){clip.delete();return;}
+                        previewClip=clip;
+                        VideoView v=player=new VideoView(Main.this);
+                        pageView.addView(v,0,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                        v.setAudioAttributes(previewAudio());
+                        v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+                        v.setOnInfoListener((m,what,extra)->{
+                            if(token==generation&&what==android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)
+                                still.setImageDrawable(null);
+                            return false;
+                        });
+                        v.setOnPreparedListener(m->{
+                            if(token!=generation||player!=v)return;
+                            m.setLooping(true);
+                            if(pageDragging())resumeAfterDrag=true;else v.start();
+                        });
+                        v.setOnErrorListener((m,a,b)->{
+                            if(token==generation&&player==v){
+                                still.setImageDrawable(animation);
+                                pageView.removeView(v);player=null;resumeAfterDrag=false;
+                                v.stopPlayback();clip.delete();previewClip=null;
+                            }
+                            return true;
+                        });
+                        v.setVideoPath(clip.getPath());
+                    });
+                }catch(IOException ignored){/* Keep the still visible. */}
+            });
+        }
+        void showPicture(Drawable pic,ImageView image,JSONObject item,int token){
+            animation=pic;image.setImageDrawable(pic);
+            if(pic instanceof AnimatedImageDrawable animated)animated.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+            if(pic instanceof Animatable a)a.start();
+            else playMotion(item,token,image);
+        }
         void displayItem(Drawable cached){
             release();
             int token=generation;
@@ -1636,16 +1681,13 @@ public class Main extends Activity {
                 // Non-video neighbors were decoded at full preview resolution.
                 // Transfer the drawable instead of decoding the same motion photo twice.
                 if(cached!=null){
-                    animation=cached;
-                    image.setImageDrawable(cached);
-                    if(cached instanceof Animatable a)a.start();
+                    showPicture(cached,image,item,token);
                 }else thumbs.submit(()->{
                     try{
                         Drawable pic=loadPicture(uri,item);
                         runOnUiThread(()->{
                             if(token!=generation)return;
-                            animation=pic;image.setImageDrawable(pic);
-                            if(pic instanceof Animatable a)a.start();
+                            showPicture(pic,image,item,token);
                         });
                     }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
                 });
