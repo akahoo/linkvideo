@@ -16,6 +16,10 @@ public class MotionTest {
             Files.write(clip.toPath(),header);
             Motion.join(jpg,clip,out);
             String data=new String(Files.readAllBytes(out.toPath()),java.nio.charset.StandardCharsets.ISO_8859_1);
+            assertTrue(data.contains("MotionPhotoPresentationTimestampUs='-1'"));
+            Motion.join(jpg,clip,out,816000);
+            data=new String(Files.readAllBytes(out.toPath()),java.nio.charset.StandardCharsets.ISO_8859_1);
+            assertTrue(data.contains("MotionPhotoPresentationTimestampUs='816000'"));
             assertTrue(data.contains("Item:Length='16'"));
             assertTrue(data.contains("Camera:MicroVideoOffset='16'"));
             assertEquals("ftyp",data.substring(data.length()-12,data.length()-8));

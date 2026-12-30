@@ -386,7 +386,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.0.0  ·  Build 45\n版权所有@lokmir");break;
+                centered("DouCun Android 2.0.1  ·  Build 46\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -999,15 +999,31 @@ public class Main extends Activity {
     }
     void prepare(JSONArray tasks,String key,String ua,String url){
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("recent"),fresh=new JSONArray();
+        Set<String> oldCovers=new HashSet<>();
         for(int i=0;i<old.length();i++){
             JSONObject group=old.optJSONObject(i);
             if(!key.equals(group.optString("work")))continue;
             JSONArray items=group.optJSONArray("items");
             for(int n=0;n<items.length();n++){
                 JSONObject item=items.optJSONObject(n);
-                if(media.find(item,System.currentTimeMillis())!=null)known.add(key+"."+item.optString("id"));
+                if(media.find(item,System.currentTimeMillis())!=null){
+                    String id=item.optString("id");
+                    known.add(key+"."+id);
+                    if(key.startsWith("xhs-")&&db.on("pair")&&id.endsWith("p")&&!item.optBoolean("framePoster"))
+                        oldCovers.add(id.substring(0,id.length()-1));
+                }
             }
             break;
+        }
+        // Only refresh legacy covers when the same slot still has its paired clip.
+        for(int i=1;i<tasks.length()&&!oldCovers.isEmpty();i++){
+            String id=tasks.optJSONObject(i).optString("id");
+            if(!id.endsWith("m"))continue;
+            String slot=id.substring(0,id.length()-1);
+            if(oldCovers.contains(slot)&&(slot+"p").equals(tasks.optJSONObject(i-1).optString("id"))){
+                known.remove(key+"."+slot+"p");
+                known.remove(key+"."+id);
+            }
         }
         for(int i=0;i<tasks.length();i++)if(!known.contains(key+"."+tasks.optJSONObject(i).optString("id")))fresh.put(tasks.opt(i));
         displayStatus("");

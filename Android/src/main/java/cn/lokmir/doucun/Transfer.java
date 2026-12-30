@@ -40,6 +40,7 @@ public class Transfer extends Service {
     }
     int fileAttempts;
     String pairedId;
+    private boolean framePoster;
     int pairedAttempts;
     static volatile int videoAttempts;
     static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -253,9 +254,10 @@ public class Transfer extends Service {
                     }
                     if(stop)throw new InterruptedIOException();
                     validated=true;
+                    framePoster=false;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
-                    JSONObject saved=db.record(work,id,uri,video,duration,copy);
+                    JSONObject saved=db.record(work,id,uri,video,duration,copy,framePoster);
                     autoExport(saved);
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
@@ -318,7 +320,12 @@ public class Transfer extends Service {
                         if(clip.length()>50L*1024*1024)throw new IOException();
                         phase="动态封面转换";
                         File photo=tmp;
-                        if(!mime.equals("image/jpeg")||attempt>0){
+                        long posterUs=-1;
+                        if(work.startsWith("xhs-")){
+                            cover=File.createTempFile("frame",".jpg",getCacheDir());
+                            posterUs=Motion.writePoster(clip,cover);
+                            photo=cover;
+                        }else if(!mime.equals("image/jpeg")||attempt>0){
                             cover=File.createTempFile("cover",".jpg",getCacheDir());
                             BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
                             BitmapFactory.decodeFile(tmp.getPath(),bounds);
@@ -331,7 +338,7 @@ public class Transfer extends Service {
                         }
                         phase="动态照片配对校验";
                         combined=File.createTempFile("motion",".jpg",getCacheDir());
-                        Motion.join(photo,clip,combined);
+                        Motion.join(photo,clip,combined,posterUs);
                         phase="动态照片嵌入视频识别";
                         try(FileInputStream input=new FileInputStream(combined)){
                             MediaMetadataRetriever verify=new MediaMetadataRetriever();
@@ -341,7 +348,9 @@ public class Transfer extends Service {
                             }finally{verify.release();}
                         }
                         phase="动态照片缓存";
-                        return cacheDownload(combined,"image/jpeg");
+                        File result=cacheDownload(combined,"image/jpeg");
+                        framePoster=posterUs>=0;
+                        return result;
                     }catch(Exception e){
                         if(stop)throw new InterruptedIOException();
                         if(e instanceof SizeProblem)pairedAttempts=Parser.MAX_ATTEMPTS;

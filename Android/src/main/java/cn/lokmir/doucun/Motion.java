@@ -61,13 +61,32 @@ final class Motion {
             gif.finish();return true;
         }finally{canvas.recycle();}
     }
+    // Use the actual paired clip, including any retry transcode, as the poster source.
+    static long writePoster(File clip,File destination)throws IOException{
+        android.media.MediaMetadataRetriever r=new android.media.MediaMetadataRetriever();
+        try{
+            r.setDataSource(clip.getPath());
+            long ms=Long.parseLong(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+            if(ms<=0||ms>300000)throw new IOException("Invalid duration");
+            long us=ms*500L;
+            Bitmap frame=r.getScaledFrameAtTime(us,android.media.MediaMetadataRetriever.OPTION_CLOSEST,1920,1920);
+            if(frame==null)throw new IOException("Missing poster frame");
+            try(OutputStream out=new BufferedOutputStream(new FileOutputStream(destination))){
+                if(!frame.compress(Bitmap.CompressFormat.JPEG,96,out))throw new IOException("Poster encoding");
+            }finally{frame.recycle();}
+            return us;
+        }finally{r.release();}
+    }
     static void join(File jpg,File clip,File dst)throws IOException{
+        join(jpg,clip,dst,-1);
+    }
+    static void join(File jpg,File clip,File dst,long posterUs)throws IOException{
         try(RandomAccessFile file=new RandomAccessFile(clip,"r")){
             int size=file.readInt();
             if(size<16||size>clip.length()||file.readInt()!=0x66747970)throw new IOException("MP4 header");
         }
         String xmp="http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"+
-            "<rdf:Description rdf:about='' xmlns:Camera='http://ns.google.com/photos/1.0/camera/' xmlns:Container='http://ns.google.com/photos/1.0/container/' xmlns:Item='http://ns.google.com/photos/1.0/container/item/' Camera:MicroVideo='1' Camera:MicroVideoVersion='1' Camera:MicroVideoOffset='"+clip.length()+"' Camera:MotionPhoto='1' Camera:MotionPhotoVersion='1' Camera:MotionPhotoPresentationTimestampUs='-1'>"+
+            "<rdf:Description rdf:about='' xmlns:Camera='http://ns.google.com/photos/1.0/camera/' xmlns:Container='http://ns.google.com/photos/1.0/container/' xmlns:Item='http://ns.google.com/photos/1.0/container/item/' Camera:MicroVideo='1' Camera:MicroVideoVersion='1' Camera:MicroVideoOffset='"+clip.length()+"' Camera:MotionPhoto='1' Camera:MotionPhotoVersion='1' Camera:MotionPhotoPresentationTimestampUs='"+posterUs+"'>"+
             "<Container:Directory><rdf:Seq><rdf:li rdf:parseType='Resource'><Container:Item Item:Mime='image/jpeg' Item:Semantic='Primary'/></rdf:li>"+
             "<rdf:li rdf:parseType='Resource'><Container:Item Item:Mime='video/mp4' Item:Semantic='MotionPhoto' Item:Length='"+clip.length()+"'/></rdf:li>"+
             "</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>";
