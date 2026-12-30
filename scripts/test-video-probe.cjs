@@ -524,4 +524,13 @@ test('XHS ordinary video covers and unavailable motion cannot displace the video
   }
 });
 
+test('XHS original image must match its own detail URL', () => {
+  const traceId = 'notes_pre_post/abcdefghijklmnop';
+  const url = 'https://sns-webpic-qc.xhscdn.com/path/' + traceId + '!h5_1080jpg';
+  const result = xhs({type:'normal', imageList:[{url,fileId:traceId},{url,traceId:'../' + traceId},{url,traceId:traceId+'x'}]});
+  assert.equal(result.candidates[0].url, 'https://sns-img-qc.xhscdn.com/' + traceId);
+  assert.equal(result.candidates[0].alternativeURLs[0], 'https://sns-img-qn.xhscdn.com/' + traceId);
+  assert.equal(result.candidates[1].url, url);
+  assert.equal(result.candidates[2].url, url);
+});
 console.log(`\n${passed} JavaScript detection tests passed. Mock DOM only; no network or real WebView used.`);

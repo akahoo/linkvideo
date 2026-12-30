@@ -71,11 +71,19 @@
       result.hasStructuredImages = result.hasStructuredAlbum = true;
       for (const [index, image] of images.slice(0, MAX_IMAGES).entries()) {
         const detail = Array.isArray(image?.infoList) && image.infoList.find(x => x?.imageScene === 'H5_DTL');
-        const url = cdn(detail?.url, 'image') || cdn(image?.url, 'image');
+        const detailURL = cdn(detail?.url, 'image') || cdn(image?.url, 'image');
+        // H5 detail images can have a logo baked into the centre. Only use
+        // original keys that match this exact note image, never arbitrary paths.
+        const key = image?.traceId || image?.fileId;
+        const original = detailURL && typeof key === 'string' &&
+          /^(?:[a-zA-Z0-9_-]{1,64}\/){0,3}[a-zA-Z0-9_-]{16,128}$/.test(key) &&
+          new URL(detailURL).pathname.split('!')[0].endsWith('/' + key);
+        const url = original ? 'https://sns-img-qc.xhscdn.com/' + key : detailURL;
+        const alternativeURLs = original ? ['https://sns-img-qn.xhscdn.com/' + key] : [];
         if (!url) continue;
         const pairedVideoURLs = image.livePhoto === true ? clips(image.stream) : [];
         if (image.livePhoto && !pairedVideoURLs.length) result.diagnostic = '部分实况仅提供静态图片';
-        result.candidates.push({kind:'image', url, imageIndex:index+1, pairedVideoURLs, source:'小红书图片'});
+        result.candidates.push({kind:'image', url, alternativeURLs, imageIndex:index+1, pairedVideoURLs, source:'小红书图片'});
       }
       if (result.candidates.length !== images.length) result.diagnostic = '笔记中部分图片不可用或超过数量上限';
     }

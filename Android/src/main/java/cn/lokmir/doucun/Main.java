@@ -1014,6 +1014,12 @@ public class Main extends Activity {
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("recent"),fresh=new JSONArray();
         JSONObject movie=db.on("liveMovie")?Tasks.compilation(tasks,key,db.p.getString("movieRevision","silent")):null;
         if(movie!=null)tasks.put(movie);
+        Set<String> originals=new HashSet<>();
+        for(int i=0;i<tasks.length();i++){
+            JSONObject task=tasks.optJSONObject(i);
+            JSONArray urls=task.optJSONArray("urls");
+            if(urls!=null&&urls.optString(0).startsWith("https://sns-img-qc.xhscdn.com/"))originals.add(task.optString("id"));
+        }
         Set<String> oldCovers=new HashSet<>();
         for(int i=0;i<old.length();i++){
             JSONObject group=old.optJSONObject(i);
@@ -1024,6 +1030,7 @@ public class Main extends Activity {
                 if(media.find(item,System.currentTimeMillis())!=null){
                     String id=item.optString("id");
                     if(movie!=null&&Tasks.MOVIE.equals(id)&&!movie.optString("edition").equals(item.optString("edition")))continue;
+                    if(originals.contains(id)&&!item.optBoolean("framePoster")&&!"original".equals(item.optString("edition")))continue;
                     known.add(key+"."+id);
                     if(key.startsWith("xhs-")&&db.on("pair")&&id.endsWith("p")&&!item.optBoolean("framePoster"))
                         oldCovers.add(id.substring(0,id.length()-1));
@@ -1384,45 +1391,129 @@ public class Main extends Activity {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
     }
+    static int previewStep(float dx,float dy,float threshold){
+        return Math.abs(dx)>=threshold&&Math.abs(dx)>Math.abs(dy)*1.5f?(dx<0?1:-1):0;
+    }
     void preview(Uri uri,JSONObject item){
-        Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        FrameLayout content=new FrameLayout(this);content.setBackgroundColor(Color.BLACK);d.setContentView(content);
-        if(item.optBoolean("video")){
-            VideoView v=new VideoView(this);content.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-            d.setVolumeControlStream(AudioManager.STREAM_MUSIC);
-            v.setAudioAttributes(previewAudio());
-            v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
-            MediaController c=new MediaController(this);v.setMediaController(c);c.setAnchorView(v);
-            v.setOnPreparedListener(m->{m.setLooping(true);v.start();});
-            boolean[] tried={false};
-            v.setOnErrorListener((m,a,b)->{
-                if(!d.isShowing())return true;
-                if(!tried[0]&&!"doucun".equals(uri.getScheme())){tried[0]=true;v.post(()->{if(d.isShowing())v.setVideoURI(uri);});}
-                else{d.dismiss();toast("文件不可用，请重新下载");}
-                return true;
-            });
-            d.setOnDismissListener(x->v.stopPlayback());d.show();
-            thumbs.submit(()->{
-                File copy=media.find(item,System.currentTimeMillis());
-                runOnUiThread(()->{
-                    if(!d.isShowing())return;
-                    if(copy!=null)v.setVideoPath(copy.getPath());
-                    else if("doucun".equals(uri.getScheme())){d.dismiss();toast("缓存已过期，请重新下载");}
-                    else{tried[0]=true;v.setVideoURI(uri);}
-                });
-            });
-        }else{
-            ImageView image=new ImageView(this);content.addView(image,-1,-1);image.setOnClickListener(v->d.dismiss());d.show();
-            thumbs.submit(()->{
-                try{
-                    Drawable pic=loadPicture(uri,item);
-                    runOnUiThread(()->{if(d.isShowing()){image.setImageDrawable(pic);if(pic instanceof Animatable a)a.start();}});
-                }catch(Exception e){runOnUiThread(()->{d.dismiss();toast("文件不可用，请重新下载");});}
-            });
+        new PreviewDialog(uri,item).show();
+    }
+    final class PreviewDialog extends Dialog {
+        final ArrayList<JSONObject> items=new ArrayList<>();
+        final FrameLayout content=new FrameLayout(Main.this);
+        int index,generation;
+        VideoView player;
+        MediaController controls;
+        Drawable animation;
+        float downX,downY;
+        boolean tracking;
+        PreviewDialog(Uri start,JSONObject fallback){
+            super(Main.this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+            JSONArray recent=db.array("recent");
+            int found=-1;
+            for(int g=0;g<recent.length();g++){
+                JSONArray group=recent.optJSONObject(g).optJSONArray("items");
+                if(group==null)continue;
+                for(int i=0;i<group.length();i++){
+                    JSONObject entry=group.optJSONObject(i);
+                    if(entry==null||expired(entry))continue;
+                    if(start.toString().equals(entry.optString("uri")))found=items.size();
+                    items.add(entry);
+                }
+            }
+            if(found<0){items.clear();items.add(fallback);}else index=found;
+            content.setBackgroundColor(Color.BLACK);
+            setContentView(content);
+            setVolumeControlStream(AudioManager.STREAM_MUSIC);
         }
-        TextView close=action("关闭",d::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
-        FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(64),dp(44),Gravity.END|Gravity.TOP);
-        f.setMargins(0,dp(50),dp(14),0);content.addView(close,f);
+        @Override protected void onStart(){super.onStart();displayItem();}
+        @Override protected void onStop(){release();super.onStop();}
+        void release(){
+            generation++;
+            if(controls!=null){controls.hide();controls=null;}
+            if(player!=null){
+                player.setOnPreparedListener(null);player.setOnErrorListener(null);
+                player.stopPlayback();player=null;
+            }
+            if(animation instanceof Animatable anim)anim.stop();
+            animation=null;
+            content.removeAllViews();
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent e){
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    downX=e.getX();downY=e.getY();
+                    // The media controller owns its own window. Reserve its bottom band too.
+                    tracking=downY>dp(100)&&(player==null||downY<content.getHeight()-dp(110));
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_CANCEL: tracking=false;break;
+                case MotionEvent.ACTION_UP:
+                    if(tracking){
+                        tracking=false;
+                        int step=previewStep(e.getX()-downX,e.getY()-downY,dp(48));
+                        if(step!=0){
+                            MotionEvent cancel=MotionEvent.obtain(e);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);cancel.recycle();
+                            if(index+step>=0&&index+step<items.size()){index+=step;displayItem();}
+                            return true;
+                        }
+                    }
+            }
+            super.dispatchTouchEvent(e);
+            return true;
+        }
+        void displayItem(){
+            release();
+            int token=generation;
+            JSONObject item=items.get(index);
+            Uri uri=Uri.parse(item.optString("uri"));
+            if(item.optBoolean("video")){
+                VideoView v=player=new VideoView(Main.this);
+                content.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                v.setAudioAttributes(previewAudio());
+                v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+                controls=new MediaController(Main.this);
+                v.setMediaController(controls);controls.setAnchorView(v);
+                v.setOnPreparedListener(m->{if(token==generation){m.setLooping(true);v.start();}});
+                boolean[] tried={false};
+                v.setOnErrorListener((m,a,b)->{
+                    if(token!=generation)return true;
+                    if(!tried[0]&&!"doucun".equals(uri.getScheme())){
+                        tried[0]=true;v.post(()->{if(token==generation)v.setVideoURI(uri);});
+                    }else toast("文件不可用，请重新下载");
+                    return true;
+                });
+                thumbs.submit(()->{
+                    File copy=media.find(item,System.currentTimeMillis());
+                    runOnUiThread(()->{
+                        if(token!=generation)return;
+                        if(copy!=null)v.setVideoPath(copy.getPath());
+                        else if("doucun".equals(uri.getScheme()))toast("缓存已过期，请重新下载");
+                        else{tried[0]=true;v.setVideoURI(uri);}
+                    });
+                });
+            }else{
+                ImageView image=new ImageView(Main.this);content.addView(image,-1,-1);
+                image.setOnClickListener(v->dismiss());
+                thumbs.submit(()->{
+                    try{
+                        Drawable pic=loadPicture(uri,item);
+                        runOnUiThread(()->{
+                            if(token!=generation)return;
+                            animation=pic;image.setImageDrawable(pic);
+                            if(pic instanceof Animatable a)a.start();
+                        });
+                    }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
+                });
+            }
+            TextView close=action("关闭",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
+            FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(64),dp(44),Gravity.END|Gravity.TOP);
+            f.setMargins(0,dp(42),dp(14),0);content.addView(close,f);
+            TextView count=label((index+1)+" / "+items.size(),15,Color.WHITE,true);
+            count.setGravity(Gravity.CENTER);count.setBackground(shape(0x77000000,16));
+            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(100),dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+            pos.topMargin=dp(47);content.addView(count,pos);
+        }
     }
     Drawable loadPicture(Uri uri,JSONObject item)throws Exception{
         ImageDecoder.OnHeaderDecodedListener sample=(decoder,info,src)->{

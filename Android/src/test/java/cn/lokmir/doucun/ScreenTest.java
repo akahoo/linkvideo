@@ -30,6 +30,12 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void previewNeedsIntentionalHorizontalDrag(){
+        assertEquals(1,Main.previewStep(-80,20,48));
+        assertEquals(-1,Main.previewStep(80,-20,48));
+        assertEquals(0,Main.previewStep(40,0,48));
+        assertEquals(0,Main.previewStep(80,90,48));
+    }
     @Test public void videoPreviewUsesMediaAudio(){
         android.media.AudioAttributes audio=Main.previewAudio();
         assertEquals(android.media.AudioAttributes.USAGE_MEDIA,audio.getUsage());

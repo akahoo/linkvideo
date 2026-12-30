@@ -300,7 +300,8 @@ public class Transfer extends Service {
                     framePoster=false;
                     File copy=enhanced(tmp,video,mime,id);
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
-                    JSONObject saved=db.record(work,id,uri,video,duration,copy,framePoster);
+                    JSONObject saved=db.record(work,id,uri,video,duration,copy,framePoster,
+                            !video&&entry.startsWith("https://sns-img-")?"original":null);
                     autoExport(saved);
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
