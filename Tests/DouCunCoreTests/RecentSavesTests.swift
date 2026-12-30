@@ -3,6 +3,17 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testPreviewShareUsesOnlyCurrentVideo() {
+        var history = RecentSaves()
+        for key in ["a", "b", "photo"] {
+            history.add(work: key, key: key, cover: nil, video: key != "photo", duration: nil, live: false, assetID: key)
+        }
+        let entries = history.entries
+        XCTAssertEqual(ShareSelection.previewVideo(at: 1, in: entries)?.map { $0.id }, ["b|b"])
+        XCTAssertNil(ShareSelection.previewVideo(at: 0, in: entries))
+        XCTAssertNil(ShareSelection.previewVideo(at: entries.count, in: entries))
+    }
+
     func testPreviewTapPausesAndResumesAtCurrentPosition() {
         XCTAssertEqual(PreviewPlayback.tap(playing: true, position: 6, duration: 12), .pause)
         XCTAssertEqual(PreviewPlayback.tap(playing: false, position: 6, duration: 12), .resume)

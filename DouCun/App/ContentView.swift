@@ -318,9 +318,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.9 · Build 93.1 · 兼容版")
+                            Text("DouCun 4.1.10 · Build 94.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.9 · Build 93")
+                            Text("DouCun 4.1.10 · Build 94")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -533,6 +533,9 @@ struct ContentView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+        } footer: {
+            Text("长按图片可以进入预览模式")
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
     }
 

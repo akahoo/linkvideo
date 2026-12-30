@@ -476,6 +476,32 @@ struct RecentVideoPreview: View {
     @State private var needsAccess = false
 
     @State private var exiting = false
+    @State private var shareOptions = false
+    @State private var shareTask: Task<Void, Never>?
+    @State private var previewBatch: OriginalBatch?
+    @State private var shareFolder: URL?
+    @State private var shareFailure: String?
+
+    private func shareCurrent(_ route: ShareSelection.Route) {
+        guard !turning, !exiting, shareTask == nil, shareFolder == nil else { return }
+        guard let video = ShareSelection.previewVideo(at: index, in: items) else {
+            shareFailure = "缺少视频原件，请重新下载。"
+            return
+        }
+        pausedByUser = true
+        player?.pause()
+        shareTask = Task { @MainActor in
+            defer { shareTask = nil }
+            do {
+                let files = try await OriginalBatch.export(video, route: route, offset: 0) { _ in }
+                guard !Task.isCancelled else { ShareStorage.retire(files.id); return }
+                shareFolder = files.id
+                previewBatch = files
+            } catch {
+                if !Task.isCancelled { shareFailure = error.localizedDescription }
+            }
+        }
+    }
 
     private func togglePlayback() {
         guard !turning, !exiting, phase == .active, let player, let item = player.currentItem else { return }
@@ -541,6 +567,16 @@ struct RecentVideoPreview: View {
         ZStack {
             Text("\(index + 1) / \(items.count)").monospacedDigit()
             HStack {
+                if entry.isVideo {
+                    Button("分享") { shareOptions = true }
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
+                        .disabled(turning || exiting || shareFolder != nil)
+                        .confirmationDialog("", isPresented: $shareOptions, titleVisibility: .hidden) {
+                            Button("分享源文件") { shareCurrent(.files) }
+                            Button("分享到微信") { shareCurrent(.media) }
+                            Button("取消", role: .cancel) {}
+                        }
+                }
                 Spacer()
                 Button("退出预览") { exitPreview() }
                     .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
@@ -565,7 +601,28 @@ struct RecentVideoPreview: View {
                 }
             }
         }
-        .allowsHitTesting(!exiting)
+        .allowsHitTesting(!exiting && shareTask == nil)
+        .overlay {
+            if shareTask != nil {
+                VStack(spacing: 16) {
+                    ProgressView("正在准备视频…")
+                    Button("取消") { shareTask?.cancel() }
+                }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .sheet(item: $previewBatch, onDismiss: {
+            if let shareFolder { ShareStorage.retire(shareFolder) }
+            shareFolder = nil
+        }) { files in
+            OriginalActivity(batch: files) { _, error in
+                guard shareFolder == files.id else { return }
+                previewBatch = nil
+                if let error { shareFailure = error.localizedDescription }
+            }
+        }
+        .alert("分享未完成", isPresented: Binding(get: { shareFailure != nil }, set: { if !$0 { shareFailure = nil } })) {
+            Button("确定", role: .cancel) {}
+        } message: { Text(shareFailure ?? "") }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
@@ -581,6 +638,7 @@ struct RecentVideoPreview: View {
             player.play()
         }
         .onDisappear {
+            shareTask?.cancel()
             generation = UUID()
             releasePlayer()
         }

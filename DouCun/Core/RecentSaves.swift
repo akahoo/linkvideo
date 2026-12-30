@@ -401,6 +401,11 @@ enum ShareSelection {
         return original + range.filter { seen.insert($0).inserted }
     }
 
+    static func previewVideo(at index: Int, in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {
+        guard entries.indices.contains(index), entries[index].isVideo, entries[index].hasOriginalID else { return nil }
+        return [entries[index]]
+    }
+
     static func ordered(_ selected: [String], in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {
         guard !selected.isEmpty, Set(selected).count == selected.count else { return nil }
         let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
