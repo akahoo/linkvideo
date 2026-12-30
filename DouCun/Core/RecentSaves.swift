@@ -3,11 +3,15 @@ import UniformTypeIdentifiers
 import CryptoKit
 
 enum PreviewSwipe {
-    // Use the whole drag so an initially sideways thumb arc can still finish vertically.
-    static func shouldDismiss(dx: CGFloat, dy: CGFloat, predictedY: CGFloat, turning: Bool) -> Bool {
-        guard !turning, abs(dy) >= abs(dx) else { return false }
-        if abs(dy) >= 60 { return true }
-        return abs(dy) >= 30 && dy * predictedY > 0 && abs(predictedY) >= 160
+    // Reserve diagonal thumb strokes for dismissal. Only clearly horizontal strokes page.
+    static func prefersExit(dx: CGFloat, dy: CGFloat) -> Bool {
+        abs(dy) > 0 && abs(dx) <= 1.45 * abs(dy)
+    }
+
+    static func shouldDismiss(dx: CGFloat, dy: CGFloat, velocityY: CGFloat, turning: Bool) -> Bool {
+        guard !turning, prefersExit(dx: dx, dy: dy) else { return false }
+        if abs(dy) >= 40 { return true }
+        return abs(dy) >= 20 && dy * velocityY > 0 && abs(velocityY) >= 300
     }
 }
 

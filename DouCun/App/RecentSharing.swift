@@ -271,12 +271,41 @@ private struct PreviewPager: UIViewControllerRepresentable {
     let overlay: AnyView
     let begin: () -> Void
     let finish: (Int) -> Void
+    let exit: () -> Void
 
-    @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
         var owner: PreviewPager
         var pages: [Int: UIHostingController<PreviewPage>] = [:]
         var moving = false
         init(_ owner: PreviewPager) { self.owner = owner }
+
+        func installExitPan(on root: UIView) {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(endSwipe(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            root.addGestureRecognizer(pan)
+            // Resolve the direction before the pager can enter willTransitionTo.
+            // Keep UIKit's own scroll-view delegate and horizontal paging physics.
+            for scroll in root.subviews.compactMap({ $0 as? UIScrollView }) {
+                scroll.panGestureRecognizer.require(toFail: pan)
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard !moving, let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let delta = pan.translation(in: pan.view)
+            let direction = delta == .zero ? pan.velocity(in: pan.view) : delta
+            return PreviewSwipe.prefersExit(dx: direction.x, dy: direction.y)
+        }
+
+        @objc private func endSwipe(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended else { return }
+            let delta = pan.translation(in: pan.view)
+            if PreviewSwipe.shouldDismiss(dx: delta.x, dy: delta.y,
+                                          velocityY: pan.velocity(in: pan.view).y, turning: moving) {
+                owner.exit()
+            }
+        }
 
         func page(_ index: Int) -> UIHostingController<PreviewPage>? {
             guard owner.items.indices.contains(index) else { return nil }
@@ -330,6 +359,7 @@ private struct PreviewPager: UIViewControllerRepresentable {
         controller.dataSource = bridge
         controller.delegate = bridge
         if let first = bridge.page(index) { controller.setViewControllers([first], direction: .forward, animated: false) }
+        bridge.installExitPan(on: controller.view)
         return controller
     }
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
@@ -446,17 +476,6 @@ struct RecentVideoPreview: View {
         dismiss()
     }
 
-    private var exitGesture: some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .onEnded { value in
-                guard PreviewSwipe.shouldDismiss(dx: value.translation.width,
-                                                 dy: value.translation.height,
-                                                 predictedY: value.predictedEndTranslation.height,
-                                                 turning: turning) else { return }
-                exitPreview()
-            }
-    }
-
     @State private var turning = false
     @State private var resumeAfterTurn = false
 
@@ -515,8 +534,7 @@ struct RecentVideoPreview: View {
         ZStack {
             Color.black.ignoresSafeArea()
             PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
-                         begin: beginTurn, finish: finishTurn)
-            .simultaneousGesture(exitGesture)
+                         begin: beginTurn, finish: finishTurn, exit: exitPreview)
             .ignoresSafeArea()
             VStack(spacing: 0) {
                 header

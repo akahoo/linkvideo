@@ -3,32 +3,41 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
-    func testPreviewSwipeIncludes45DegreesInBothDirections() {
-        for y: CGFloat in [-60, 60] {
-            for x: CGFloat in [-60, 60] {
-                XCTAssertTrue(PreviewSwipe.shouldDismiss(dx: x, dy: y, predictedY: y, turning: false))
-                XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: x * 1.01, dy: y, predictedY: y * 4, turning: false))
+    func testPreviewSwipePrefersDiagonalExitInAllQuadrants() {
+        for y: CGFloat in [-40, 40] {
+            for x: CGFloat in [-58, 58] {
+                XCTAssertTrue(PreviewSwipe.prefersExit(dx: x, dy: y))
+                XCTAssertTrue(PreviewSwipe.shouldDismiss(dx: x, dy: y, velocityY: 0, turning: false))
+                XCTAssertFalse(PreviewSwipe.prefersExit(dx: x * 1.01, dy: y))
             }
         }
     }
 
     func testPreviewSwipeRequiresDistanceOrFastFlickInSameDirection() {
         for sign: CGFloat in [-1, 1] {
-            func exits(_ distance: CGFloat, _ prediction: CGFloat) -> Bool {
-                PreviewSwipe.shouldDismiss(dx: 20, dy: sign * distance, predictedY: sign * prediction, turning: false)
+            func exits(_ distance: CGFloat, _ velocity: CGFloat) -> Bool {
+                PreviewSwipe.shouldDismiss(dx: 20, dy: sign * distance, velocityY: sign * velocity, turning: false)
             }
-            XCTAssertFalse(exits(59, 59))
-            XCTAssertTrue(exits(60, 60))
-            XCTAssertFalse(exits(29, 300))
-            XCTAssertFalse(exits(30, 159))
-            XCTAssertFalse(exits(30, -180))
-            XCTAssertTrue(exits(30, 160))
+            XCTAssertFalse(exits(39, 0))
+            XCTAssertTrue(exits(40, 0))
+            XCTAssertFalse(exits(19, 900))
+            XCTAssertFalse(exits(20, 299))
+            XCTAssertFalse(exits(20, -450))
+            XCTAssertTrue(exits(20, 300))
         }
     }
 
     func testPreviewSwipeDoesNotInterruptPaging() {
-        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 110, dy: 70, predictedY: 200, turning: false))
-        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 50, dy: 110, predictedY: 220, turning: true))
+        XCTAssertFalse(PreviewSwipe.prefersExit(dx: 0, dy: 0))
+        XCTAssertFalse(PreviewSwipe.prefersExit(dx: -30, dy: 0))
+        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 110, dy: 70, velocityY: 800, turning: false))
+        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 50, dy: 110, velocityY: 800, turning: true))
+    }
+
+    func testPreviewSwipeRechecksDirectionAtRelease() {
+        XCTAssertTrue(PreviewSwipe.prefersExit(dx: 14, dy: 12))
+        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 120, dy: 50, velocityY: 600, turning: false))
+        XCTAssertTrue(PreviewSwipe.shouldDismiss(dx: 50, dy: 41, velocityY: 0, turning: false))
     }
 
     func testSelectionKeepsUnselectedSibling() {
