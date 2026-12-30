@@ -590,7 +590,7 @@ enum LiveAlbumMovie {
 
     static func render(_ urls: [URL], music: URL?, to output: URL) async throws -> Int {
         let mix = AVMutableComposition()
-        guard urls.count >= 2, let video = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+        guard !urls.isEmpty, urls.count >= 2 || music != nil, let video = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw LivePhotoBuildError.invalidInput }
         let layout = AVMutableVideoComposition()
         layout.frameDuration = CMTime(value: 1, timescale: 30)
@@ -645,9 +645,12 @@ enum LiveAlbumMovie {
         export.outputFileType = .mp4
         export.videoComposition = layout
         try Task.checkCancellation()
+        // cancelExport is the sole operation allowed from the cancellation handler.
+        struct Cancellation: @unchecked Sendable { let session: AVAssetExportSession }
+        let cancellation = Cancellation(session: export)
         await withTaskCancellationHandler {
             await export.export()
-        } onCancel: { export.cancelExport() }
+        } onCancel: { cancellation.session.cancelExport() }
         try Task.checkCancellation()
         guard export.status == .completed else { throw export.error ?? LivePhotoBuildError.cannotEncode }
         let saved = AVURLAsset(url: output)

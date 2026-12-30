@@ -139,7 +139,7 @@ struct ContentView: View {
                     if !showBrowser { resumeDownloads() }
                 } else { resumeDownloads() }
             }) { settings }
-            .sheet(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0, entries: store.recent.entries) }
+            .fullScreenCover(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0, entries: store.recent.entries) }
             .sheet(item: $sharingSession, onDismiss: resumeDownloads) { session in
                 RecentSharing(session: session, store: store)
                     .tint(accent).preferredColorScheme(preferredScheme)
@@ -316,9 +316,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.0 · Build 84.1 · 兼容版")
+                            Text("DouCun 4.1.1 · Build 85.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.0 · Build 84")
+                            Text("DouCun 4.1.1 · Build 85")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)

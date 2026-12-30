@@ -225,6 +225,30 @@ private struct PreviewTransport: View {
     }
 }
 
+// Prepare only the neighboring pages. Playback remains owned by the selected page.
+private struct PreviewStill: View {
+    let item: RecentSaves.Entry
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            else { ProgressView().tint(.white) }
+        }
+        .task(id: item.id) {
+            let entry = item
+            let loaded = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                if let copy = entry.cache {
+                    if !entry.isVideo, let url = RecentMediaCache.local.resolve(copy),
+                       let frame = ImageSupport.thumbnail(url, maximumPixels: 1440) { return UIImage(cgImage: frame) }
+                    if let data = RecentMediaCache.local.poster(copy) { return UIImage(data: data) }
+                }
+                return entry.cover.flatMap { UIImage(data: $0) }
+            }.value
+            if !Task.isCancelled { image = loaded }
+        }
+    }
+}
+
 struct RecentVideoPreview: View {
     @State private var items: [RecentSaves.Entry]
     @State private var index: Int
@@ -261,57 +285,140 @@ struct RecentVideoPreview: View {
     @State private var error: String?
     @State private var needsAccess = false
 
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    if let player {
-                        PreviewSurface(player: player).allowsHitTesting(false)
-                            .id(generation)
-                            .task(id: phase) {
-                                if phase == .active && !started {
-                                    await start(player, token: generation)
-                                }
-                            }
-                    } else if let photo {
-                        Image(uiImage: photo).resizable().scaledToFit()
-                    } else if let error {
-                        VStack(spacing: 18) {
-                            Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
-                            if needsAccess {
-                                Button("设置软件权限") {
-                                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                                        UIApplication.shared.open(url)
-                                    }
-                                }
-                            }
-                            Button("重新加载") { generation = UUID() }
-                        }.buttonStyle(.borderedProminent).padding()
-                    } else {
-                        ProgressView("正在读取…").tint(.white).foregroundStyle(.white)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
-                    let dx = value.translation.width
-                    if abs(dx) >= 48 && abs(dx) > abs(value.translation.height) * 1.5 {
-                        move(dx < 0 ? 1 : -1)
-                    }
-                })
-                .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
-                if let player { PreviewTransport(player: player).id(generation) }
+    @State private var pickMusic = false
+    @State private var confirmMusic = false
+    @State private var exporting = false
+    @State private var notice = ""
+
+    private var paging: Binding<Int> {
+        Binding(get: { index }, set: { target in
+            if target != index && !exporting { move(target - index) }
+        })
+    }
+
+    private func page(_ position: Int) -> some View {
+        let item = items[position]
+        return ZStack {
+            Color.black
+            if abs(index - position) <= 1 && (position != index || (photo == nil && error == nil && !started)) {
+                PreviewStill(item: item)
             }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle("\(entry.live ? "实况" : entry.isVideo ? "视频" : "照片")  \(index + 1) / \(items.count)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { dismiss() } }
+            if position == index {
+                if let player {
+                    PreviewSurface(player: player).allowsHitTesting(false)
+                        .id(generation)
+                        .task(id: phase) {
+                            if phase == .active && !started {
+                                await start(player, token: generation)
+                            }
+                        }
+                } else if let photo {
+                    Image(uiImage: photo).resizable().scaledToFit()
+                } else if let error {
+                    VStack(spacing: 18) {
+                        Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
+                        if needsAccess {
+                            Button("设置软件权限") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                        }
+                        Button("重新加载") { generation = UUID() }
+                    }.buttonStyle(.borderedProminent).padding()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    private var header: some View {
+        ZStack {
+            Text("\(index + 1) / \(items.count)").monospacedDigit()
+            HStack {
+                if entry.cache?.compilationEdition != nil {
+                    Button("配乐") { player?.pause(); confirmMusic = true }
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
+                }
+                Spacer()
+                Button("退出预览") { dismiss() }
+                    .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
+            }
+        }
+        .font(.body.weight(.medium)).foregroundStyle(.white).tint(.white)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            TabView(selection: paging) {
+                ForEach(items.indices, id: \.self) { i in page(i).tag(i) }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                Spacer()
+                if let player {
+                    PreviewTransport(player: player).id(generation).background(Color.black.opacity(0.65))
+                }
+            }
+            if exporting {
+                Color.black.opacity(0.6).ignoresSafeArea()
+                ProgressView("正在另存配乐版…").foregroundStyle(.white).tint(.white)
+            }
+        }
+        .disabled(exporting)
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .preferredColorScheme(.dark)
+        .alert("为这条合集配乐", isPresented: $confirmMusic) {
+            Button("选择文件") { pickMusic = true }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("选择有权使用的本地音频或带配乐的视频。配乐版将单独存入相册，保留原合集。")
+        }
+        .fileImporter(isPresented: $pickMusic, allowedContentTypes: [.audio, .movie]) { result in
+            guard let url = try? result.get() else { notice = "无法读取文件，请重新选择。"; return }
+            exporting = true
+            Task { await saveWithMusic(url) }
+        }
+        .alert(notice, isPresented: Binding(get: { !notice.isEmpty }, set: { if !$0 { notice = "" } })) {
+            Button("知道了", role: .cancel) {}
         }
         .task(id: generation) { await load(generation) }
         .onDisappear {
             generation = UUID()
             releasePlayer()
+        }
+    }
+
+    @MainActor private func saveWithMusic(_ music: URL) async {
+        defer { exporting = false }
+        guard let source = RecentMediaCache.local.resolve(entry.cache) else {
+            notice = "合集缓存已过期，请重新下载。"
+            return
+        }
+        let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard access == .authorized || access == .limited else {
+            notice = "请在系统设置中允许添加照片。"
+            return
+        }
+        let scoped = music.startAccessingSecurityScopedResource()
+        defer { if scoped { music.stopAccessingSecurityScopedResource() } }
+        do {
+            let output = try TransferFiles.newURL(extension: "mp4")
+            defer { TransferFiles.remove(output) }
+            _ = try await LiveAlbumMovie.render([source], music: music, to: output)
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: output, options: nil)
+            }
+            notice = "配乐版已存入相册"
+        } catch {
+            notice = "另存失败，请检查文件是否有可用音轨和手机剩余空间。"
         }
     }
 
@@ -1076,7 +1183,7 @@ struct RecentSharing: View {
                 if !inUse && refreshPending { refresh(store.recent) }
             }
             .onChange(of: scenePhase) { _ in offerNext() }
-            .sheet(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
+            .fullScreenCover(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil
