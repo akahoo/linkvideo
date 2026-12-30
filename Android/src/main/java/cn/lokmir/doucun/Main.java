@@ -565,6 +565,7 @@ public class Main extends Activity {
                 for(int n=1;n<items.length()&&expired(cover);n++)cover=items.optJSONObject(n);
                 cell(grid,cover,items,null);
             }
+            note("长按图片可以进入预览模式").setGravity(Gravity.CENTER);
         }
         LinearLayout remove=row();
         remove.setBaselineAligned(false);
