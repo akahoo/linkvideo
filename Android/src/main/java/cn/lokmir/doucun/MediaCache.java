@@ -166,6 +166,17 @@ final class MediaCache {
             missing.add(item);
             sources.add(source);
         }
+        return publish(cr,sources,missing);
+    }
+    void saveMovieCopy(File movie)throws IOException{
+        synchronized(albumLock){
+            try{
+                JSONObject entry=new JSONObject().put("video",true).put("cacheBytes",movie.length());
+                publish(db.context.getContentResolver(),Collections.singletonList(movie),Collections.singletonList(entry));
+            }catch(JSONException invalid){throw new IOException(invalid);}
+        }
+    }
+    private int publish(ContentResolver cr,List<File> sources,List<JSONObject> missing)throws IOException{
         if(missing.isEmpty())return 0;
         ArrayList<Uri> created=new ArrayList<>();
         try{

@@ -1397,6 +1397,11 @@ public class Main extends Activity {
     void preview(Uri uri,JSONObject item){
         new PreviewDialog(uri,item).show();
     }
+    static int pageStep(int index,int count,float dx,float dy,float width,float minimum,long elapsed){
+        float threshold=elapsed<240?minimum:Math.max(minimum,width*0.25f);
+        int step=previewStep(dx,dy,threshold);
+        return index+step<0||index+step>=count?0:step;
+    }
     final class PreviewDialog extends Dialog {
         final ArrayList<JSONObject> items=new ArrayList<>();
         final FrameLayout content=new FrameLayout(Main.this);
@@ -1405,7 +1410,12 @@ public class Main extends Activity {
         MediaController controls;
         Drawable animation;
         float downX,downY;
-        boolean tracking;
+        boolean tracking,dragging,settling;
+        FrameLayout pageView;
+        ImageView before,after;
+        android.animation.ValueAnimator slide;
+        float shift;
+        long began;
         PreviewDialog(Uri start,JSONObject fallback){
             super(Main.this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
             JSONArray recent=db.array("recent");
@@ -1425,10 +1435,22 @@ public class Main extends Activity {
             setContentView(content);
             setVolumeControlStream(AudioManager.STREAM_MUSIC);
         }
-        @Override protected void onStart(){super.onStart();displayItem();}
+        @Override protected void onStart(){super.onStart();
+            Window window=getWindow();
+            if(Build.VERSION.SDK_INT>=30){
+            window.setDecorFitsSystemWindows(false);
+            if(window.getInsetsController()!=null){
+                window.getInsetsController().setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                window.getInsetsController().hide(WindowInsets.Type.systemBars());
+            }
+            }else window.getDecorView().setSystemUiVisibility(5894);
+            displayItem(null);}
         @Override protected void onStop(){release();super.onStop();}
         void release(){
             generation++;
+            if(slide!=null){slide.removeAllListeners();slide.cancel();slide=null;}
+            settling=dragging=tracking=false;
+            shift=0;
             if(controls!=null){controls.hide();controls=null;}
             if(player!=null){
                 player.setOnPreparedListener(null);player.setOnErrorListener(null);
@@ -1438,38 +1460,108 @@ public class Main extends Activity {
             animation=null;
             content.removeAllViews();
         }
+        ImageView neighbor(int at,int token){
+            if(at<0||at>=items.size())return null;
+            ImageView view=new ImageView(Main.this);
+            view.setVisibility(View.INVISIBLE);
+            content.addView(view,-1,-1);
+            JSONObject entry=items.get(at);
+            Uri uri=Uri.parse(entry.optString("uri"));
+            thumbs.submit(()->{
+                try{
+                    Drawable cover;
+                    if(entry.optBoolean("video")){
+                        File file=media.find(entry,System.currentTimeMillis());
+                        Bitmap b=file==null?loadCover(uri,entry):android.media.ThumbnailUtils.createVideoThumbnail(file,new Size(720,1280),null);
+                        cover=new BitmapDrawable(getResources(),b);
+                    }else cover=loadPicture(uri,entry);
+                    runOnUiThread(()->{if(token==generation)view.setImageDrawable(cover);});
+                }catch(Exception ignored){}
+            });
+            return view;
+        }
+        void position(float dx){
+            shift=dx;
+            float span=content.getWidth()+dp(10);
+            pageView.setTranslationX(dx);
+            if(before!=null){before.setTranslationX(dx-span);before.setVisibility(View.VISIBLE);}
+            if(after!=null){after.setTranslationX(dx+span);after.setVisibility(View.VISIBLE);}
+        }
+        void settle(int step){
+            dragging=tracking=false;
+            settling=true;
+            slide=android.animation.ValueAnimator.ofFloat(shift,-step*(content.getWidth()+dp(10)));
+            slide.setDuration(210);
+            slide.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            slide.addUpdateListener(a->position((float)a.getAnimatedValue()));
+            slide.addListener(new android.animation.AnimatorListenerAdapter(){
+                public void onAnimationEnd(android.animation.Animator a){
+                    settling=false;slide=null;
+                    if(step==0)return;
+                    Drawable cached=(step>0?after:before).getDrawable();
+                    index+=step;
+                    displayItem(cached);
+                }
+            });
+            slide.start();
+        }
         @Override public boolean dispatchTouchEvent(MotionEvent e){
+            if(settling)return true;
             switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:
-                    downX=e.getX();downY=e.getY();
-                    // The media controller owns its own window. Reserve its bottom band too.
+                    downX=e.getX();downY=e.getY();began=e.getEventTime();
                     tracking=downY>dp(100)&&(player==null||downY<content.getHeight()-dp(110));
                     break;
-                case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_CANCEL: tracking=false;break;
+                case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_CANCEL:
+                    tracking=false;
+                    if(dragging){settle(0);return true;}
+                    break;
+                case MotionEvent.ACTION_MOVE:
                 case MotionEvent.ACTION_UP:
-                    if(tracking){
-                        tracking=false;
-                        int step=previewStep(e.getX()-downX,e.getY()-downY,dp(48));
-                        if(step!=0){
-                            MotionEvent cancel=MotionEvent.obtain(e);
-                            cancel.setAction(MotionEvent.ACTION_CANCEL);
-                            super.dispatchTouchEvent(cancel);cancel.recycle();
-                            if(index+step>=0&&index+step<items.size()){index+=step;displayItem();}
-                            return true;
-                        }
+                    if(!tracking)break;
+                    float dx=e.getX()-downX,dy=e.getY()-downY;
+                    if(!dragging&&previewStep(dx,dy,dp(10))!=0){
+                        dragging=true;
+                        if(controls!=null)controls.hide();
+                        MotionEvent cancel=MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);cancel.recycle();
                     }
+                    if(dragging){
+                        int width=content.getWidth();
+                        float offset=Math.max(-width,Math.min(width,dx));
+                        if(dx>0&&before==null||dx<0&&after==null)offset*=0.2f;
+                        position(offset);
+                        if(e.getActionMasked()==MotionEvent.ACTION_UP){
+                            int step=pageStep(index,items.size(),dx,dy,width,dp(48),e.getEventTime()-began);
+                            settle(step);
+                        }
+                        return true;
+                    }
+                    break;
             }
             super.dispatchTouchEvent(e);
             return true;
         }
-        void displayItem(){
+        void displayItem(Drawable cached){
             release();
             int token=generation;
+            pageView=new FrameLayout(Main.this);
+            content.addView(pageView,-1,-1);
+            before=neighbor(index-1,token);after=neighbor(index+1,token);
             JSONObject item=items.get(index);
             Uri uri=Uri.parse(item.optString("uri"));
             if(item.optBoolean("video")){
                 VideoView v=player=new VideoView(Main.this);
-                content.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                pageView.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                if(cached!=null){
+                    ImageView poster=new ImageView(Main.this);
+                    poster.setImageDrawable(cached);pageView.addView(poster,-1,-1);
+                    v.setOnInfoListener((m,what,extra)->{
+                        if(what==android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)poster.setVisibility(View.GONE);
+                        return false;
+                    });
+                }
                 v.setAudioAttributes(previewAudio());
                 v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                 controls=new MediaController(Main.this);
@@ -1493,7 +1585,8 @@ public class Main extends Activity {
                     });
                 });
             }else{
-                ImageView image=new ImageView(Main.this);content.addView(image,-1,-1);
+                ImageView image=new ImageView(Main.this);pageView.addView(image,-1,-1);
+                image.setImageDrawable(cached);
                 image.setOnClickListener(v->dismiss());
                 thumbs.submit(()->{
                     try{
@@ -1506,12 +1599,22 @@ public class Main extends Activity {
                     }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
                 });
             }
-            TextView close=action("关闭",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
-            FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(64),dp(44),Gravity.END|Gravity.TOP);
+            if(Tasks.MOVIE.equals(item.optString("id"))){
+                TextView music=action("配乐",()->{
+                    if(player!=null)player.pause();
+                    dialog("为这条合集配乐").setMessage("选择有权使用的本地音频或带配乐的视频，替换音轨并另存到相册。原合集保留。")
+                        .setPositiveButton("选择文件",(d,i)->pickSoundtrack(item)).setNegativeButton("取消",null).show();
+                });
+                music.setTextColor(Color.WHITE);music.setBackground(shape(0x99000000,18));
+                FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(68),dp(44),Gravity.TOP|Gravity.START);
+                left.setMargins(dp(12),dp(42),0,0);content.addView(music,left);
+            }
+            TextView close=action("退出预览",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
+            FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(104),dp(44),Gravity.END|Gravity.TOP);
             f.setMargins(0,dp(42),dp(14),0);content.addView(close,f);
             TextView count=label((index+1)+" / "+items.size(),15,Color.WHITE,true);
             count.setGravity(Gravity.CENTER);count.setBackground(shape(0x77000000,16));
-            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(100),dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(78),dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
             pos.topMargin=dp(47);content.addView(count,pos);
         }
     }
@@ -1586,6 +1689,31 @@ public class Main extends Activity {
         db.p.edit().remove("tree").remove("reportFile").remove("exportState").apply();
         if(!tree.isEmpty())try{getContentResolver().releasePersistableUriPermission(Uri.parse(tree),3);}catch(Exception ignored){}
     }
+    JSONObject soundtrackTarget;
+    boolean remixing;
+    void pickSoundtrack(JSONObject item){
+        if(remixing){toast("正在保存配乐版");return;}
+        soundtrackTarget=item;
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"})
+            .putExtra(Intent.EXTRA_LOCAL_ONLY,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try{startActivityForResult(pick,12);}catch(Exception e){soundtrackTarget=null;toast("无法选择文件");}
+    }
+    void remix(JSONObject item,Uri audio){
+        if(item==null||!"content".equals(audio.getScheme())){toast("请重新选择配乐");return;}
+        remixing=true;toast("正在另存配乐版…");
+        new Thread(()->{
+            File output=new File(getCacheDir(),UUID.randomUUID()+".mp4");
+            try{
+                File source=media.find(item,System.currentTimeMillis());
+                if(source==null)throw new IOException();
+                MovieShare.compileAlbum(getApplicationContext(),Collections.singletonList(source),audio,output);
+                media.saveMovieCopy(output);
+                runOnUiThread(()->toast("配乐版已存入相册"));
+            }catch(Exception e){runOnUiThread(()->toast("另存失败，请检查音轨、缓存和可用空间"));}
+            finally{output.delete();runOnUiThread(()->remixing=false);}
+        },"DouCun-remix").start();
+    }
     void setMovieAudio(Uri uri){
         String old=db.p.getString("movieAudio",null);
         if(uri!=null){
@@ -1602,6 +1730,11 @@ public class Main extends Activity {
     }
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==12){
+            JSONObject target=soundtrackTarget;soundtrackTarget=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)remix(target,data.getData());
+            return;
+        }
         if(request==11&&result==RESULT_OK&&data!=null&&data.getData()!=null)setMovieAudio(data.getData());
         if(request==10&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             try{

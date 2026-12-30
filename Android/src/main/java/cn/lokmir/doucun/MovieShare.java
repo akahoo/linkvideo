@@ -114,6 +114,13 @@ final class MovieShare {
         }
         render(context,new Composition.Builder(sequences).build(),output,Math.max(90000L,clips.size()*20000L));
         validate(output);
+        if(music!=null){
+            MediaMetadataRetriever result=new MediaMetadataRetriever();
+            try{
+                result.setDataSource(output.getPath());
+                if(!"yes".equals(result.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException();
+            }finally{result.release();}
+        }
     }
     private static void render(android.content.Context context,Composition composition,File output,long timeout)throws Exception{
         android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());

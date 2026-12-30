@@ -30,6 +30,14 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void pagerSnapsBackAtEdgesAndOnShortSlowDrags(){
+        assertEquals(0,Main.pageStep(0,3,150,0,400,48,300));
+        assertEquals(0,Main.pageStep(2,3,-150,0,400,48,300));
+        assertEquals(0,Main.pageStep(1,3,60,0,400,48,300));
+        assertEquals(-1,Main.pageStep(1,3,60,0,400,48,150));
+        assertEquals(1,Main.pageStep(1,3,-120,0,400,48,400));
+        assertEquals(0,Main.pageStep(1,3,-120,120,400,48,400));
+    }
     @Test public void previewNeedsIntentionalHorizontalDrag(){
         assertEquals(1,Main.previewStep(-80,20,48));
         assertEquals(-1,Main.previewStep(80,-20,48));
