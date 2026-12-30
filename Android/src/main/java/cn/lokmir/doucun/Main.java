@@ -353,7 +353,12 @@ public class Main extends Activity {
         if(top){
             ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);icon.setBackground(shape(Color.BLACK,18));
             icon.setClipToOutline(true);head.addView(icon,dp(30),dp(30));
-        }else head.addView(action(name.equals("分享")?"取消":"‹ 返回",this::onBackPressed));
+        }else if(name.equals("分享")){
+            galleryLeft=action(selecting?"全选组图":"退出",()->{
+                if(selecting)selectPhotoGroup();else onBackPressed();
+            });
+            head.addView(galleryLeft);
+        }else head.addView(action("‹ 返回",this::onBackPressed));
         TextView title=label(top?"  DouCun":name,18,ink,true);
         if(!top)title.setGravity(Gravity.CENTER);
         head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
@@ -1081,7 +1086,7 @@ public class Main extends Activity {
         });
         return g;}
     boolean selecting;
-    TextView modeButton;
+    TextView modeButton,galleryLeft;
     LinearLayout galleryFooter;
     void openGallery(boolean select){
         if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}
@@ -1089,11 +1094,36 @@ public class Main extends Activity {
         selected.clear();queue.clear();
         show("分享");
     }
+    void selectPhotoGroup(){
+        if(preparingShare||movieShare!=null||awaiting)return;
+        Uri anchor=null;
+        for(Map.Entry<Uri,JSONObject> entry:selected.entrySet()){
+            if(!entry.getValue().optBoolean("video"))anchor=entry.getKey();
+        }
+        if(anchor==null){toast("请先勾选组图中的一张图片");return;}
+        JSONArray groups=db.array("recent");
+        for(int i=0;i<groups.length();i++){
+            JSONArray items=groups.optJSONObject(i).optJSONArray("items");
+            LinkedHashMap<Uri,JSONObject> photos=new LinkedHashMap<>();
+            for(int j=0;j<items.length();j++){
+                JSONObject item=items.optJSONObject(j);
+                if(!item.optBoolean("video")&&!expired(item)&&!item.optString("uri").isEmpty())
+                    photos.put(Uri.parse(item.optString("uri")),item);
+            }
+            if(!photos.containsKey(anchor))continue;
+            selected.keySet().removeAll(photos.keySet());
+            selected.putAll(photos);
+            mark();
+            return;
+        }
+        toast("图片已过期，请重新选择");
+    }
     void toggleSelectionMode(){
         if(preparingShare||movieShare!=null||awaiting)return;
         ((GalleryScroll)body.getParent()).resetSwipe();
         selecting=!selecting;
         selected.clear();queue.clear();
+        galleryLeft.setText(selecting?"全选组图":"退出");
         modeButton.setText(selecting?"清空选择":"选择");
         galleryFooter.setVisibility(selecting?View.VISIBLE:View.GONE);
         body.setPadding(body.getPaddingLeft(),body.getPaddingTop(),body.getPaddingRight(),

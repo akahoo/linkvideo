@@ -23,6 +23,36 @@ public class ScreenTest {
             sent=list;snapshot=source;wechat=wx;
         }
     }
+    @Test public void selectGroupKeepsOtherPicksAndOrdersPhotosWithoutVideo()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            android.net.Uri other=android.net.Uri.parse("content://media/images/9");
+            android.net.Uri first=android.net.Uri.parse("content://media/images/1");
+            android.net.Uri second=android.net.Uri.parse("content://media/images/2");
+            a.db.record("other","1p",other,false,0,null);
+            a.db.record("other","2p",android.net.Uri.parse("content://media/images/10"),false,0,null);
+            a.db.record("album","1p",first,false,0,null);
+            a.db.record("album","2p",second,false,0,null);
+            a.db.record("album","2m",android.net.Uri.parse("content://media/video/1"),true,0,null);
+            a.db.record("album","3p",android.net.Uri.parse("doucun://expired"),false,0,null);
+            a.openGallery(false);
+            assertEquals("退出",a.galleryLeft.getText().toString());
+            a.modeButton.performClick();
+            assertEquals("全选组图",a.galleryLeft.getText().toString());
+            a.galleryLeft.performClick();
+            assertTrue(a.selected.isEmpty());
+            GridLayout grid=((Main.GalleryScroll)a.body.getParent()).grid;
+            grid.getChildAt(4).performClick();
+            grid.getChildAt(1).performClick();
+            a.galleryLeft.performClick();
+            a.galleryLeft.performClick();
+            assertEquals(java.util.List.of(other,first,second),new java.util.ArrayList<>(a.selected.keySet()));
+            a.modeButton.performClick();
+            assertEquals("退出",a.galleryLeft.getText().toString());
+            a.galleryLeft.performClick();
+            assertEquals("主页",a.page);
+        }
+    }
     @Test public void tapPreviewsUntilSelectionModeAndClearReturnsToBrowsing()throws Exception{
         try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
             PreviewShareScreen a=controller.get();
