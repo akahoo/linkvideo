@@ -13,6 +13,39 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    public static class RetryScreen extends Main {
+        int reloads;
+        @Override void browse(String link,String probe){reloads++;}
+    }
+    @Test public void guideAndRetryPolicy(){
+        RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
+        a.show("设置");
+        assertEquals("使用说明",a.topics[5]);
+        a.show(a.topics[5]);
+        assertTrue(a.guide.getUrl().startsWith("file:///android_asset/Guide.html"));
+        assertTrue(a.guide.getSettings().getBlockNetworkLoads());
+        a.onBackPressed();assertNull(a.guide);
+        a.show("主页");
+        verifyRetryTiming(a,"https://www.douyin.com/video/7345678901234567890");
+        verifyRetryTiming(a,"https://www.xiaohongshu.com/explore/6789abcdef0123456789abcd?xsec_token=secret");
+    }
+    private void verifyRetryTiming(RetryScreen a,String link){
+        int before=a.db.array("errors").length();
+        a.expected=Parser.work(link);a.source=link;a.original=link;a.loading=true;a.resumed=true;a.pageAttempts=1;a.reloads=0;
+        var clock=Shadows.shadowOf(android.os.Looper.getMainLooper());
+        for(int i=0;i<5;i++){
+            a.finishPage(link,"","超时");
+            clock.idleFor(1499,java.util.concurrent.TimeUnit.MILLISECONDS);assertEquals(i,a.reloads);
+            clock.idleFor(1,java.util.concurrent.TimeUnit.MILLISECONDS);assertEquals(i+1,a.reloads);
+        }
+        assertEquals(before,a.db.array("errors").length());
+        a.finishPage(link,"","超时");
+        assertEquals(before+1,a.db.array("errors").length());
+        assertFalse(a.db.array("errors").toString().contains("secret"));
+        a.loading=true;a.pageAttempts=1;
+        a.finishPage(link,"","超时");a.closeWeb();
+        clock.idleFor(1500,java.util.concurrent.TimeUnit.MILLISECONDS);assertEquals(5,a.reloads);
+    }
     public static class PreviewShareScreen extends Main {
         java.util.List<android.net.Uri> sent;
         java.util.Map<android.net.Uri,JSONObject> snapshot;

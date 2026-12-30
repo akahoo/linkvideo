@@ -32,40 +32,6 @@ public class MediaCacheTest {
         Files.write(source.toPath(),value.getBytes("UTF-8"));
         return source;
     }
-    @Test public void photoDeletionRemovesOnlyConfirmedExportAndItsBytes()throws Exception{
-        class Library extends MediaCache{
-            String version="v1";
-            Library(Store store){super(store);}
-            @Override String libraryVersion(){return version;}
-            @Override boolean deletedPhoto(Uri uri){return uri.getLastPathSegment().equals("5");}
-        }
-        Library library=new Library(db);
-        assertTrue(db.on(MediaCache.PHOTO_SYNC));
-        File a=media.keep(album("a"),"jpg"), b=media.keep(album("b"),"jpg"),
-            movie=media.keep(album("movie"),"mp4"),local=media.keep(album("local"),"jpg");
-        JSONObject first=db.record("album","1p",Uri.EMPTY,false,0,a);
-        JSONObject next=db.record("album","2p",Uri.EMPTY,false,0,b);
-        JSONObject clip=db.record("album","3v",Uri.EMPTY,true,0,movie);
-        db.record("album","4p",Uri.EMPTY,false,0,local);
-        Uri deleted=Uri.parse("content://media/external/images/media/5");
-        library.rememberPhotoExports(java.util.List.of(first,next,clip),java.util.List.of(deleted,
-            Uri.parse("content://media/external/images/media/6"),deleted));
-        library.version="v2";
-        assertFalse(library.syncDeletedPhotos());
-        library.version="v1";
-        db.p.edit().putBoolean(MediaCache.PHOTO_SYNC,false).apply();
-        assertFalse(library.syncDeletedPhotos());
-        assertTrue(a.exists());
-        db.p.edit().putBoolean(MediaCache.PHOTO_SYNC,true).putString(MediaCache.SYNC_EPOCH,"new").apply();
-        assertFalse(library.syncDeletedPhotos());
-        library.rememberPhotoExports(java.util.List.of(first,next,clip),java.util.List.of(deleted,
-            Uri.parse("content://media/external/images/media/6"),deleted));
-        assertTrue(library.syncDeletedPhotos());
-        assertFalse(a.exists());
-        assertTrue(b.exists()&&movie.exists()&&local.exists());
-        assertEquals(3,db.array("recent").getJSONObject(0).getJSONArray("items").length());
-        assertFalse(library.syncDeletedPhotos());
-    }
     @Test public void albumUsesOneDirectoryAndKeepsOwnershipChecks(){
         String name="DouCun_1788282000000_1.mp4", plain=name.replace("DouCun_", "DouCunSaved_");
         for(boolean video:new boolean[]{false,true}){

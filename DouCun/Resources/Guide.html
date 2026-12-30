@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: file:">
+<title>使用说明</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--paper:#f5f6f8;--ink:#151e2b;--sub:#536274;--accent:#305a79;--card:white;--quiet:#e6ebf0;--line:#1a314017;--pic:url("Guide.jpg")}
+.dark{--paper:#101317;--ink:#fafafa;--sub:#bcc7d3;--accent:#afd4f0;--card:#24292e;--quiet:#353c46;--line:#ffffff1f}
+body{margin:0;font:16px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink);background:var(--paper);-webkit-user-select:none;user-select:none}
+main{max-width:520px;margin:auto;display:flex;flex-direction:column;height:100vh;height:100dvh;padding:0 18px}
+header,footer,.row,.bar{display:flex;align-items:center;justify-content:space-between}
+header{height:54px;flex:none;padding:0 4px;color:var(--accent);font-weight:600}
+button{background:none;border:0;color:var(--accent);font:inherit;font-weight:600;min-height:44px;padding:0 6px;cursor:pointer}
+button:active{opacity:.6}
+header button{display:flex;align-items:center;gap:7px}
+header span{font-size:15px;letter-spacing:1.5px;font-variant-numeric:tabular-nums}
+svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#pages{display:flex;flex:1;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;min-height:0}
+::-webkit-scrollbar{display:none}
+article{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;overflow-y:auto;padding:0 3px 6px;scrollbar-width:none}
+.stage{height:calc(100% - 150px);min-height:298px;max-height:620px;position:relative;overflow:hidden;border-radius:26px;isolation:isolate;background:#304452}
+.pic{background-image:var(--pic);background-size:202% 202%;background-repeat:no-repeat;background-position:0 0;aspect-ratio:1}
+.p1{background-position:100% 0}.p2{background-position:0 100%}.p3{background-position:100% 100%}
+.back{position:absolute;min-width:300px;width:max(100%,min(620px,calc(100vh - 250px)));height:auto;left:50%;top:50%;transform:translate(-50%,-50%);z-index:-2}
+.stage:before{position:absolute;inset:0;content:"";z-index:-1;background:linear-gradient(#0723354d,transparent 27%,transparent 64%,#03142166)}
+.frost .back{filter:blur(14px);opacity:.69}
+.panel{width:90%;padding:16px;border-radius:23px;background:var(--card);color:var(--ink);box-shadow:0 14px 42px #132d4940;margin:auto}
+.center{position:absolute;inset:0;display:grid;place-items:center}
+.bar{position:absolute;left:0;right:0;top:0;color:white;font-weight:600;font-size:15px;padding:14px 16px 30px;background:linear-gradient(#0008,transparent)}
+.bar svg{font-size:21px}.share,.chip{border-radius:25px;background:#0009;color:#fff;padding:9px 16px}
+.ring{outline:3px solid #ffb746;outline-offset:3px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:14px}
+.grid .pic{border-radius:11px;position:relative}
+.grid em{font-style:normal;font-size:10px;color:white;padding:3px 5px;background:#0009;border-radius:15px;position:absolute;bottom:4px;right:4px}
+.grid b{position:absolute;right:5px;top:5px;width:22px;height:22px;border:1.5px solid white;border-radius:50%;color:white;background:#0004;display:grid;place-items:center;font-size:13px}
+.grid b.on{background:#2a6491}
+.row{font-size:14px;gap:8px}.row strong{font-size:16px}.row i{font-style:normal;color:var(--accent)}
+.rule{border-bottom:1px solid var(--line);padding:14px 0}
+.sheet{position:absolute;left:5%;bottom:6%;text-align:center}
+.sheet .option{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;font-size:16px;color:var(--accent);font-weight:600}
+.sheet .option+.option{border-top:1px solid var(--line)}
+.platform{font-size:12px;color:var(--sub);padding-bottom:8px;letter-spacing:1px}
+.link{display:flex;align-items:center;gap:8px;background:var(--quiet);padding:13px 10px;border-radius:30px;font-size:14px}
+.link svg{color:var(--sub)}
+.actions{display:flex;gap:12px;margin:20px 0}
+.actions>div{flex:1;background:var(--quiet);text-align:center;font-size:14px;border-radius:36px;padding:8px}
+.actions svg{display:block;margin:0 auto 4px;color:var(--accent);font-size:19px}
+.ok{display:flex;gap:6px;align-items:center;font-size:13px}.ok svg{color:#27aa71}
+.tip{position:absolute;top:15%;left:7%;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
+.marker{position:absolute;pointer-events:none;width:22px;height:22px;background:#ffb746;border:3px solid white;border-radius:50%;box-shadow:0 1px 6px #0004;animation:pulse 2s ease-out infinite}
+.marker:after{content:"";position:absolute;inset:-10px;border:2px solid white;border-radius:100%;animation:echo 2s infinite}
+@keyframes pulse{50%{transform:scale(.8)}}
+@keyframes echo{0%,40%{transform:scale(.55);opacity:0}50%{opacity:1}95%,100%{transform:scale(1.3);opacity:0}}
+.swipe{position:absolute;left:18%;right:18%;top:49%;height:3px;background:#fffc;border-radius:5px;box-shadow:0 1px 5px #0005}
+.swipe .marker{top:-10px;animation:slide 3s ease-in-out infinite}
+@keyframes slide{0%,12%{left:90%}60%,100%{left:0}}
+.track{height:4px;background:#ffffff80;border-radius:4px;flex:1;position:relative}
+.track:before{position:absolute;content:"";height:4px;background:white;width:44%}
+.player{position:absolute;bottom:0;width:100%;padding:24px 14px;background:#0009;color:white;font-size:12px;display:flex;align-items:center;gap:10px}
+.player .marker{left:42%;top:-9px}
+.tool{display:flex;justify-content:space-around;padding-top:18px;font-size:18px}
+h1{font-size:clamp(23px,6vw,29px);line-height:1.25;margin:20px 5px 8px;letter-spacing:-.5px}
+p{font-size:16px;line-height:1.6;margin:0 5px;color:var(--sub)}
+footer{min-height:62px;flex:none;font-size:14px}
+#dots{display:flex;align-items:center;gap:5px}
+#dots span{width:6px;height:6px;background:var(--sub);opacity:.28;border-radius:5px}
+#dots span.active{opacity:1;background:var(--accent);width:16px}
+#menu{position:fixed;inset:0;overflow:auto;background:var(--paper);z-index:5;padding:0 18px 28px}
+#menu>div{max-width:480px;margin:auto}
+#menu .item{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line);width:100%;color:var(--ink);text-align:left;padding:10px 6px}
+.item .pic{width:47px;border-radius:12px}
+.item small{color:var(--sub);font-weight:400}
+.item svg{margin-left:auto}
+#menu .item[aria-current=true]{color:var(--accent);background:var(--quiet);border-radius:14px}
+@media(max-width:350px){main{padding:0 10px}.panel{padding:12px}.row,.link{font-size:13px}.ok{font-size:12px}p{font-size:15px}}
+@media(prefers-reduced-motion:reduce){*,*:after{animation:none!important}}
+.option.ring,.row strong.ring{border-radius:10px}.frost .panel{max-width:360px}@media(max-height:560px){.stage{min-height:335px}}</style>
+<main>
+<header><button id="contents">目录</button><span id="counter" aria-live="polite"></span></header>
+<div id="pages"></div>
+<footer><button id="prev">上一页</button><div id="dots"></div><button id="next">下一页</button></footer>
+</main>
+<section id="menu" hidden><div><header>使用说明目录<button id="close">关闭</button></header><nav></nav></div></section>
+<script>
+const $=s=>document.querySelector(s),params=new URLSearchParams(location.hash.slice(1));
+const android=params.has('android');
+if(params.has('dark')||(!params.has('light')&&matchMedia('(prefers-color-scheme:dark)').matches))document.body.classList.add('dark');
+const paths={menu:'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',link:'M9 15l6-6m-5-1 3-3a4.3 4.3 0 1 1 6 6l-3 3m-2 2-3 3a4.3 4.3 0 1 1-6-6l3-3',save:'M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6',share:'M3 19Q4 9 14 9V4l7 7-7 7v-5Q8 13 3 19Z',back:'M15 4l-8 8 8 8',right:'M9 4l8 8-8 8',ok:'M4 12l5 5L20 6',del:'M4 6h16M9 3h6M6 6l1 15h10l1-15M10 10v7M14 10v7',pause:'M9 5v14M15 5v14'};
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
+const marker=(x,y)=>'<span class="marker" style="left:'+x+'%;top:'+y+'%"></span>';
+const grid=select=>'<div class="grid">'+[0,1,2,3,0,1].map((k,i)=>'<div class="pic p'+k+'">'+(select?'<b class="'+(i<3?'on':'')+'">'+(i<3?i+1:'')+'</b>':i===0?'<em>▶ 0:12</em>':i===1?'<em>3 项</em>':'')+'</div>').join('')+'</div>';
+const panel=s=>'<div class="center"><div class="panel">'+s+'</div></div>';
+const bar=highlight=>'<div class="bar">'+icon('back')+'<span>1 / 4</span><span class="share '+(highlight?'ring':'')+'">分享</span></div>';
+const slides=[
+[0,'复制分享链接','在抖音或小红书点分享，选择「复制链接」。','<div class="sheet panel"><div class="platform">抖音 · 小红书</div><div class="option ring">'+icon('link')+'复制链接</div>'+marker(73,61)+'</div>'],
+[1,'一键保存','回到抖存，未自动开始时，粘贴链接并点「保存」。解析最多 6 轮，失败后等 1.5 秒再试。',panel('<div class="link">'+icon('link')+'https://xhslink.com/…</div><div class="actions"><div class="ring">'+icon('save')+'保存</div><div>'+icon('share')+'分享</div></div><div class="ok">'+icon('ok')+'已存入 App，已存入本地相册</div>')],
+[2,'浏览最近保存','轻点首页缩略图直接预览。点「最近保存」标题，查看图集中的每一项。',panel('<div class="row"><strong class="ring">最近保存 '+icon('right')+'</strong></div>'+grid(false))],
+[1,'全屏预览','左右滑动切换作品，上下滑动退出预览。点左上角箭头可回到「最近保存」。',bar(false)+'<div class="swipe"><span class="marker"></span></div>'],
+[3,'拖动查看视频','轻点画面暂停或继续。拖动进度条查看对应画面，松手后恢复原来的播放状态。',bar(false)+'<div class="player">'+icon('pause')+' 0:05 <div class="track"><span class="marker"></span></div> 0:12</div>'],
+[2,'分享当前作品','预览时点右上角「分享」，选择「分享源文件」或「分享到微信」，只分享当前这一项。',bar(true)+'<div class="sheet panel"><div class="option">分享源文件</div><div class="option">分享到微信</div></div>'],
+[0,'批量操作','在「最近保存」点「选择」，逐个轻点或横滑连续勾选。用底部按钮保存、删除或分享。',panel('<div class="row">'+icon('back')+'<strong>已选 3 项</strong><i>取消</i></div>'+grid(true)+'<div class="tool">'+icon('save')+icon('del')+icon('share')+'</div>')],
+[3,'管理本机缓存','在「设置 → 最近保存」调整保留时间和容量。相册删图不影响 App 缓存，清除缓存也不会删除相册原件。',panel('<div class="row"><strong>最近保存</strong></div><div class="row rule">缓存保留时间<i>15 天 '+icon('right')+'</i></div><div class="row rule">缓存上限<i>1 GB '+icon('right')+'</i></div><div class="row rule">缓存占用<i>126 MB</i></div><div style="margin-top:16px;color:#db5551;font-size:14px">清除记录与缓存</div>')]
+];
+const pages=$('#pages'),menu=$('#menu'),pad=n=>('0'+n).slice(-2);
+$('#contents').insertAdjacentHTML('afterbegin',icon('menu'));
+let current=0;
+slides.forEach(([pic,title,description,art],i)=>{
+ const card=document.createElement('article');
+ card.innerHTML='<div aria-hidden="true" class="stage '+([1,2,6,7].includes(i)?'frost':'')+'"><div class="back pic p'+pic+'"></div>'+art+'</div><h1>'+title+'</h1><p>'+description+'</p>';
+ if(android)card.querySelectorAll('.panel,.actions>div').forEach(el=>el.style.borderRadius='16px');
+ pages.append(card);
+ const item=document.createElement('button');item.className='item';
+ item.innerHTML='<div class="pic p'+pic+'"></div><small>'+pad(i+1)+'</small>'+title+icon('right');
+ item.onclick=()=>{closeMenu();go(i,false)}; $('nav').append(item);
+ $('#dots').append(document.createElement('span'));
+});
+function update(i){
+ current=i;$('#counter').textContent=pad(i+1)+' / '+pad(slides.length);
+ $('#prev').textContent=i?'上一页':'看目录';
+ $('#next').textContent=i===slides.length-1?'回到开头':i?'下一页':'左滑查看';
+ Array.from($('#dots').children).forEach((el,j)=>el.classList.toggle('active',j===i));
+ Array.from($('nav').children).forEach((el,j)=>el.setAttribute('aria-current',j===i));
+}
+function go(i,smooth=true){
+ pages.scrollTo({left:pages.clientWidth*i,behavior:smooth&&!matchMedia('(prefers-reduced-motion:reduce)').matches?'smooth':'auto'});
+ if(!smooth)update(i)
+}
+function openMenu(){menu.hidden=false;$('main').setAttribute('aria-hidden','true');$('#close').focus()}
+function closeMenu(){menu.hidden=true;$('main').removeAttribute('aria-hidden');$('#contents').focus()}
+$('#contents').onclick=openMenu;$('#close').onclick=closeMenu;
+$('#prev').onclick=()=>current?go(current-1):openMenu();
+$('#next').onclick=()=>go((current+1)%slides.length,current+1<slides.length);
+pages.onscroll=()=>{const i=Math.round(pages.scrollLeft/pages.clientWidth);if(i!==current&&i>=0&&i<slides.length)update(i)};
+window.onresize=()=>go(current,false);
+window.onkeydown=e=>{if(e.key==='Escape')closeMenu();if(menu.hidden&&e.key==='ArrowRight')go(Math.min(7,current+1));if(menu.hidden&&e.key==='ArrowLeft')go(Math.max(0,current-1))};
+update(0)
+</script>
+</html>

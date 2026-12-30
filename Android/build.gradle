@@ -7,8 +7,8 @@ android {
         applicationId 'cn.lokmir.doucun'
         minSdk 29
         targetSdk 35
-        versionCode 58
-        versionName "2.1.10"
+        versionCode 59
+        versionName "2.1.11"
     }
     buildTypes.release {
         minifyEnabled true
@@ -23,7 +23,7 @@ android {
 }
 tasks.register("copyProbe", Copy) {
     from '../DouCun/Resources'
-    include 'VideoProbe.js', 'MediaCapture.js'
+    include 'VideoProbe.js', 'MediaCapture.js', 'Guide.html', 'Guide.jpg'
     into layout.buildDirectory.dir("scripts")
 }
 preBuild.dependsOn copyProbe

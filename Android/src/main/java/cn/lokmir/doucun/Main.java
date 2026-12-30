@@ -44,8 +44,8 @@ public class Main extends Activity {
     int httpStatus;
     boolean failed;
 
-    final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私"};
-    final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话"};
+    final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私","使用说明"};
+    final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话","图文教程与操作手势"};
     // Indices 0–2 are persisted by older versions.
     static final int DEFAULT_TONE=5;
     int themeColor,themeInk;
@@ -271,18 +271,7 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();resumed=true;checkClip=true;
-        if(db.on(MediaCache.PHOTO_SYNC))MediaCache.maintenance.execute(()->{
-            if(media.syncDeletedPhotos())runOnUiThread(()->{
-                if(isDestroyed())return;
-                if(page.equals("主页"))show(page);
-                else if(refreshGallery!=null){
-                    selected.values().removeIf(item->item.has("cache")&&media.find(item,System.currentTimeMillis())==null);
-                    refreshGallery.run();
-                }
-            });
-        });
-        measureCache(false);host.post(this::drain);}
+    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
     protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
@@ -335,13 +324,20 @@ public class Main extends Activity {
         if(removalDialog!=null)removalDialog.dismiss();
         if(movieShare!=null)movieShare.cancel();
         if(Transfer.changed==update)Transfer.changed=null;
-        closeWeb();thumbs.shutdownNow();super.onDestroy();
+        closeGuide();closeWeb();thumbs.shutdownNow();super.onDestroy();
     }
     public void onBackPressed(){
         if(page.equals("主页"))super.onBackPressed();
         else show(page.equals("分享")||page.equals("设置")?"主页":"设置");
     }
+    WebView guide;
+    void closeGuide(){
+        if(guide==null)return;
+        if(guide.getParent() instanceof ViewGroup)((ViewGroup)guide.getParent()).removeView(guide);
+        guide.destroy();guide=null;
+    }
     void show(String name){
+        closeGuide();
         usage=null;queueButton=null;refreshGallery=null;progress=null;
         remember();clearSuggestion();suggestion=null;input=null;page=name;
         int mode=db.p.getInt("mode",0),tone=toneIndex();
@@ -400,6 +396,21 @@ public class Main extends Activity {
             progress.setTextSize(13);progress.setMinHeight(dp(36));root.addView(progress,-1,-2);
             displayStatus(loading?resolutionStatus:Transfer.busy?Transfer.status+"   管理":"");
         }
+        if(name.equals("使用说明")){
+            guide=new WebView(this);
+            guide.setBackgroundColor(bg);
+            WebSettings options=guide.getSettings();
+            options.setBlockNetworkLoads(true);
+            options.setAllowFileAccess(false);
+            options.setAllowContentAccess(false);
+            options.setJavaScriptEnabled(true);
+            guide.setWebViewClient(new WebViewClient(){
+                @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return true;}
+            });
+            root.addView(guide,new LinearLayout.LayoutParams(-1,0,1));
+            guide.loadUrl("file:///android_asset/Guide.html#android&"+(dark?"dark":"light"));
+            return;
+        }
         ScrollView scroll=name.equals("分享")?new GalleryScroll():new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
         if(scroll instanceof GalleryScroll){
             FrameLayout galleryLayer=new FrameLayout(this);
@@ -414,7 +425,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.1.10  ·  Build 58\n版权所有@lokmir");break;
+                centered("DouCun Android 2.1.11  ·  Build 59\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -427,7 +438,8 @@ public class Main extends Activity {
         "M14 23H5V3h15v8 M9 8h7 M9 12h4 M19 14a4 4 0 1 0 .1 0 M22 21l4 4",
         "M6 15V8a2 2 0 0 1 4 0v5V5a2 2 0 0 1 4 0v8V6a2 2 0 0 1 4 0v8V9a2 2 0 0 1 4 0v9Q20 27 11 24L3 16Q2 12 6 15",
         "M12 3h4l1 3 3 1 3-1 2 4-3 3v2l3 3-2 4-4-1-2 1-1 3h-4l-1-3-3-1-3 1-2-4 3-3v-2l-3-3 2-4 4 1 2-1z M14 10a4 4 0 1 0 .1 0",
-        "M3 13L25 3l-6 21-6-7-10-4 M13 17L25 3"
+        "M3 13L25 3l-6 21-6-7-10-4 M13 17L25 3",
+        "M14 7Q9 3 2 5V22Q9 20 14 24Q19 20 26 22V5Q19 3 14 7V24"
     };
     View glyph(int index,Runnable run,String desc){return glyph(index,run,desc,index==6?accent:ink);}
     View glyph(int index,Runnable run,String desc,int color){
@@ -473,7 +485,7 @@ public class Main extends Activity {
         box.addView(caption,LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT);
         return box;
     }
-    View tile(int i){return tile(i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 主题色":details[i],()->show(topics[i]));}
+    View tile(int i){return tile(i==5?8:i==0?0:i+1,topics[i],i==1?tones[toneIndex()]+" · 主题色":details[i],()->show(topics[i]));}
     View tile(int icon,String title,String text,Runnable run){
         LinearLayout box=column();box.setMinimumHeight(dp(142));box.setBackground(shape(card,16));box.setPadding(dp(15),dp(15),dp(12),dp(14));
         box.addView(glyph(icon,null,null),dp(27),dp(27));
@@ -683,9 +695,7 @@ public class Main extends Activity {
         s.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x55888888}));
         s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         s.setOnCheckedChangeListener((b,value)->{
-            SharedPreferences.Editor edit=db.p.edit().putBoolean(key,value);
-            if(key.equals(MediaCache.PHOTO_SYNC))edit.putString(MediaCache.SYNC_EPOCH,value?UUID.randomUUID().toString():"");
-            edit.apply();
+            db.p.edit().putBoolean(key,value).apply();
         });add(s,9);
     }
     void permission(){
@@ -743,8 +753,6 @@ public class Main extends Activity {
     }
     void cacheSettings(){
         toggle("显示最近保存","history");
-        toggle("相册删图时同步清理缓存",MediaCache.PHOTO_SYNC);
-        note("默认开启。仅同步开启后由本版抖存新写入相册的照片。回到抖存时清除对应记录和缓存，恢复相册照片不会恢复缓存。");
         String[] labels={"30 天","15 天","7 天"};
         option("缓存保留时间",media.days()+" 天",()->{
             int current=media.days()==30?0:media.days()==7?2:1;
@@ -957,13 +965,23 @@ public class Main extends Activity {
         }
         prepare(tasks,key.isEmpty()?Integer.toHexString(lastClip.hashCode()):key,PublicPage.MOBILE,url);
     }
+    static final int PAGE_LIMIT=6;
+    static final long PAGE_DELAY_MS=1500;
     void finishPage(String url,String probe,String message){
-        String next=Parser.inspectionPage(url);
-        if(!Parser.xhs(url)&&pageAttempts<3&&resumed&&next!=null&&Parser.work(next).equals(expected)){
-            pageAttempts++;route="作品页";
-            resolving("正在自动重新解析 "+pageAttempts+"/3   取消");
-            web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
-            browse(next,probe);return;
+        String target=!expected.isEmpty()&&expected.equals(Parser.work(source))?source:url;
+        String next=Parser.xhs(target)?target:Parser.inspectionPage(target);
+        if(pageAttempts<PAGE_LIMIT&&resumed&&next!=null&&Parser.allowed(next,false)&&Parser.work(next).equals(expected)){
+            int token=++epoch;
+            resolving("正在等待重新解析 "+(pageAttempts+1)+"/"+PAGE_LIMIT+"   取消");
+            host.postDelayed(()->{
+                if(token!=epoch||!loading)return;
+                if(!resumed){finishPage(url,probe,message);return;}
+                pageAttempts++;route="作品页";
+                resolving("正在自动重新解析 "+pageAttempts+"/"+PAGE_LIMIT+"   取消");
+                if(web!=null)web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+                browse(next,probe);
+            },PAGE_DELAY_MS);
+            return;
         }
         if(snapshot!=null)try{accept(snapshot,Parser.plan(snapshot,db.on("motion")));return;}catch(JSONException ignored){}
         failure(message);
@@ -1008,7 +1026,7 @@ public class Main extends Activity {
     void failure(String reason){
         boolean renewing=autoRenew;
         closeWeb();autoRenew=false;refreshing=false;failed=true;
-        db.fail((renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason+" · 网页轮次 "+pageAttempts+pageTrace.summary(),source,original);
+        db.fail((Parser.xhs(source)?"小红书 · ":"抖音 · ")+(renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason+" · 网页轮次 "+pageAttempts+pageTrace.summary(),source,original);
         if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<Parser.MAX_ATTEMPTS&&!Transfer.stop){
             JSONArray old=db.array("todo");
             String work=db.p.getString("work",""),page=db.p.getString("source","");
