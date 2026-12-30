@@ -438,8 +438,6 @@ struct RecentVideoPreview: View {
     @State private var error: String?
     @State private var needsAccess = false
 
-    @GestureState private var dragging = false
-    @State private var vertical: Bool?
     @State private var exiting = false
 
     private func exitPreview() {
@@ -450,21 +448,11 @@ struct RecentVideoPreview: View {
 
     private var exitGesture: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .updating($dragging) { _, active, _ in active = true }
-            .onChanged { value in
-                let x = abs(value.translation.width), y = abs(value.translation.height)
-                if vertical == nil {
-                    if y > x * 1.5 { vertical = true }
-                    else if x > y * 1.5 { vertical = false }
-                }
-            }
             .onEnded { value in
-                defer { vertical = nil }
-                let dy = value.translation.height
-                let predicted = value.predictedEndTranslation.height
-                guard !turning, vertical != false, abs(dy) > 1.5 * abs(value.translation.width),
-                      abs(dy) >= 96 || (abs(dy) >= 60 && dy * predicted > 0 && abs(predicted) >= 160)
-                else { return }
+                guard PreviewSwipe.shouldDismiss(dx: value.translation.width,
+                                                 dy: value.translation.height,
+                                                 predictedY: value.predictedEndTranslation.height,
+                                                 turning: turning) else { return }
                 exitPreview()
             }
     }
@@ -529,9 +517,6 @@ struct RecentVideoPreview: View {
             PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
                          begin: beginTurn, finish: finishTurn)
             .simultaneousGesture(exitGesture)
-            .onChange(of: dragging) { active in
-                if !active { vertical = nil }
-            }
             .ignoresSafeArea()
             VStack(spacing: 0) {
                 header

@@ -3,6 +3,34 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testPreviewSwipeIncludes45DegreesInBothDirections() {
+        for y: CGFloat in [-60, 60] {
+            for x: CGFloat in [-60, 60] {
+                XCTAssertTrue(PreviewSwipe.shouldDismiss(dx: x, dy: y, predictedY: y, turning: false))
+                XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: x * 1.01, dy: y, predictedY: y * 4, turning: false))
+            }
+        }
+    }
+
+    func testPreviewSwipeRequiresDistanceOrFastFlickInSameDirection() {
+        for sign: CGFloat in [-1, 1] {
+            func exits(_ distance: CGFloat, _ prediction: CGFloat) -> Bool {
+                PreviewSwipe.shouldDismiss(dx: 20, dy: sign * distance, predictedY: sign * prediction, turning: false)
+            }
+            XCTAssertFalse(exits(59, 59))
+            XCTAssertTrue(exits(60, 60))
+            XCTAssertFalse(exits(29, 300))
+            XCTAssertFalse(exits(30, 159))
+            XCTAssertFalse(exits(30, -180))
+            XCTAssertTrue(exits(30, 160))
+        }
+    }
+
+    func testPreviewSwipeDoesNotInterruptPaging() {
+        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 110, dy: 70, predictedY: 200, turning: false))
+        XCTAssertFalse(PreviewSwipe.shouldDismiss(dx: 50, dy: 110, predictedY: 220, turning: true))
+    }
+
     func testSelectionKeepsUnselectedSibling() {
         var history = RecentSaves()
         for key in ["one","two"] {
