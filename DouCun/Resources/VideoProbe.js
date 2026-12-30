@@ -63,12 +63,13 @@
       }
       return [...urls].slice(0, MAX_ALTERNATIVES + 1);
     }
-    if (note.type === 'video') {
-      const [url, ...alternativeURLs] = clips(note.video?.media?.stream);
-      if (url) result.candidates.push({kind:'video', url, alternativeURLs, source:'小红书视频'});
-    } else if (note.type === 'normal' && Array.isArray(note.imageList)) {
+    // A video-labelled note may also contain a full live album and a rendered slideshow.
+    // A normal video cover alone must never replace its playable stream.
+    const images = Array.isArray(note.imageList) ? note.imageList : [];
+    const videoNote = note.type === 'video';
+    if (note.type === 'normal' || (videoNote && images.length > 1)) {
       result.hasStructuredImages = result.hasStructuredAlbum = true;
-      for (const [index, image] of note.imageList.slice(0, MAX_IMAGES).entries()) {
+      for (const [index, image] of images.slice(0, MAX_IMAGES).entries()) {
         const detail = Array.isArray(image?.infoList) && image.infoList.find(x => x?.imageScene === 'H5_DTL');
         const url = cdn(detail?.url, 'image') || cdn(image?.url, 'image');
         if (!url) continue;
@@ -76,7 +77,17 @@
         if (image.livePhoto && !pairedVideoURLs.length) result.diagnostic = '部分实况仅提供静态图片';
         result.candidates.push({kind:'image', url, imageIndex:index+1, pairedVideoURLs, source:'小红书图片'});
       }
-      if (result.candidates.length !== note.imageList.length) result.diagnostic = '笔记中部分图片不可用或超过数量上限';
+      if (result.candidates.length !== images.length) result.diagnostic = '笔记中部分图片不可用或超过数量上限';
+    }
+    if (videoNote && !result.candidates.some(item => item.pairedVideoURLs.length > 0)) {
+      result.hasStructuredImages = result.hasStructuredAlbum = false;
+      result.candidates = [];
+      delete result.diagnostic;
+      const [url, ...alternativeURLs] = clips(note.video?.media?.stream);
+      if (url) result.candidates.push({kind:'video', url, alternativeURLs, source:'小红书视频'});
+      if (images.length > 1 && images.some(item => item?.livePhoto === true)) {
+        result.diagnostic = '未取得逐张实况片段，仅提供合集视频';
+      }
     }
     if (!result.candidates.length) result.diagnostic = '小红书未提供可保存的媒体，请检查笔记是否公开';
     return result;

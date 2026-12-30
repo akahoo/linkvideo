@@ -497,4 +497,31 @@ test('XHS rejects mismatched notes and unrelated images, preserves motion slots'
   assert.ok(r.diagnostic);
 });
 
+test('XHS video-labelled live album keeps six ordered pairs without its slideshow', () => {
+  const imageList = Array.from({length:6}, (_,i) => ({
+    url:'https://img.xhscdn.com/'+i+'.jpg', livePhoto:true,
+    stream:{h264:[{masterUrl:'https://cdn.xhscdn.com/'+i+'.mp4'}]}
+  }));
+  const result = xhs({type:'video', video:{media:{stream}}, imageList});
+  assert.ok(result.hasStructuredAlbum && result.hasStructuredImages);
+  assert.equal(result.candidates.length,6);
+  result.candidates.forEach((item,i) => {
+    assert.equal(item.kind,'image');
+    assert.equal(item.imageIndex,i+1);
+    assert.equal(item.url,imageList[i].url);
+    assert.deepEqual(item.pairedVideoURLs,[imageList[i].stream.h264[0].masterUrl]);
+  });
+  imageList[1].livePhoto = false;
+  const mixed = xhs({type:'video', video:{media:{stream}}, imageList});
+  assert.deepEqual(mixed.candidates.map(c=>c.pairedVideoURLs.length),[1,0,1,1,1,1]);
+});
+test('XHS ordinary video covers and unavailable motion cannot displace the video', () => {
+  const cover={url:'https://img.xhscdn.com/cover.jpg',livePhoto:false};
+  for (const imageList of [[cover],[cover,cover],[cover,{...cover,livePhoto:true,stream:{}}]]) {
+    const r=xhs({type:'video',video:{media:{stream}},imageList});
+    assert.equal(r.hasStructuredAlbum,false);
+    assert.deepEqual(r.candidates.map(c=>c.kind),['video']);
+  }
+});
+
 console.log(`\n${passed} JavaScript detection tests passed. Mock DOM only; no network or real WebView used.`);
