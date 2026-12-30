@@ -30,6 +30,15 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void dismissesBothWaysButNotOnPageSwipesOrShortDrags(){
+        assertTrue(Main.dismissPreview(10,-110,60,420));
+        assertTrue(Main.dismissPreview(-5,110,60,420));
+        assertTrue(Main.dismissPreview(5,65,60,145));
+        assertFalse(Main.dismissPreview(8,-65,60,400));
+        assertFalse(Main.dismissPreview(100,100,60,130));
+        assertFalse(Main.dismissPreview(-160,90,60,120));
+        assertFalse(Main.dismissPreview(0,20,60,120));
+    }
     @Test public void pagerSnapsBackAtEdgesAndOnShortSlowDrags(){
         assertEquals(0,Main.pageStep(0,3,150,0,400,48,300));
         assertEquals(0,Main.pageStep(2,3,-150,0,400,48,300));

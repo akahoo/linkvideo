@@ -89,7 +89,7 @@ final class MovieShare {
                 Collections.singletonList(Presentation.createForHeight(silent?480:720)))).build();
         render(context,new Composition.Builder(new EditedMediaItemSequence.Builder(item).build()).build(),output,45000);
     }
-    static void compileAlbum(android.content.Context context,List<File> sources,Uri music,File output)throws Exception{
+    static void compileAlbum(android.content.Context context,List<File> sources,File output)throws Exception{
         List<EditedMediaItem> clips=new ArrayList<>();
         int width=1080,height=1920;
         MediaMetadataRetriever meta=new MediaMetadataRetriever();
@@ -108,19 +108,8 @@ final class MovieShare {
         }
         List<EditedMediaItemSequence> sequences=new ArrayList<>();
         sequences.add(new EditedMediaItemSequence.Builder(clips).build());
-        if(music!=null){
-            EditedMediaItem track=new EditedMediaItem.Builder(MediaItem.fromUri(music)).setRemoveVideo(true).build();
-            sequences.add(new EditedMediaItemSequence.Builder(track).setIsLooping(true).build());
-        }
         render(context,new Composition.Builder(sequences).build(),output,Math.max(90000L,clips.size()*20000L));
         validate(output);
-        if(music!=null){
-            MediaMetadataRetriever result=new MediaMetadataRetriever();
-            try{
-                result.setDataSource(output.getPath());
-                if(!"yes".equals(result.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException();
-            }finally{result.release();}
-        }
     }
     private static void render(android.content.Context context,Composition composition,File output,long timeout)throws Exception{
         android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());

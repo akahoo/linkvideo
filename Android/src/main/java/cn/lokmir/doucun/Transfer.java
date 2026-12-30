@@ -200,23 +200,22 @@ public class Transfer extends Service {
             if(file==null)throw new Problem("实况片段缓存缺失，请重新下载");
             ordered.add(file);
         }
-        String audio=db.p.getString("movieAudio",null);
         File output=new File(getCacheDir(),UUID.randomUUID()+".mp4");
         try{
-            MovieShare.compileAlbum(this,ordered,audio==null?null:Uri.parse(audio),output);
+            MovieShare.compileAlbum(this,ordered,output);
             MediaMetadataRetriever r=new MediaMetadataRetriever();
             long duration;
             try{
                 r.setDataSource(output.getPath());
                 duration=Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-                if(duration<=0||audio!=null&&!"yes".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))
+                if(duration<=0)
                     throw new IOException();
             }finally{r.release();}
             File copy=cacheDownload(output,"video/mp4");
             JSONObject saved=db.record(work,Tasks.MOVIE,Uri.parse("doucun://recent/"+copy.getName()),true,duration,copy,false,
-                db.p.getString("movieRevision","silent")+":"+slots);
+                "silent:"+slots);
             autoExport(saved);
-        }catch(Exception e){throw new Problem("合集生成失败，已保留实况，请检查配乐和空间");}
+        }catch(Exception e){throw new Problem("合集生成失败，已保留实况，请检查可用空间");}
         finally{output.delete();}
     }
     void save(JSONObject task)throws Exception{save(task,null);}

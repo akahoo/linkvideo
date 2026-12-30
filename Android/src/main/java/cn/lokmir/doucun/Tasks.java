@@ -33,7 +33,7 @@ final class Tasks {
     }
     // Album positions 1...50 belong to source media. The optional movie is always last.
     static final String MOVIE="51v";
-    static JSONObject compilation(JSONArray source,String work,String revision){
+    static JSONObject compilation(JSONArray source,String work){
         if(!work.startsWith("xhs-"))return null;
         JSONArray slots=new JSONArray();
         for(int i=1;i<source.length();i++){
@@ -43,7 +43,7 @@ final class Tasks {
         }
         if(slots.length()<2)return null;
         try{return new JSONObject().put("id",MOVIE).put("video",true).put("urls",new JSONArray())
-                .put("slots",slots).put("edition",revision+":"+slots);}
+                .put("slots",slots).put("edition","silent:"+slots);}
         catch(JSONException invalid){return null;}
     }
     static String label(String id){
