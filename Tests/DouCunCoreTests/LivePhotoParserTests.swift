@@ -3,6 +3,19 @@ import XCTest
 @testable import DouCunCore
 
 final class LivePhotoParserTests: XCTestCase {
+    func testLiveOriginalRequiresMatchingUnstyledKeys() {
+        let base = "https://sns-img-qc.xhscdn.com/notes/0123456789abcdef"
+        let mirror = base.replacingOccurrences(of: "-qc", with: "-qn")
+        func valid(_ url: String, _ backup: String? = nil) -> Bool {
+            VideoCandidate(url: URL(string: url)!, source: "test", kind: .image,
+                alternativeURLs: backup.map { [URL(string: $0)!] } ?? []).isOriginalNoteImage
+        }
+        XCTAssertTrue(valid(base, mirror))
+        XCTAssertFalse(valid(base + "!h5_1080jpg"))
+        XCTAssertFalse(valid(base, mirror + "0"))
+        XCTAssertFalse(valid(base.replacingOccurrences(of: "sns-img", with: "sns-webpic")))
+    }
+
     private let target = "7706822829946416271"
     private let photo = "https://p3-sign.douyinpic.com/target~watermark.jpg?token=a%2Fb&x=1"
     private let photo2 = "https://p9-sign.douyinpic.com/second.webp?token=c%2Fd"

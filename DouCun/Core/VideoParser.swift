@@ -13,6 +13,14 @@ public struct VideoCandidate: Identifiable, Equatable, Sendable {
     public let pairedVideoURLs: [URL]
     /// A standalone clip's original one-based slot in a mixed album; nil for legacy video mirrors.
     public let albumIndex: Int?
+    // Only clean, matching full-size CDN keys. A styled H5 fallback may carry a logo.
+    var isOriginalNoteImage: Bool {
+        kind == .image && urls.allSatisfy {
+            $0.path == url.path && $0.absoluteString.range(
+                of: #"^https://sns-img-q[cn]\.xhscdn\.com/(?:[a-zA-Z0-9_-]{1,64}/){0,3}[a-zA-Z0-9_-]{16,128}$"#,
+                options: .regularExpression) != nil
+        }
+    }
     public var hasPairedVideo: Bool { kind == .image && !pairedVideoURLs.isEmpty }
     public var id: String {
         if kind == .image { return "image:\(imageIndex ?? 0):\(url.absoluteString)" }

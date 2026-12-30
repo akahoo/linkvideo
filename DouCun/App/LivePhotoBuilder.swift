@@ -275,7 +275,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: attempt == 1 ? 4096 : 1920,
+                kCGImageSourceThumbnailMaxPixelSize: attempt <= 2 ? 4096 : 1920,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary),
               let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),

@@ -409,9 +409,14 @@ final class VideoStore: ObservableObject {
         let key = itemKey(candidate)
         guard let entry = cached(key) else { return false }
         if preferLive && candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true {
-            return entry.live && entry.cache?.framePoster == true
+            guard entry.live else { return false }
+            if candidate.isOriginalNoteImage {
+                // Older builds marked the download as original even when the saved still was a frame.
+                return entry.cache?.originalImage == true && entry.cache?.framePoster != true
+            }
+            return entry.cache?.framePoster == true || entry.cache?.originalImage == true
         }
-        if candidate.kind == .image && candidate.url.host == "sns-img-qc.xhscdn.com" {
+        if candidate.isOriginalNoteImage {
             return entry.cache?.originalImage == true || entry.cache?.framePoster == true
         }
         return !preferLive || !candidate.hasPairedVideo || entry.live || entry.isVideo || ledger.motionItemKeys.contains(key)
@@ -1129,8 +1134,8 @@ final class VideoStore: ObservableObject {
                 let (outcome, copy) = try await downloadAndSave(candidate, key: key, index: index, preserveExistingStatic: !force && cached(key) != nil)
                 if outcome != .existingStatic {
                     var copy = copy
-                    if candidate.kind == .image && candidate.url.host == "sns-img-qc.xhscdn.com" {
-                        copy?.originalImage = true
+                    if candidate.isOriginalNoteImage {
+                        if copy?.framePoster != true { copy?.originalImage = true }
                     }
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
@@ -1252,12 +1257,13 @@ final class VideoStore: ObservableObject {
                     attemptedMotion = true
                     defer { TransferFiles.remove(video.url) }
                     try Task.checkCancellation()
-                    let framePoster = candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true
+                    let noteLive = candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true
                     motionStage = "实况缓存失败"
                     for attempt in 1...3 {
                         try Task.checkCancellation()
                         stage = .preparing
                         batchProgress = "正在合成实况照片 \(attempt)/3"
+                        let framePoster = noteLive && (!candidate.isOriginalNoteImage || attempt == 3)
                         let pair: LivePhotoResources
                         do {
                             pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url, attempt: attempt, framePoster: framePoster)
