@@ -16,12 +16,12 @@
   const found = [], videoSeen = new Set(), albums = [];
   let hasBlob = false, workTitle = '', walkedNodes = 0;
 
-  function safeURL(raw, kind) {
+  function safeURL(raw, kind, xhs = false) {
     if (typeof raw !== 'string' || raw !== raw.trim() || raw.length > 16384) return null;
     try {
       const url = new URL(raw);
       if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
-      if (!onDomain(url.hostname.toLowerCase(), kind === 'image' ? imageDomains : videoDomains)) return null;
+      if (xhs ? !url.hostname.endsWith('.xhscdn.com') : !onDomain(url.hostname.toLowerCase(), kind === 'image' ? imageDomains : videoDomains)) return null;
       if (/\.(?:m3u8|mpd|m4s|ts|mp3|m4a|aac|wav|flac|ogg|opus|html?|json|js|css)$/i.test(url.pathname)) return null;
       if (kind === 'image' && /\.(?:mp4|mov|webm|m4v|mkv|avi)$/i.test(url.pathname)) return null;
       if (kind === 'video' && /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|svg|ico)$/i.test(url.pathname)) return null;
@@ -35,6 +35,54 @@
       return raw; // Preserve source watermark transformations and signed query strings verbatim.
     } catch (_) { return null; }
   }
+  // Only the current mobile note owns media. Never walk the recommendation feed.
+  if (['xhslink.com', 'www.xiaohongshu.com', 'xiaohongshu.com'].includes(pageURL.hostname)) {
+    const result = {page: location.href, title: document.title, candidates: [], hasBlob: false,
+      hasStructuredAlbum: false, hasStructuredImages: false, workResponsePending: false, hasCapturedWorkResponse: false};
+    const id = pageURL.pathname.match(/^\/(?:discovery\/item|explore)\/([a-f0-9]{24})\/?$/)?.[1];
+    const note = window.__INITIAL_STATE__?.noteData?.data?.noteData;
+    if (!id || note?.noteId !== id) return {...result, diagnostic: '未读取到对应的小红书笔记，请重新复制公开分享链接'};
+    result.title = note.title || document.title;
+    function cdn(raw, kind) {
+      if (typeof raw !== 'string') return null;
+      const secure = raw.replace(/^http:\/\//i, 'https://');
+      return safeURL(secure, kind, true);
+    }
+    function clips(stream) {
+      const urls = new Set();
+      for (const codec of ['h265', 'h264']) {
+        const list = stream?.[codec];
+        if (!Array.isArray(list)) continue;
+        for (const track of list.slice(0, 12).sort((a,b) => b?.width - a?.width)) {
+          const mirrors = Array.isArray(track?.backupUrls) ? track.backupUrls.slice(0, 3) : [];
+          for (const raw of [track?.masterUrl, ...mirrors]) {
+            const url = cdn(raw, 'video');
+            if (url) urls.add(url);
+          }
+        }
+      }
+      return [...urls].slice(0, MAX_ALTERNATIVES + 1);
+    }
+    if (note.type === 'video') {
+      const [url, ...alternativeURLs] = clips(note.video?.media?.stream);
+      if (url) result.candidates.push({kind:'video', url, alternativeURLs, source:'小红书视频'});
+    } else if (note.type === 'normal' && Array.isArray(note.imageList)) {
+      result.hasStructuredImages = result.hasStructuredAlbum = true;
+      for (const [index, image] of note.imageList.slice(0, MAX_IMAGES).entries()) {
+        const detail = Array.isArray(image?.infoList) && image.infoList.find(x => x?.imageScene === 'H5_DTL');
+        const url = cdn(detail?.url, 'image') || cdn(image?.url, 'image');
+        if (!url) continue;
+        const pairedVideoURLs = image.livePhoto === true ? clips(image.stream) : [];
+        if (image.livePhoto && !pairedVideoURLs.length) result.diagnostic = '部分实况仅提供静态图片';
+        result.candidates.push({kind:'image', url, imageIndex:index+1, pairedVideoURLs, source:'小红书图片'});
+      }
+      if (result.candidates.length !== note.imageList.length) result.diagnostic = '笔记中部分图片不可用或超过数量上限';
+    }
+    if (!result.candidates.length) result.diagnostic = '小红书未提供可保存的媒体，请检查笔记是否公开';
+    return result;
+  }
+
+
   function addVideo(raw, source) {
     if (typeof raw !== 'string') return;
     if (raw.startsWith('blob:')) { hasBlob = true; return; }

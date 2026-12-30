@@ -261,7 +261,7 @@ public class Main extends Activity {
             String s=i.getStringExtra(Intent.EXTRA_TEXT);i.setAction(null);
             if(s!=null){
                 String link=Parser.link(s);
-                if(link==null){toast("请分享一条抖音作品链接");return;}
+                if(link==null){toast("请分享一条抖音或小红书作品链接");return;}
                 enqueue(link);host.post(this::drain);return;
             }
         }
@@ -386,7 +386,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 1.8.28  ·  Build 44\n版权所有@lokmir");break;
+                centered("DouCun Android 2.0.0  ·  Build 45\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -783,7 +783,7 @@ public class Main extends Activity {
                 option("设置软件权限","",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
                 note("请允许通知和所需的剪贴板访问。保存本应用创建的照片和视频无需读取整个相册。");
                 option("清除网页会话","",()->{CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();toast("已清除网页会话");});
-                note("仅在前台检查抖音分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近保存使用本机缓存，旧记录可通过原相册地址读取。仅保存有权使用的公开内容。");
+                note("仅在前台检查抖音或小红书分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近保存使用本机缓存，旧记录可通过原相册地址读取。仅保存有权使用的公开内容。");
         }
     }
     void save(){
@@ -795,7 +795,7 @@ public class Main extends Activity {
                 if(!loading)input.setText("");
                 host.post(this::drain);
             }else if(pending()&&!Transfer.busy&&!loading)recovery();
-            else toast("请复制另一条抖音作品链接");
+            else toast("请复制另一条抖音或小红书作品链接");
             return;
         }
         if(input.length()==0){
@@ -803,7 +803,7 @@ public class Main extends Activity {
             if(pasted!=null)input.setText(pasted);
         }
         String link=Parser.link(input.getText().toString());
-        if(link==null){toast("请粘贴一条抖音作品链接");return;}
+        if(link==null){toast("请粘贴一条抖音或小红书作品链接");return;}
         resolvePage(link,true);
     }
     // The automatic download path never needs a home screen input field.
@@ -823,7 +823,8 @@ public class Main extends Activity {
         try{
             web=new WebView(this);WebSettings settings=web.getSettings();
             if(refreshing)settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-            settings.setUserAgentString(PublicPage.MOBILE);settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
+            if(!Parser.xhs(link))settings.setUserAgentString(PublicPage.MOBILE);
+            settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
             settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
             settings.setMediaPlaybackRequiresUserGesture(true);
             host.addView(web,0,new FrameLayout.LayoutParams(-1,-1));web.setAlpha(0);
@@ -832,7 +833,14 @@ public class Main extends Activity {
                 WebViewCompat.addDocumentStartJavaScript(web,script("MediaCapture.js"),new HashSet<>(Arrays.asList("https://*.douyin.com","https://*.iesdouyin.com","https://iesdouyin.com")));
             String probe=script("VideoProbe.js");
             web.setWebViewClient(new WebViewClient(){
-                public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){return !Parser.allowed(r.getUrl().toString(),false);}
+                public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
+                    if(Parser.allowed(r.getUrl().toString(),false))return false;
+                    String host=r.getUrl().getHost();
+                    if(r.isForMainFrame()&&Parser.xhs(link)&&host!=null&&
+                            (host.equals("xiaohongshu.com")||host.endsWith(".xiaohongshu.com")))
+                        view.post(()->{if(web==view)failure("小红书页面不可用或需要验证，请确认笔记可访问后重新分享");});
+                    return true;
+                }
                 public void onPageStarted(WebView v,String url,Bitmap icon){
                     if(web!=v)return;
                     if(!Parser.allowed(url,false)){v.stopLoading();return;}
@@ -842,6 +850,7 @@ public class Main extends Activity {
                     if(!early)try{v.evaluateJavascript(script("MediaCapture.js"),null);}catch(Exception ignored){}
                 }
             });
+            if(Parser.xhs(link)){browse(link,probe);return;}
             String extract=script("Snapshot.js");
             reader=new Thread(()->{
                 PublicPage page=new PublicPage(link,db);
@@ -916,7 +925,7 @@ public class Main extends Activity {
     }
     void finishPage(String url,String probe,String message){
         String next=Parser.inspectionPage(url);
-        if(pageAttempts<3&&resumed&&next!=null&&Parser.work(next).equals(expected)){
+        if(!Parser.xhs(url)&&pageAttempts<3&&resumed&&next!=null&&Parser.work(next).equals(expected)){
             pageAttempts++;route="作品页";
             resolving("正在自动重新解析 "+pageAttempts+"/3   取消");
             web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -951,7 +960,7 @@ public class Main extends Activity {
                     return;
                 }
                 if(tasks.length()==0&&!r.optBoolean("workResponsePending")&&round>=3&&hint.contains("页面当前显示")){
-                    finishPage(url,script,"抖音网页未提供可保存的媒体");return;
+                    finishPage(url,script,"抖音或小红书网页未提供可保存的媒体");return;
                 }
             }catch(Exception ignored){}
             String last=confirmed;

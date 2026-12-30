@@ -474,4 +474,27 @@ test('retired original-audio metadata is never collected as an extra work video'
   assert.equal(result.candidates[0].kind, 'image');
 });
 
+
+const noteId = 'abcdef0123456789abcdef01';
+function xhs(data) {
+  const location = new URL('https://www.xiaohongshu.com/discovery/item/' + noteId);
+  const window = {__INITIAL_STATE__:{noteData:{data:{noteData:{noteId,...data}}}}};
+  return plain(vm.runInNewContext(probe,{window,location,URL,document:{title:'note'}}));
+}
+const stream = {h264:[{masterUrl:'https://cdn.xhscdn.com/v.mp4'}],
+  h265:[{masterUrl:'http://cdn.xhscdn.com/h.mp4?x=a%2Fb',backupUrls:['https://cdn.xhscdn.com.evil.org/x']}]};
+test('XHS prefers HEVC and preserves signed paths with a compatible fallback', () => {
+  const result=xhs({type:'video', video:{media:{stream}}});
+  assert.equal(result.candidates[0].url,'https://cdn.xhscdn.com/h.mp4?x=a%2Fb');
+  assert.deepEqual(result.candidates[0].alternativeURLs,['https://cdn.xhscdn.com/v.mp4']);
+});
+test('XHS rejects mismatched notes and unrelated images, preserves motion slots', () => {
+  const imageList=[{url:photo},{url:'https://img.xhscdn.com/a.jpg',livePhoto:true,stream},
+    {url:'https://img.xhscdn.com/b.jpg',stream}];
+  assert.equal(xhs({noteId:other,type:'normal',imageList}).candidates.length,0);
+  const r=xhs({type:'normal',imageList});
+  assert.deepEqual(r.candidates.map(c=>[c.imageIndex,c.pairedVideoURLs.length]),[[2,2],[3,0]]);
+  assert.ok(r.diagnostic);
+});
+
 console.log(`\n${passed} JavaScript detection tests passed. Mock DOM only; no network or real WebView used.`);

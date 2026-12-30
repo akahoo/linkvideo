@@ -8,7 +8,21 @@ import org.json.*;
 final class Parser {
     static final Pattern URL = Pattern.compile("https?://[^\\s<>\"'，。；！、（）【】]+", Pattern.CASE_INSENSITIVE);
     static final Pattern WORK = Pattern.compile("(?:/(?:video|note|slides)/|[?&]modal_id=)(\\d{10,})");
+    static boolean xhs(String raw) {
+        URI uri=https(raw);
+        if(uri==null)return false;
+        String host=uri.getHost().toLowerCase(Locale.ROOT);
+        if(host.equals("xhslink.com"))return uri.getRawPath().matches("/(?:[ao]/)?[a-zA-Z0-9_-]{1,128}/?");
+        return (host.equals("www.xiaohongshu.com")||host.equals("xiaohongshu.com"))
+            &&uri.getRawPath().matches("/(?:discovery/item|explore)/[a-f0-9]{24}/?");
+    }
     static String work(String url) {
+        if(xhs(url)){
+            URI uri=URI.create(url);
+            if(uri.getHost().equalsIgnoreCase("xhslink.com"))return "";
+            String[] parts=uri.getRawPath().split("/");
+            return "xhs-"+parts[parts.length-1];
+        }
         Matcher m=WORK.matcher(url);
         return m.find()?m.group(1):"";
     }
@@ -25,6 +39,8 @@ final class Parser {
         URI uri=https(raw);
         if(uri==null)return false;
         String host=uri.getHost().toLowerCase(Locale.ROOT);
+        if(media&&host.endsWith(".xhscdn.com"))return true;
+        if(!media&&xhs(raw))return true;
         String domains="douyin.com iesdouyin.com";
         if(media) domains+=" douyinvod.com bytecdn.com ibytedtos.com ixigua.com snssdk.com amemv.com pstatp.com toutiaovod.com volccdn.com bytedance.com zcidclink.com 365yg.com douyinpic.com douyincdn.com byteimg.com";
         for(String d:domains.split(" ")) if(host.equals(d)||host.endsWith("."+d))return true;
@@ -32,7 +48,7 @@ final class Parser {
     }
     // Rebuild the diagnostic link from public identifiers only.
     static String logLink(String raw){
-        if(!allowed(raw,false))return "";
+        if(!allowed(raw,false)||xhs(raw))return "";
         URI uri=URI.create(raw);
         String path=uri.getRawPath();
         if("v.douyin.com".equalsIgnoreCase(uri.getHost())&&path.matches("/[A-Za-z0-9_-]{1,128}/?"))

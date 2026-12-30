@@ -4,6 +4,16 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
+    @Test public void publicNoteIdentityAndDomains(){
+        String id="abcdef0123456789abcdef01",page="https://www.xiaohongshu.com/discovery/item/"+id+"?xsec_token=sample";
+        assertEquals("https://xhslink.com/o/Example",Parser.link("分享 https://xhslink.com/o/Example 复制"));
+        assertEquals("xhs-"+id,Parser.work(page));
+        assertEquals("",Parser.logLink(page));
+        assertTrue(Parser.allowed("https://sns-video-v6.xhscdn.com/test",true));
+        assertFalse(Parser.allowed("https://sns.xhscdn.com.example.org/test",true));
+        assertNull(Parser.link("https://xhslink.com.example.org/o/Example"));
+        assertNull(Parser.link("https://www.xiaohongshu.com/login"));
+    }
     @Test public void sixAttemptsIncludeOriginalAndRefresh()throws Exception{
         JSONArray urls=new JSONArray().put("a").put("b").put("c").put("d");
         assertEquals("[\"a\",\"b\",\"c\",\"d\",\"a\",\"b\"]",Parser.attempts(urls,0).toString());
