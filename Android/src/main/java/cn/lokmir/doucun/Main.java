@@ -1408,7 +1408,19 @@ public class Main extends Activity {
         MediaController controls;
         Drawable animation;
         float downX,downY;
-        boolean tracking,dragging,vertical,settling;
+        boolean tracking,dragging,vertical,settling,resumeAfterDrag;
+        boolean pageDragging(){return dragging||settling&&shift!=0;}
+        void pauseForPage(){
+            if(player==null)return;
+            if(player.isPlaying()){
+                resumeAfterDrag=true;
+                player.pause();
+            }
+        }
+        void finishDrag(){
+            if(resumeAfterDrag&&player!=null)player.start();
+            resumeAfterDrag=false;
+        }
         FrameLayout pageView;
         ImageView before,after;
         android.animation.ValueAnimator slide;
@@ -1449,7 +1461,7 @@ public class Main extends Activity {
         void release(){
             generation++;
             if(slide!=null){slide.removeAllListeners();slide.cancel();slide=null;}
-            settling=dragging=tracking=vertical=false;
+            resumeAfterDrag=settling=dragging=tracking=vertical=false;
             shift=0;
             if(controls!=null){controls.hide();controls=null;}
             if(player!=null){
@@ -1476,6 +1488,7 @@ public class Main extends Activity {
                         Bitmap b=file==null?loadCover(uri,entry):android.media.ThumbnailUtils.createVideoThumbnail(file,new Size(720,1280),null);
                         cover=new BitmapDrawable(getResources(),b);
                     }else cover=loadPicture(uri,entry);
+                    if(cover instanceof BitmapDrawable bitmap)bitmap.getBitmap().prepareToDraw();
                     runOnUiThread(()->{if(token==generation)view.setImageDrawable(cover);});
                 }catch(Exception ignored){}
             });
@@ -1498,10 +1511,18 @@ public class Main extends Activity {
             slide.addListener(new android.animation.AnimatorListenerAdapter(){
                 public void onAnimationEnd(android.animation.Animator a){
                     settling=false;slide=null;
-                    if(step==0)return;
-                    Drawable cached=(step>0?after:before).getDrawable();
-                    index+=step;
-                    displayItem(cached);
+                    if(step==0){finishDrag();return;}
+                    // Present the final frame before VideoView tears down its decoder.
+                    settling=true;
+                    int token=generation;
+                    content.postOnAnimation(()->{
+                        if(token!=generation)return;
+                        ImageView incoming=step>0?after:before;
+                        Drawable cached=incoming.getDrawable();
+                        incoming.setImageDrawable(null);
+                        index+=step;
+                        displayItem(cached);
+                    });
                 }
             });
             slide.start();
@@ -1533,6 +1554,7 @@ public class Main extends Activity {
                     if(!dragging&&!vertical&&(previewStep(dx,dy,dp(10))!=0||previewStep(dy,dx,dp(10))!=0)){
                         vertical=Math.abs(dy)>Math.abs(dx);
                         dragging=!vertical;
+                        if(dragging)pauseForPage();
                         if(controls!=null)controls.hide();
                         MotionEvent cancel=MotionEvent.obtain(e);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -1584,7 +1606,12 @@ public class Main extends Activity {
                 v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                 controls=new MediaController(Main.this);
                 v.setMediaController(controls);controls.setAnchorView(v);
-                v.setOnPreparedListener(m->{if(token==generation){m.setLooping(true);v.start();}});
+                v.setOnPreparedListener(m->{
+                    if(token!=generation)return;
+                    m.setLooping(true);
+                    if(pageDragging())resumeAfterDrag=true;
+                    else v.start();
+                });
                 boolean[] tried={false};
                 v.setOnErrorListener((m,a,b)->{
                     if(token!=generation)return true;
@@ -1604,9 +1631,14 @@ public class Main extends Activity {
                 });
             }else{
                 ImageView image=new ImageView(Main.this);pageView.addView(image,-1,-1);
-                image.setImageDrawable(cached);
                 image.setOnClickListener(v->dismiss());
-                thumbs.submit(()->{
+                // Non-video neighbors were decoded at full preview resolution.
+                // Transfer the drawable instead of decoding the same motion photo twice.
+                if(cached!=null){
+                    animation=cached;
+                    image.setImageDrawable(cached);
+                    if(cached instanceof Animatable a)a.start();
+                }else thumbs.submit(()->{
                     try{
                         Drawable pic=loadPicture(uri,item);
                         runOnUiThread(()->{
