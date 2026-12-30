@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 import org.json.*;
 
 /** Only completed downloads enter this private, non-backed-up directory. */
-final class MediaCache {
+class MediaCache {
     static final long DAY=86_400_000L;
     static final int[] CHOICES={30,15,7};
     static final int[] LIMITS={1,5,10};
@@ -197,10 +197,105 @@ final class MediaCache {
             ContentValues done=new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING,0);
             for(Uri target:created)if(cr.update(target,done,null,null)!=1)throw new IOException();
+            rememberPhotoExports(missing,created);
             return created.size();
         }catch(Exception e){
             for(Uri target:created)try{cr.delete(target,null,null);}catch(Exception ignored){}
             throw new IOException(e);
+        }
+    }
+    static final String PHOTO_SYNC="syncAlbumPhotoDeletion";
+    static final String SYNC_EPOCH="photoSyncEpoch";
+
+    // Only receipts for our own completed writes can cause local removal.
+    // A content match in somebody else's album never grants that authority.
+    String libraryVersion(){
+        if(!android.os.Environment.MEDIA_MOUNTED.equals(android.os.Environment.getExternalStorageState()))return "";
+        try{
+            String version=MediaStore.getVersion(db.context);
+            return version==null?"":version;
+        }catch(RuntimeException unavailable){return "";}
+    }
+    void rememberPhotoExports(List<JSONObject> items,List<Uri> targets){
+        String epoch=db.p.getString(SYNC_EPOCH,"initial");
+        if(epoch.isEmpty()||!db.on(PHOTO_SYNC))return;
+        String version=libraryVersion();
+        if(version.isEmpty())return;
+        Map<String,String> receipts=new HashMap<>();
+        for(int i=0;i<items.size();i++){
+            JSONObject item=items.get(i);
+            if(!item.optBoolean("video")&&managed(item.optString("cache")))
+                receipts.put(item.optString("cache"),targets.get(i).toString());
+        }
+        if(receipts.isEmpty())return;
+        synchronized(Store.class){
+            try{
+                JSONArray recent=db.array("recent");
+                for(int g=0;g<recent.length();g++){
+                    JSONArray rows=recent.getJSONObject(g).getJSONArray("items");
+                    for(int j=0;j<rows.length();j++){
+                        JSONObject row=rows.getJSONObject(j);
+                        String uri=receipts.get(row.optString("cache"));
+                        if(uri!=null)row.put("photoTarget",uri).put("photoEpoch",epoch).put("photoVersion",version);
+                    }
+                }
+                db.p.edit().putString("recent",recent.toString()).apply();
+            }catch(JSONException invalid){/* Leave the export intact without a receipt. */}
+        }
+    }
+
+    boolean deletedPhoto(Uri target){
+        try{
+            if(!"media".equals(target.getAuthority())||!"content".equals(target.getScheme()))return false;
+            long id=ContentUris.parseId(target);
+            if(!target.equals(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,id))&&
+               !target.equals(ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri("external_primary"),id)))return false;
+            boolean trash=android.os.Build.VERSION.SDK_INT>=30;
+            android.os.Bundle args=new android.os.Bundle();
+            if(trash)args.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED,MediaStore.MATCH_INCLUDE);
+            String[] fields=trash?new String[]{"_id","is_trashed"}:new String[]{"_id"};
+            try(Cursor c=db.context.getContentResolver().query(target,fields,args,null)){
+                if(c==null||c.getExtras().getBoolean(android.provider.DocumentsContract.EXTRA_LOADING,false)||c.getExtras().containsKey(android.provider.DocumentsContract.EXTRA_ERROR))return false;
+                if(!c.moveToFirst())return c.getCount()==0;
+                return trash&&c.getLong(0)==id&&c.getInt(1)==1;
+            }
+        }catch(RuntimeException unavailable){return false;}
+    }
+
+    boolean syncDeletedPhotos(){
+        synchronized(albumLock){
+            String epoch=db.p.getString(SYNC_EPOCH,"initial");
+            if(epoch.isEmpty()||!db.on(PHOTO_SYNC))return false;
+            String version=libraryVersion();
+            if(version.isEmpty())return false;
+            String snapshot=db.p.getString("recent","[]");
+            Set<String> removed=new HashSet<>(),keep=new HashSet<>();
+            JSONArray recent;
+            try{
+                recent=new JSONArray(snapshot);
+                for(int g=recent.length()-1;g>=0;g--){
+                    JSONArray rows=recent.getJSONObject(g).getJSONArray("items");
+                    for(int i=rows.length()-1;i>=0;i--){
+                        JSONObject item=rows.getJSONObject(i);
+                        String name=item.optString("cache");
+                        if(!item.optBoolean("video")&&managed(name)&&epoch.equals(item.optString("photoEpoch"))
+                                &&version.equals(item.optString("photoVersion"))&&deletedPhoto(Uri.parse(item.optString("photoTarget")))){
+                            removed.add(name);
+                            rows.remove(i);
+                        }else keep.add(name);
+                    }
+                    if(rows.length()==0)recent.remove(g);
+                }
+            }catch(JSONException invalid){return false;}
+            if(removed.isEmpty()||!version.equals(libraryVersion()))return false;
+            synchronized(Store.class){
+                if(!snapshot.equals(db.p.getString("recent","[]"))||!db.on(PHOTO_SYNC)
+                        ||!epoch.equals(db.p.getString(SYNC_EPOCH,"initial")))return false;
+                if(!db.p.edit().putString("recent",recent.toString()).commit())return false;
+                removed.removeAll(keep);
+                for(String name:removed)new File(root,name).delete();
+                return true;
+            }
         }
     }
     File stage(JSONObject item)throws IOException{

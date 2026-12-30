@@ -271,7 +271,18 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
+    protected void onResume(){super.onResume();resumed=true;checkClip=true;
+        if(db.on(MediaCache.PHOTO_SYNC))MediaCache.maintenance.execute(()->{
+            if(media.syncDeletedPhotos())runOnUiThread(()->{
+                if(isDestroyed())return;
+                if(page.equals("主页"))show(page);
+                else if(refreshGallery!=null){
+                    selected.values().removeIf(item->item.has("cache")&&media.find(item,System.currentTimeMillis())==null);
+                    refreshGallery.run();
+                }
+            });
+        });
+        measureCache(false);host.post(this::drain);}
     protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
@@ -672,7 +683,9 @@ public class Main extends Activity {
         s.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x55888888}));
         s.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         s.setOnCheckedChangeListener((b,value)->{
-            db.p.edit().putBoolean(key,value).apply();
+            SharedPreferences.Editor edit=db.p.edit().putBoolean(key,value);
+            if(key.equals(MediaCache.PHOTO_SYNC))edit.putString(MediaCache.SYNC_EPOCH,value?UUID.randomUUID().toString():"");
+            edit.apply();
         });add(s,9);
     }
     void permission(){
@@ -730,6 +743,8 @@ public class Main extends Activity {
     }
     void cacheSettings(){
         toggle("显示最近保存","history");
+        toggle("相册删图时同步清理缓存",MediaCache.PHOTO_SYNC);
+        note("默认开启。仅同步开启后由本版抖存新写入相册的照片。回到抖存时清除对应记录和缓存，恢复相册照片不会恢复缓存。");
         String[] labels={"30 天","15 天","7 天"};
         option("缓存保留时间",media.days()+" 天",()->{
             int current=media.days()==30?0:media.days()==7?2:1;
