@@ -173,7 +173,7 @@ private struct PreviewSurface: UIViewRepresentable {
     let player: AVPlayer
     func makeUIView(context: Context) -> Surface { Surface() }
     func updateUIView(_ view: Surface, context: Context) {
-        (view.layer as? AVPlayerLayer)?.player = player
+        if let layer = view.layer as? AVPlayerLayer, layer.player !== player { layer.player = player }
     }
 }
 
@@ -225,27 +225,120 @@ private struct PreviewTransport: View {
     }
 }
 
-// Prepare only the neighboring pages. Playback remains owned by the selected page.
-private struct PreviewStill: View {
-    let item: RecentSaves.Entry
-    @State private var image: UIImage?
-    var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
-            else { ProgressView().tint(.white) }
-        }
-        .task(id: item.id) {
-            let entry = item
+// Keep at most the current page and its two neighbors decoded. No AVPlayer
+// is created for a neighbor, even when the user drags halfway and turns back.
+@MainActor private final class PreviewPoster: ObservableObject {
+    @Published private(set) var image: UIImage?
+    private var job: Task<Void, Never>?
+
+    init(_ entry: RecentSaves.Entry) {
+        job = Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let copy = entry.cache {
                     if !entry.isVideo, let url = RecentMediaCache.local.resolve(copy),
                        let frame = ImageSupport.thumbnail(url, maximumPixels: 1440) { return UIImage(cgImage: frame) }
-                    if let data = RecentMediaCache.local.poster(copy) { return UIImage(data: data) }
+                    if let data = RecentMediaCache.local.poster(copy), let image = UIImage(data: data) {
+                        return image.preparingForDisplay() ?? image
+                    }
                 }
                 return entry.cover.flatMap { UIImage(data: $0) }
             }.value
-            if !Task.isCancelled { image = loaded }
+            if !Task.isCancelled { self?.image = loaded }
         }
+    }
+
+    deinit { job?.cancel() }
+}
+
+private struct PreviewPage: View {
+    @ObservedObject var poster: PreviewPoster
+    var overlay: AnyView?
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let still = poster.image { Image(uiImage: still).resizable().scaledToFit() }
+            else { ProgressView().tint(.white) }
+            if let overlay { overlay }
+        }.ignoresSafeArea()
+    }
+}
+
+private struct PreviewPager: UIViewControllerRepresentable {
+    let items: [RecentSaves.Entry]
+    let index: Int
+    let overlay: AnyView
+    let begin: () -> Void
+    let finish: (Int) -> Void
+
+    @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+        var owner: PreviewPager
+        var pages: [Int: UIHostingController<PreviewPage>] = [:]
+        var moving = false
+        init(_ owner: PreviewPager) { self.owner = owner }
+
+        func page(_ index: Int) -> UIHostingController<PreviewPage>? {
+            guard owner.items.indices.contains(index) else { return nil }
+            if let page = pages[index] { return page }
+            let page = UIHostingController(rootView: PreviewPage(poster: PreviewPoster(owner.items[index]),
+                overlay: index == owner.index ? owner.overlay : nil))
+            page.view.tag = index
+            page.view.backgroundColor = .black
+            pages[index] = page
+            return page
+        }
+
+        func update() {
+            guard !moving else { return }
+            let index = owner.index
+            pages = pages.filter { abs($0.key - index) <= 1 }
+            page(index)?.rootView.overlay = owner.overlay
+            _ = page(index - 1)
+            _ = page(index + 1)
+        }
+
+        func pageViewController(_ controller: UIPageViewController, viewControllerBefore view: UIViewController) -> UIViewController? {
+            page(view.view.tag - 1)
+        }
+        func pageViewController(_ controller: UIPageViewController, viewControllerAfter view: UIViewController) -> UIViewController? {
+            page(view.view.tag + 1)
+        }
+        func pageViewController(_ controller: UIPageViewController, willTransitionTo pending: [UIViewController]) {
+            moving = true
+            owner.begin()
+        }
+        func pageViewController(_ controller: UIPageViewController, didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            moving = false
+            guard completed, let next = controller.viewControllers?.first?.view.tag else {
+                owner.finish(owner.index)
+                update()
+                return
+            }
+            for case let old as UIHostingController<PreviewPage> in previousViewControllers {
+                old.rootView.overlay = nil
+            }
+            owner.finish(next)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> UIPageViewController {
+        let controller = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
+        let bridge = context.coordinator
+        controller.dataSource = bridge
+        controller.delegate = bridge
+        if let first = bridge.page(index) { controller.setViewControllers([first], direction: .forward, animated: false) }
+        return controller
+    }
+    func updateUIViewController(_ controller: UIPageViewController, context: Context) {
+        context.coordinator.owner = self
+        context.coordinator.update()
+    }
+    static func dismantleUIViewController(_ controller: UIPageViewController, coordinator: Coordinator) {
+        controller.dataSource = nil
+        controller.delegate = nil
+        coordinator.pages.removeAll()
     }
 }
 
@@ -265,7 +358,8 @@ struct RecentVideoPreview: View {
     private func move(_ delta: Int) {
         let next = index + delta
         guard items.indices.contains(next) else { return }
-        releasePlayer()
+        let destination = items[next]
+        releasePlayer(keepAudio: destination.live || destination.isVideo)
         photo = nil
         useOriginal = false
         error = nil
@@ -321,47 +415,47 @@ struct RecentVideoPreview: View {
             }
     }
 
-    private var paging: Binding<Int> {
-        Binding(get: { index }, set: { target in
-            if target != index && !exiting && swipe.vertical != true { move(target - index) }
-        })
+    @State private var turning = false
+    @State private var resumeAfterTurn = false
+
+    private func beginTurn() {
+        guard !turning else { return }
+        turning = true
+        resumeAfterTurn = player.map { $0.timeControlStatus != .paused } ?? false
+        if resumeAfterTurn { player?.pause() }
     }
 
-    private func page(_ position: Int) -> some View {
-        let item = items[position]
-        return ZStack {
-            Color.black
-            if abs(index - position) <= 1 && (position != index || (photo == nil && error == nil && !started)) {
-                PreviewStill(item: item)
-            }
-            if position == index {
-                if let player {
-                    PreviewSurface(player: player).allowsHitTesting(false)
-                        .id(generation)
-                        .task(id: phase) {
-                            if phase == .active && !started {
-                                await start(player, token: generation)
-                            }
-                        }
-                } else if let photo {
-                    Image(uiImage: photo).resizable().scaledToFit()
-                } else if let error {
-                    VStack(spacing: 18) {
-                        Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
-                        if needsAccess {
-                            Button("设置软件权限") {
-                                if let url = URL(string: UIApplication.openSettingsURLString) {
-                                    UIApplication.shared.open(url)
-                                }
-                            }
-                        }
-                        Button("重新加载") { generation = UUID() }
-                    }.buttonStyle(.borderedProminent).padding()
+    private func finishTurn(_ next: Int) {
+        turning = false
+        if next != index { move(next - index) }
+        else if resumeAfterTurn && phase == .active && !exiting { player?.play() }
+        resumeAfterTurn = false
+    }
+
+    @ViewBuilder private var activeMedia: some View {
+        if let player {
+            PreviewSurface(player: player).background(started ? Color.black : Color.clear).allowsHitTesting(false)
+                .id(generation)
+                .task(id: phase) {
+                    if phase == .active && !started {
+                        await start(player, token: generation)
+                    }
                 }
-            }
+        } else if let photo {
+            Image(uiImage: photo).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+        } else if let error {
+            VStack(spacing: 18) {
+                Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
+                if needsAccess {
+                    Button("设置软件权限") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                }
+                Button("重新加载") { generation = UUID() }
+            }.buttonStyle(.borderedProminent).padding()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
     }
 
     private var header: some View {
@@ -381,10 +475,8 @@ struct RecentVideoPreview: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            TabView(selection: paging) {
-                ForEach(items.indices, id: \.self) { i in page(i).tag(i) }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
+                         begin: beginTurn, finish: finishTurn)
             .simultaneousGesture(exitGesture)
             .offset(y: reduceMotion ? 0 : swipe.offset)
             .opacity(max(0.45, 1.0 - Double(abs(swipe.offset)) / 520))
@@ -392,7 +484,7 @@ struct RecentVideoPreview: View {
             VStack(spacing: 0) {
                 header
                 Spacer()
-                if let player {
+                if let player, !turning {
                     PreviewTransport(player: player).id(generation).background(Color.black.opacity(0.65))
                 }
             }
@@ -424,20 +516,20 @@ struct RecentVideoPreview: View {
         }
     }
 
-    private func releasePlayer() {
+    private func releasePlayer(keepAudio: Bool = false) {
         if let request { PHImageManager.default().cancelImageRequest(request) }
         request = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
-        if let previousAudio {
+        if !keepAudio, let previousAudio {
             let audio = AVAudioSession.sharedInstance()
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
             try? audio.setCategory(previousAudio.category, mode: previousAudio.mode, options: previousAudio.options)
             self.previousAudio = nil
         }
         started = false
-        if let resourceURL { TransferFiles.remove(resourceURL) }
+        if let resourceURL { Task.detached(priority: .utility) { TransferFiles.remove(resourceURL) } }
         resourceURL = nil
     }
 
@@ -446,8 +538,14 @@ struct RecentVideoPreview: View {
         guard let item = video.currentItem else { return }
         var readyTicks = 0
         let initialTime = video.currentTime().seconds
-        for _ in 0..<100 {
+        var attempts = 0
+        while attempts < 100 {
             guard !Task.isCancelled, token == generation, player === video else { return }
+            if turning {
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+                continue
+            }
+            attempts += 1
             if item.status == .failed || video.status == .failed { break }
             if readyTicks > 0 && video.currentTime().seconds > (initialTime.isFinite ? initialTime : 0) {
                 started = true
@@ -524,7 +622,10 @@ struct RecentVideoPreview: View {
             guard let staged else { error = "视频缓存不可用，请重新下载。"; return }
             resourceURL = staged
             useOriginal = true
-            player = AVPlayer(url: staged)
+            let asset = AVURLAsset(url: staged)
+            _ = try? await asset.load(.isPlayable)
+            guard !Task.isCancelled, token == generation else { return }
+            player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             return
         }
         guard let id = entry.assetID, !id.isEmpty else {
