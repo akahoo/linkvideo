@@ -1812,13 +1812,25 @@ public class Main extends Activity {
                     }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
                 });
             }
+            addPreviewHeader();
+        }
+        void addPreviewHeader(){
+            ImageButton back=new ImageButton(Main.this);
+            back.setImageResource(R.drawable.gallery_back);
+            back.setScaleType(ImageView.ScaleType.CENTER);
+            back.setColorFilter(Color.WHITE);
+            back.setBackground(null);
+            back.setContentDescription("返回最近保存");
+            click(back,()->{
+                dismiss();
+                if("主页".equals(page))openGallery(false);
+            });
+            FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(48),dp(46),Gravity.START|Gravity.TOP);
+            left.setMargins(dp(14),dp(42),0,0);content.addView(back,left);
             TextView share=action("分享",this::shareCurrent);
             share.setTextColor(Color.WHITE);share.setBackground(shape(0x99000000,18));
-            FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(76),dp(44),Gravity.START|Gravity.TOP);
-            left.setMargins(dp(14),dp(42),0,0);content.addView(share,left);
-            TextView close=action("退出预览",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
-            FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(104),dp(44),Gravity.END|Gravity.TOP);
-            f.setMargins(0,dp(42),dp(14),0);content.addView(close,f);
+            FrameLayout.LayoutParams right=new FrameLayout.LayoutParams(dp(76),dp(44),Gravity.END|Gravity.TOP);
+            right.setMargins(0,dp(42),dp(14),0);content.addView(share,right);
             TextView count=label((index+1)+" / "+items.size(),15,Color.WHITE,true);
             count.setGravity(Gravity.CENTER);count.setBackground(shape(0x77000000,16));
             FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(78),dp(34),Gravity.TOP|Gravity.CENTER_HORIZONTAL);

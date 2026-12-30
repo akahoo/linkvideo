@@ -145,6 +145,26 @@ public class ScreenTest {
             assertEquals(Math.min(n+1,2),taps[0]);
         }
     }
+    @Test public void previewHeaderReturnsToGalleryAndSharesOnRight()throws Exception{
+        try(var controller=Robolectric.buildActivity(Main.class).setup()){
+            Main a=controller.get();
+            android.net.Uri uri=android.net.Uri.parse("content://media/images/1");
+            JSONObject item=a.db.record("work","1p",uri,false,0,null);
+            Main.PreviewDialog dialog=a.new PreviewDialog(uri,item);
+            dialog.addPreviewHeader();
+            ImageButton back=(ImageButton)dialog.content.getChildAt(0);
+            assertEquals("返回最近保存",back.getContentDescription());
+            assertNull(back.getBackground());
+            assertEquals(Gravity.START|Gravity.TOP,((FrameLayout.LayoutParams)back.getLayoutParams()).gravity);
+            View share=find(dialog.content,"分享");
+            assertEquals(Gravity.END|Gravity.TOP,((FrameLayout.LayoutParams)share.getLayoutParams()).gravity);
+            assertNull(find(dialog.content,"退出预览"));
+            back.performClick();
+            assertEquals("分享",a.page);
+            assertFalse(a.selecting);
+            assertEquals("最近保存",a.count.getText().toString());
+        }
+    }
     @Test public void sliderPausesDuringDragAndPreservesPausedState(){
         Main screen=Robolectric.buildActivity(Main.class).setup().get();
         class Fake extends Main.PreviewVideo{
