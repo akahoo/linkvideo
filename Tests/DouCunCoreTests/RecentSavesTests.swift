@@ -3,6 +3,29 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testSelectGroupUsesLastPhotoPreservesOtherPicksAndSkipsMissingOrVideo() {
+        var recent = RecentSaves()
+        for key in ["a", "live", "missing", "video"] {
+            recent.add(work: "album", key: key, cover: nil, video: key == "video", duration: nil,
+                       live: key == "live", assetID: key == "missing" ? nil : key)
+        }
+        recent.add(work: "other", key: "a", cover: nil, video: false, duration: nil, live: false, assetID: "other")
+        let ordered = ["other|a", "album|a", "album|live"]
+        XCTAssertNil(ShareSelection.selectingPhotoGroup([], in: recent.entries))
+        XCTAssertNil(ShareSelection.selectingPhotoGroup(["album|video"], in: recent.entries))
+        XCTAssertEqual(ShareSelection.selectingPhotoGroup(["other|a", "album|live"], in: recent.entries), ordered)
+        XCTAssertEqual(ShareSelection.selectingPhotoGroup(ordered, in: recent.entries), ordered)
+    }
+
+    func testRecentStartsBrowsingAndShareShortcutStartsSelecting() {
+        var recent = RecentSaves()
+        recent.add(work: "live", key: "p", cover: nil, video: false, duration: nil, live: true, assetID: "p")
+        XCTAssertFalse(recent.sharingSession().selecting)
+        XCTAssertTrue(recent.sharingSession().selection.isEmpty)
+        XCTAssertTrue(recent.sharingSession(selecting: true).selecting)
+        XCTAssertTrue(recent.sharingSession(selecting: true).selection.isEmpty)
+    }
+
     func testPreviewShareUsesOnlyCurrentVideo() {
         var history = RecentSaves()
         for key in ["a", "b", "photo"] {

@@ -301,16 +301,17 @@ struct RecentSaves: Codable {
         let entries: [Entry]
         let selection: [String]
         let focusIndex: Int?
+        let selecting: Bool
     }
 
-    func sharingSession(for cover: Entry? = nil) -> SharingSession {
+    func sharingSession(for cover: Entry? = nil, selecting: Bool = false) -> SharingSession {
         let group = cover.map { $0.workID ?? $0.id }
         let indices = entries.indices.filter { (entries[$0].workID ?? entries[$0].id) == group }
         let selection = indices.compactMap { index -> String? in
             guard entries[index].hasOriginalID else { return nil }
             return entries[index].id
         }
-        return SharingSession(entries: entries, selection: selection, focusIndex: indices.first)
+        return SharingSession(entries: entries, selection: selection, focusIndex: indices.first, selecting: selecting || cover != nil)
     }
 
     mutating func add(work: String, key: String, cover: Data?, video: Bool, duration: Int?, live: Bool,
@@ -399,6 +400,16 @@ enum ShareSelection {
         }
         var seen = Set(original)
         return original + range.filter { seen.insert($0).inserted }
+    }
+
+    static func selectingPhotoGroup(_ selected: [String], in entries: [RecentSaves.Entry]) -> [String]? {
+        let photos = entries.filter { !$0.isVideo && $0.hasOriginalID }
+        let ids = Set(photos.map(\.id))
+        guard let anchor = selected.last(where: ids.contains),
+              let photo = photos.first(where: { $0.id == anchor }) else { return nil }
+        let group = photos.filter { ($0.workID ?? $0.id) == (photo.workID ?? photo.id) }.map(\.id)
+        let members = Set(group)
+        return selected.filter { !members.contains($0) } + group
     }
 
     static func previewVideo(at index: Int, in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {

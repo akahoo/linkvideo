@@ -59,7 +59,7 @@ final class ShareSwipe: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let scroll = pan.view as? UIScrollView, !scroll.isDecelerating,
+        guard selection != nil, let scroll = pan.view as? UIScrollView, !scroll.isDecelerating,
               let start = index(at: touch.location(in: scroll), in: scroll),
               entries[start].hasOriginalID else { return false }
         anchor = start
@@ -128,20 +128,12 @@ private struct ThumbnailTouch: UIViewRepresentable {
     var swipe: ShareSwipe?
     var id: String?
     let tap: () -> Void
-    let hold: (Bool) -> Void
 
     final class Coordinator: NSObject {
         var actions: ThumbnailTouch
         init(_ actions: ThumbnailTouch) { self.actions = actions }
 
         @objc func tapped() { actions.tap() }
-        @objc func held(_ sender: UILongPressGestureRecognizer) {
-            switch sender.state {
-            case .began: actions.hold(true)
-            case .ended, .cancelled, .failed: actions.hold(false)
-            default: break
-            }
-        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -150,12 +142,7 @@ private struct ThumbnailTouch: UIViewRepresentable {
         let view = ShareSwipe.Tile()
         view.swipe = swipe
         view.backgroundColor = .clear
-        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.held(_:)))
-        press.minimumPressDuration = 0.35
-        press.allowableMovement = 10
         let click = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
-        click.require(toFail: press)
-        view.addGestureRecognizer(press)
         view.addGestureRecognizer(click)
         return view
     }
@@ -858,11 +845,10 @@ struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
     var swipe: ShareSwipe? = nil
-    let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
     @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var spacing: CGFloat { selected == nil ? 5 : 3 }
+    private var spacing: CGFloat { swipe == nil ? 5 : 3 }
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 3), spacing: spacing) {
@@ -874,8 +860,8 @@ struct RecentRow: View {
     }
 
     private func tile(_ entry: RecentSaves.Entry, number: Int?) -> some View {
-        let selectable = selected == nil || entry.hasOriginalID
-        let shape = RoundedRectangle(cornerRadius: selected == nil ? 13 : 8, style: .continuous)
+        let selectable = selected == nil ? !entry.expired : entry.hasOriginalID
+        let shape = RoundedRectangle(cornerRadius: swipe == nil ? 13 : 8, style: .continuous)
         return shape.fill(.tint.opacity(0.1)).aspectRatio(5.0 / 6.0, contentMode: .fit)
             .overlay {
                 if entry.expired {
@@ -915,8 +901,6 @@ struct RecentRow: View {
             .overlay {
                 ThumbnailTouch(swipe: swipe, id: entry.id) {
                     if selectable { activate(entry) }
-                } hold: { down in
-                    if down && !entry.expired { play(entry) }
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -924,7 +908,7 @@ struct RecentRow: View {
             .accessibilityAddTraits(number == nil ? [] : .isSelected)
             .accessibilityLabel("\(badge(entry))，\(entry.date.formatted())")
             .accessibilityValue(number.map { "已选，第 \($0) 项" } ?? "")
-            .accessibilityHint(!selectable ? "仅预览" : selected == nil ? "进入分享并选中这个作品" : "切换选择")
+            .accessibilityHint(!selectable ? "请重新下载" : selected == nil ? "预览" : "切换选择")
             .accessibilityAction { if selectable { activate(entry) } }
     }
 
@@ -1248,6 +1232,7 @@ struct RecentSharing: View {
     @Environment(\.dismiss) private var dismiss
     @State private var videoPreview: RecentSaves.Entry?
     @State private var selected: [String]
+    @State private var selecting: Bool
     @State private var batch: OriginalBatch?
     @State private var chooseFileMode = false
     @Environment(\.scenePhase) private var scenePhase
@@ -1272,6 +1257,7 @@ struct RecentSharing: View {
         _entries = State(initialValue: session.entries)
         focusIndex = session.focusIndex
         _selected = State(initialValue: session.selection)
+        _selecting = State(initialValue: session.selecting)
     }
 
     private var usingSelection: Bool {
@@ -1297,8 +1283,9 @@ struct RecentSharing: View {
                             .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                     }
                     ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, swipe: swipe, play: { videoPreview = $0 }) { item in
-                            ShareSelection.toggle(item, in: &selected)
+                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selecting ? selected : nil, swipe: swipe) { item in
+                            if selecting { ShareSelection.toggle(item, in: &selected) }
+                            else { videoPreview = item }
                         }.id(offset)
                     }
                 }.padding(.horizontal, 5).padding(.vertical, 6)
@@ -1306,20 +1293,34 @@ struct RecentSharing: View {
             .onDisappear { swipe.stop() }
             .onAppear {
                 swipe.entries = entries
-                swipe.selection = $selected
+                swipe.selection = selecting ? $selected : nil
                 if let focusIndex, focusIndex >= 3 {
                     reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
                 }
             }
         }
-        .navigationTitle(selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
+        .navigationTitle(!selecting ? "最近保存" : selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { task?.cancel(); dismiss() }.disabled(deleting)
+                Button(selecting ? "全选组图" : "退出") {
+                    guard selecting else { dismiss(); return }
+                    swipe.stop()
+                    guard let group = ShareSelection.selectingPhotoGroup(selected, in: entries) else {
+                        failure = "请先勾选组图中的一张图片"
+                        return
+                    }
+                    selected = group
+                }.disabled(task != nil || activeFolder != nil || deleting || fileIndex != nil)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("清空选择") { selected.removeAll() }.disabled(selected.isEmpty || task != nil)
+                Button(selecting ? "清空选择" : "选择") {
+                    swipe.stop()
+                    endSequence()
+                    selected.removeAll()
+                    selecting.toggle()
+                    swipe.selection = selecting ? $selected : nil
+                }.disabled(task != nil || activeFolder != nil || deleting)
             }
         }
     }
@@ -1388,7 +1389,7 @@ struct RecentSharing: View {
 
     private var pickerContent: some View {
         pickerGrid
-        .safeAreaInset(edge: .bottom) { pickerFooter }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if selecting { pickerFooter } }
         .interactiveDismissDisabled(deleting)
         .alert("删除选中的内容？", isPresented: $confirmRemoval, presenting: removal) { plan in
             Button("取消", role: .cancel) { removal = nil }

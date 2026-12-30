@@ -265,7 +265,7 @@ struct ContentView: View {
                     .disabled(store.busy || clipboard.checking || store.waitingToResume)
                     .accessibilityIdentifier("save-to-photos")
                     Group {
-                        Button { editing = false; openSharing() } label: {
+                        Button { editing = false; openSharing(selecting: true) } label: {
                             HomeActionCard(download: false, palette: palette)
                         }
                         .disabled(store.recent.entries.isEmpty)
@@ -318,9 +318,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.10 · Build 94.1 · 兼容版")
+                            Text("DouCun 4.1.11 · Build 95.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.10 · Build 94")
+                            Text("DouCun 4.1.11 · Build 95")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -390,8 +390,8 @@ struct ContentView: View {
         .tint(accent)
     }
 
-    private func openSharing(_ cover: RecentSaves.Entry? = nil) {
-        sharingSession = store.recent.sharingSession(for: cover)
+    private func openSharing(selecting: Bool = false) {
+        sharingSession = store.recent.sharingSession(selecting: selecting)
     }
 
     @State private var clearWaiting = false
@@ -515,14 +515,14 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).textCase(nil).accessibilityLabel("最近保存")
-                .accessibilityHint("进入多选页，保存、删除或分享")
+                .accessibilityHint("浏览最近保存，点选择可多选")
                 if store.recent.entries.isEmpty {
                     Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
                         .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
                 } else {
-                    RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
+                    RecentRow(entries: store.recent.homeCovers, selected: nil) { item in
                         videoPreview = item
-                    }) { openSharing($0) }
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -533,9 +533,6 @@ struct ContentView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-        } footer: {
-            Text("长按图片可以进入预览模式")
-                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
     }
 
