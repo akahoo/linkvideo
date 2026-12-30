@@ -109,16 +109,21 @@ def desktop_copy(*paths):
         print('Desktop:', dest)
 
 
+def installer_links(readme, pattern):
+    prefix = re.escape('https://raw.githubusercontent.com/akahoo/linkvideo/main/')
+    return re.findall(r'\(' + prefix + r'releases/([\w.-]+)/(' + pattern + r')\)', readme)
+
+
 def cleanup_desktop():
     """Retire older DouCun installers only after verifying each published desktop copy."""
     desktop = Path.home() / 'Desktop'
     trash = Path.home() / '.Trash'
     readme = (ROOT / 'README.md').read_text()
     for pattern in (r'DouCun-v([0-9]+)-unsigned\.ipa', r'DouCun-Android-v([0-9]+)\.apk'):
-        link = re.search(r'\(releases/([\w.-]+)/(' + pattern + r')\?raw=true\)', readme)
-        if not link:
+        links = installer_links(readme, pattern)
+        if len(links) != 1:
             continue
-        folder, name, build = link.groups()
+        folder, name, build = links[0]
         if folder in ('.', '..'):
             continue
         archive = ROOT / ('dist' if name.endswith('.ipa') else 'releases') / folder

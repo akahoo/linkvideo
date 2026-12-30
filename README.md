@@ -4,7 +4,7 @@
 
 ## iOS 4.1.3（Build 87）
 
-[下载 IPA](releases/v4.1.3-build87/DouCun-v87-unsigned.ipa?raw=true) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v4.1.3-build87)
+[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.1.3-build87/DouCun-v87-unsigned.ipa) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v4.1.3-build87)
 
 适用于 iOS / iPadOS 16 及以上，安装前需自行签名。
 
@@ -16,7 +16,7 @@
 
 ## 安卓 2.1.3（Build 51）
 
-[下载 APK](releases/android-v51/DouCun-Android-v51.apk?raw=true) · [安装说明](Android/README.md) · [校验值](releases/android-v51/SHA256SUMS.txt)
+[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v51/DouCun-Android-v51.apk) · [安装说明](Android/README.md) · [校验值](releases/android-v51/SHA256SUMS.txt)
 
 适用于 Android 10 及以上，可直接安装或覆盖升级。
 
