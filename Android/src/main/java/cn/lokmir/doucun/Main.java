@@ -354,8 +354,14 @@ public class Main extends Activity {
             ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);icon.setBackground(shape(Color.BLACK,18));
             icon.setClipToOutline(true);head.addView(icon,dp(30),dp(30));
         }else if(name.equals("分享")){
-            galleryLeft=action("退出",this::onBackPressed);
-            head.addView(galleryLeft);
+            galleryLeft=new ImageButton(this);
+            galleryLeft.setImageResource(R.drawable.gallery_back);
+            galleryLeft.setScaleType(ImageView.ScaleType.CENTER);
+            galleryLeft.setColorFilter(accent);
+            galleryLeft.setContentDescription("退出");
+            galleryLeft.setBackground(null);
+            click(galleryLeft,this::onBackPressed);
+            head.addView(galleryLeft,dp(48),dp(46));
         }else head.addView(action("‹ 返回",this::onBackPressed));
         TextView title=label(top?"  DouCun":name,18,ink,true);
         if(!top)title.setGravity(Gravity.CENTER);
@@ -1084,7 +1090,8 @@ public class Main extends Activity {
         });
         return g;}
     boolean selecting;
-    TextView modeButton,galleryLeft;
+    TextView modeButton;
+    ImageButton galleryLeft;
     LinearLayout galleryFooter;
     void openGallery(boolean select){
         if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}

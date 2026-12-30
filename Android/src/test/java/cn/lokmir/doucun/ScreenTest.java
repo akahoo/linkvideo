@@ -28,10 +28,14 @@ public class ScreenTest {
             PreviewShareScreen a=controller.get();
             a.db.record("album","1p",android.net.Uri.parse("content://media/images/1"),false,0,null);
             a.openGallery(false);
-            assertEquals("退出",a.galleryLeft.getText().toString());
+            assertEquals("退出",a.galleryLeft.getContentDescription().toString());
             a.modeButton.performClick();
             ((Main.GalleryScroll)a.body.getParent()).grid.getChildAt(0).performClick();
-            assertEquals("退出",a.galleryLeft.getText().toString());
+            assertEquals("退出",a.galleryLeft.getContentDescription().toString());
+            assertNull(a.galleryLeft.getBackground());
+            assertNotNull(a.galleryLeft.getDrawable());
+            assertEquals(ImageView.ScaleType.CENTER,a.galleryLeft.getScaleType());
+            assertEquals(a.modeButton.getCurrentTextColor(),a.accent);
             a.galleryLeft.performClick();
             assertEquals("主页",a.page);
             a.openGallery(false);
