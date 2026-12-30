@@ -145,6 +145,13 @@ public class ScreenTest {
             assertEquals(Math.min(n+1,2),taps[0]);
         }
     }
+    @Test public void previewControlsOnlyForRegularVideos()throws Exception{
+        JSONObject item=new JSONObject().put("id","1p").put("video",false).put("edition","live-original");
+        assertFalse(Main.showsPreviewControls(item));
+        assertFalse(Main.showsPreviewControls(new JSONObject().put("id","12m").put("video",true)));
+        assertTrue(Main.showsPreviewControls(new JSONObject().put("id","1v").put("video",true)));
+        assertTrue(Main.showsPreviewControls(new JSONObject().put("video",true)));
+    }
     @Test public void videoTapsToggleOnlyTheCurrentSettledPlayer()throws Exception{
         Main screen=Robolectric.buildActivity(Main.class).setup().get();
         Main.PreviewDialog dialog=screen.new PreviewDialog(android.net.Uri.parse("doucun://recent/test"),new JSONObject());

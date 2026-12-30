@@ -403,7 +403,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.1.9  ·  Build 57\n版权所有@lokmir");break;
+                centered("DouCun Android 2.1.10  ·  Build 58\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -1420,6 +1420,10 @@ public class Main extends Activity {
     void preview(Uri uri,JSONObject item){
         new PreviewDialog(uri,item).show();
     }
+    static boolean showsPreviewControls(JSONObject item){
+        // Detached motion clips use the album slot followed by "m".
+        return item.optBoolean("video")&&!item.optString("id").matches("[0-9]+m");
+    }
     static boolean dismissPreview(float dx,float dy,float minimum,long elapsed){
         float distance=elapsed<240?minimum:minimum*1.6f;
         return Math.abs(dy)>=distance&&Math.abs(dy)>Math.abs(dx)*1.5f;
@@ -1718,8 +1722,10 @@ public class Main extends Activity {
                 v.setAudioAttributes(previewAudio());
                 v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                 pageView.addView(playbackTarget(Main.this,()->togglePlayback(v,token)),-1,-1);
-                controls=new MediaController(Main.this);
-                v.setMediaController(controls);controls.setAnchorView(v);
+                if(showsPreviewControls(item)){
+                    controls=new MediaController(Main.this);
+                    v.setMediaController(controls);controls.setAnchorView(v);
+                }
                 v.setOnPreparedListener(m->{
                     if(token!=generation)return;
                     m.setLooping(true);
