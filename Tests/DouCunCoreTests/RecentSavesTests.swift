@@ -3,6 +3,18 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testPreviewTapPausesAndResumesAtCurrentPosition() {
+        XCTAssertEqual(PreviewPlayback.tap(playing: true, position: 6, duration: 12), .pause)
+        XCTAssertEqual(PreviewPlayback.tap(playing: false, position: 6, duration: 12), .resume)
+        XCTAssertEqual(PreviewPlayback.tap(playing: true, position: 11.99, duration: 12), .pause)
+    }
+
+    func testPreviewTapReplaysOnlyAtKnownEnd() {
+        XCTAssertEqual(PreviewPlayback.tap(playing: false, position: 12, duration: 12), .replay)
+        XCTAssertEqual(PreviewPlayback.tap(playing: false, position: 0, duration: 0), .resume)
+        XCTAssertEqual(PreviewPlayback.tap(playing: false, position: 2, duration: .nan), .resume)
+    }
+
     func testPreviewSwipePrefersDiagonalExitInAllQuadrants() {
         for y: CGFloat in [-40, 40] {
             for x: CGFloat in [-58, 58] {

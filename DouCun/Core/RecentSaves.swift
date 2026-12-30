@@ -2,6 +2,16 @@ import Foundation
 import UniformTypeIdentifiers
 import CryptoKit
 
+enum PreviewPlayback: Equatable {
+    case pause, resume, replay
+
+    static func tap(playing: Bool, position: Double, duration: Double) -> Self {
+        if playing { return .pause }
+        if duration.isFinite, duration > 0, position.isFinite, position >= duration - 0.05 { return .replay }
+        return .resume
+    }
+}
+
 enum PreviewSwipe {
     // Reserve diagonal thumb strokes for dismissal. Only clearly horizontal strokes page.
     static func prefersExit(dx: CGFloat, dy: CGFloat) -> Bool {

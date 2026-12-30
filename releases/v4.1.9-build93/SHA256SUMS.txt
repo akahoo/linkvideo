@@ -1,0 +1,2 @@
+8e552c8e26d2f2c56ef8de05a44e37f33842ce278d3742ac01097c40180bdd6b  DouCun-v93-unsigned.ipa
+a34abcbe9cc096e08a34ff91a7e0e4fccff6717a13390f63a512f06925727d62  DouCun-iOS-source-v93.zip

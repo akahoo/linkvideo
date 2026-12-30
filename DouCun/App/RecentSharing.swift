@@ -180,6 +180,7 @@ private struct PreviewSurface: UIViewRepresentable {
 
 private struct PreviewTransport: View {
     let player: AVPlayer
+    let toggle: () -> Void
     @State private var position = 0.0
     @State private var duration = 0.0
     @State private var editing = false
@@ -191,16 +192,9 @@ private struct PreviewTransport: View {
 
     var body: some View {
         HStack {
-            Button {
-                if playing { player.pause() }
-                else {
-                    if position >= duration - 0.05 { player.seek(to: .zero) }
-                    player.play()
-                }
-                playing.toggle()
-            } label: {
+            Button(action: toggle) {
                 Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
-            }
+            }.accessibilityLabel(playing ? "暂停" : "继续播放")
             Text(time(position))
             Slider(value: $position, in: 0...max(duration, 0.01), onEditingChanged: { active in
                 editing = active
@@ -272,6 +266,7 @@ private struct PreviewPager: UIViewControllerRepresentable {
     let begin: () -> Void
     let finish: (Int) -> Void
     let exit: () -> Void
+    let toggle: () -> Void
 
     @MainActor final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
         var owner: PreviewPager
@@ -279,15 +274,21 @@ private struct PreviewPager: UIViewControllerRepresentable {
         var moving = false
         init(_ owner: PreviewPager) { self.owner = owner }
 
-        func installExitPan(on root: UIView) {
+        func installGestures(on root: UIView) {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(endSwipe(_:)))
             pan.maximumNumberOfTouches = 1
             pan.delegate = self
             root.addGestureRecognizer(pan)
+            // This view includes the black bars, but not the overlaid transport or exit button.
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+            tap.cancelsTouchesInView = false
+            root.addGestureRecognizer(tap)
+            tap.require(toFail: pan)
             // Resolve the direction before the pager can enter willTransitionTo.
             // Keep UIKit's own scroll-view delegate and horizontal paging physics.
             for scroll in root.subviews.compactMap({ $0 as? UIScrollView }) {
                 scroll.panGestureRecognizer.require(toFail: pan)
+                tap.require(toFail: scroll.panGestureRecognizer)
             }
         }
 
@@ -296,6 +297,11 @@ private struct PreviewPager: UIViewControllerRepresentable {
             let delta = pan.translation(in: pan.view)
             let direction = delta == .zero ? pan.velocity(in: pan.view) : delta
             return PreviewSwipe.prefersExit(dx: direction.x, dy: direction.y)
+        }
+
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            guard tap.state == .ended, !moving else { return }
+            owner.toggle()
         }
 
         @objc private func endSwipe(_ pan: UIPanGestureRecognizer) {
@@ -359,7 +365,7 @@ private struct PreviewPager: UIViewControllerRepresentable {
         controller.dataSource = bridge
         controller.delegate = bridge
         if let first = bridge.page(index) { controller.setViewControllers([first], direction: .forward, animated: false) }
-        bridge.installExitPan(on: controller.view)
+        bridge.installGestures(on: controller.view)
         return controller
     }
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
@@ -463,12 +469,27 @@ struct RecentVideoPreview: View {
     @State private var resourceURL: URL?
     @State private var useOriginal = false
     @State private var started = false
+    @State private var pausedByUser = false
     @State private var request: PHImageRequestID?
     @State private var generation = UUID()
     @State private var error: String?
     @State private var needsAccess = false
 
     @State private var exiting = false
+
+    private func togglePlayback() {
+        guard !turning, !exiting, phase == .active, let player, let item = player.currentItem else { return }
+        let action = PreviewPlayback.tap(playing: player.timeControlStatus != .paused,
+                                         position: player.currentTime().seconds, duration: item.duration.seconds)
+        pausedByUser = action == .pause
+        if pausedByUser {
+            player.pause()
+        } else {
+            if action == .replay { player.seek(to: .zero) }
+            activatePreviewAudio()
+            player.play()
+        }
+    }
 
     private func exitPreview() {
         guard !exiting else { return }
@@ -534,13 +555,13 @@ struct RecentVideoPreview: View {
         ZStack {
             Color.black.ignoresSafeArea()
             PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
-                         begin: beginTurn, finish: finishTurn, exit: exitPreview)
+                         begin: beginTurn, finish: finishTurn, exit: exitPreview, toggle: togglePlayback)
             .ignoresSafeArea()
             VStack(spacing: 0) {
                 header
                 Spacer()
                 if let player, !turning {
-                    PreviewTransport(player: player).id(generation).background(Color.black.opacity(0.65))
+                    PreviewTransport(player: player, toggle: togglePlayback).id(generation).background(Color.black.opacity(0.65))
                 }
             }
         }
@@ -555,7 +576,7 @@ struct RecentVideoPreview: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
             guard let player, let item = event.object as? AVPlayerItem, player.currentItem === item,
-                  entry.live || entry.cache?.motion != nil, !turning, !exiting, phase == .active else { return }
+                  entry.live || entry.cache?.motion != nil, !pausedByUser, !turning, !exiting, phase == .active else { return }
             player.seek(to: .zero)
             player.play()
         }
@@ -593,6 +614,7 @@ struct RecentVideoPreview: View {
             self.previousAudio = nil
         }
         started = false
+        pausedByUser = false
         if let resourceURL { Task.detached(priority: .utility) { TransferFiles.remove(resourceURL) } }
         resourceURL = nil
     }
@@ -605,7 +627,7 @@ struct RecentVideoPreview: View {
         var attempts = 0
         while attempts < 100 {
             guard !Task.isCancelled, token == generation, player === video else { return }
-            if turning {
+            if turning || pausedByUser {
                 do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
                 continue
             }
