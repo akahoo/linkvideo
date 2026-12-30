@@ -6,6 +6,13 @@ import java.util.regex.*;
 import org.json.*;
 
 final class Parser {
+    // Only full-size keys validated by VideoProbe, never a styled H5 URL.
+    static boolean originalPhoto(String url){
+        return url!=null&&url.matches("https://sns-img-q[cn]\\.xhscdn\\.com/(?:[a-zA-Z0-9_-]{1,64}/){0,3}[a-zA-Z0-9_-]{16,128}");
+    }
+    static boolean refreshPoster(boolean hasOriginal,boolean frame,String edition){
+        return hasOriginal ? !"live-original".equals(edition) : !frame&&!"live-original".equals(edition);
+    }
     static final Pattern URL = Pattern.compile("https?://[^\\s<>\"'，。；！、（）【】]+", Pattern.CASE_INSENSITIVE);
     static final Pattern WORK = Pattern.compile("(?:/(?:video|note|slides)/|[?&]modal_id=)(\\d{10,})");
     static boolean xhs(String raw) {

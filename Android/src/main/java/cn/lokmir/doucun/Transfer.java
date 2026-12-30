@@ -40,7 +40,7 @@ public class Transfer extends Service {
     }
     int fileAttempts;
     String pairedId;
-    private boolean framePoster;
+    private boolean framePoster,originalPoster;
     int pairedAttempts;
     static volatile int videoAttempts;
     static final Set<HttpURLConnection> connections=java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -296,11 +296,11 @@ public class Transfer extends Service {
                     }
                     if(stop)throw new InterruptedIOException();
                     validated=true;
-                    framePoster=false;
-                    File copy=enhanced(tmp,video,mime,id);
+                    framePoster=originalPoster=false;
+                    File copy=enhanced(tmp,video,mime,id,Parser.originalPhoto(entry));
                     Uri uri=Uri.parse("doucun://recent/"+copy.getName());
                     JSONObject saved=db.record(work,id,uri,video,duration,copy,framePoster,
-                            !video&&entry.startsWith("https://sns-img-")?"original":null);
+                            originalPoster?"live-original":!video&&Parser.originalPhoto(entry)&&!framePoster?"original":null);
                     autoExport(saved);
                     new MediaCache(db).sweep(false,false,System.currentTimeMillis());
                     return;
@@ -315,7 +315,7 @@ public class Transfer extends Service {
             throw error;
         }finally{tmp.delete();}
     }
-    File enhanced(File tmp,boolean video,String mime,String id)throws Exception{
+    File enhanced(File tmp,boolean video,String mime,String id,boolean original)throws Exception{
         if(!video&&mime.equals("image/webp")&&db.on("gif")){
             File gif=File.createTempFile("motion",".gif",getCacheDir());
             try{
@@ -364,7 +364,7 @@ public class Transfer extends Service {
                         phase="动态封面转换";
                         File photo=tmp;
                         long posterUs=-1;
-                        if(work.startsWith("xhs-")){
+                        if(work.startsWith("xhs-")&&(!original||attempt==2)){
                             cover=File.createTempFile("frame",".jpg",getCacheDir());
                             posterUs=Motion.writePoster(clip,cover);
                             photo=cover;
@@ -393,6 +393,7 @@ public class Transfer extends Service {
                         phase="动态照片缓存";
                         File result=cacheDownload(combined,"image/jpeg");
                         framePoster=posterUs>=0;
+                        originalPoster=original&&!framePoster;
                         return result;
                     }catch(Exception e){
                         if(stop)throw new InterruptedIOException();

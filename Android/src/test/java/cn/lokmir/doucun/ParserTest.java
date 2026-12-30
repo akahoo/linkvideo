@@ -4,6 +4,17 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
+    @Test public void originalLiveCovers(){
+        String key="https://sns-img-qc.xhscdn.com/notes/0123456789abcdef";
+        assertTrue(Parser.originalPhoto(key));
+        assertTrue(Parser.originalPhoto(key.replace("-qc","-qn")));
+        assertFalse(Parser.originalPhoto(key+"!h5_1080jpg"));
+        assertFalse(Parser.originalPhoto(key.replace("-qc","-webpic-qc")));
+        assertTrue(Parser.refreshPoster(true,true,"original"));
+        assertTrue(Parser.refreshPoster(true,false,"original"));
+        assertFalse(Parser.refreshPoster(true,false,"live-original"));
+        assertFalse(Parser.refreshPoster(false,true,""));
+    }
     @Test public void compilationFollowsPairedSlotsOnly()throws Exception{
         JSONArray list=new JSONArray();
         for(String id:new String[]{"1p","1m","2p","3p","3m","4v"})list.put(new JSONObject().put("id",id));

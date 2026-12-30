@@ -1012,7 +1012,7 @@ public class Main extends Activity {
         for(int i=0;i<tasks.length();i++){
             JSONObject task=tasks.optJSONObject(i);
             JSONArray urls=task.optJSONArray("urls");
-            if(urls!=null&&urls.optString(0).startsWith("https://sns-img-qc.xhscdn.com/"))originals.add(task.optString("id"));
+            if(urls!=null&&Parser.originalPhoto(urls.optString(0)))originals.add(task.optString("id"));
         }
         Set<String> oldCovers=new HashSet<>();
         for(int i=0;i<old.length();i++){
@@ -1024,9 +1024,10 @@ public class Main extends Activity {
                 if(media.find(item,System.currentTimeMillis())!=null){
                     String id=item.optString("id");
                     if(movie!=null&&Tasks.MOVIE.equals(id)&&!movie.optString("edition").equals(item.optString("edition")))continue;
-                    if(originals.contains(id)&&!item.optBoolean("framePoster")&&!"original".equals(item.optString("edition")))continue;
+                    if(originals.contains(id)&&!item.optBoolean("framePoster")&&!"original".equals(item.optString("edition"))&&!"live-original".equals(item.optString("edition")))continue;
                     known.add(key+"."+id);
-                    if(key.startsWith("xhs-")&&db.on("pair")&&id.endsWith("p")&&!item.optBoolean("framePoster"))
+                    if(key.startsWith("xhs-")&&db.on("pair")&&id.endsWith("p")&&Parser.refreshPoster(
+                            originals.contains(id),item.optBoolean("framePoster"),item.optString("edition")))
                         oldCovers.add(id.substring(0,id.length()-1));
                 }
             }
