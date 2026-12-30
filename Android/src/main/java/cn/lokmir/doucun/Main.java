@@ -1401,6 +1401,23 @@ public class Main extends Activity {
         int step=previewStep(dx,dy,threshold);
         return index+step<0||index+step>=count?0:step;
     }
+    // Above the video and its letterbox, below the dialog controls. The dialog
+    // sends ACTION_CANCEL here when a drag turns into paging or dismissal.
+    static View playbackTarget(android.content.Context context,Runnable toggle){
+        View target=new View(context);
+        target.setContentDescription("暂停或继续播放");
+        target.setOnClickListener(view->toggle.run());
+        GestureDetector taps=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDown(MotionEvent event){return true;}
+            @Override public boolean onSingleTapUp(MotionEvent event){
+                return event.getEventTime()-event.getDownTime()<ViewConfiguration.getLongPressTimeout()
+                    &&target.performClick();
+            }
+        });
+        taps.setOnDoubleTapListener(null);
+        target.setOnTouchListener((view,event)->{taps.onTouchEvent(event);return true;});
+        return target;
+    }
     final class PreviewDialog extends Dialog {
         final ArrayList<JSONObject> items=new ArrayList<>();
         final FrameLayout content=new FrameLayout(Main.this);
@@ -1586,6 +1603,12 @@ public class Main extends Activity {
             super.dispatchTouchEvent(e);
             return true;
         }
+        void togglePlayback(VideoView video,int token){
+            if(token!=generation||video!=player||dragging||vertical||settling)return;
+            if(video.isPlaying())video.pause();
+            else video.start();
+            if(controls!=null)controls.show(1800);
+        }
         void playMotion(JSONObject item,int token,ImageView still){
             thumbs.submit(()->{
                 File file=media.find(item,System.currentTimeMillis());
@@ -1598,6 +1621,8 @@ public class Main extends Activity {
                         previewClip=clip;
                         VideoView v=player=new VideoView(Main.this);
                         pageView.addView(v,0,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+                        View target=playbackTarget(Main.this,()->togglePlayback(v,token));
+                        pageView.addView(target,-1,-1);
                         v.setAudioAttributes(previewAudio());
                         v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                         v.setOnInfoListener((m,what,extra)->{
@@ -1612,6 +1637,7 @@ public class Main extends Activity {
                         });
                         v.setOnErrorListener((m,a,b)->{
                             if(token==generation&&player==v){
+                                pageView.removeView(target);
                                 still.setImageDrawable(animation);
                                 pageView.removeView(v);player=null;resumeAfterDrag=false;
                                 v.stopPlayback();clip.delete();previewClip=null;
@@ -1650,6 +1676,7 @@ public class Main extends Activity {
                 }
                 v.setAudioAttributes(previewAudio());
                 v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+                pageView.addView(playbackTarget(Main.this,()->togglePlayback(v,token)),-1,-1);
                 controls=new MediaController(Main.this);
                 v.setMediaController(controls);controls.setAnchorView(v);
                 v.setOnPreparedListener(m->{

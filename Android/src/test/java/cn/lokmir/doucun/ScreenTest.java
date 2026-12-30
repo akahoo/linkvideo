@@ -30,6 +30,43 @@ public class ScreenTest {
             Transfer.status="已存入 App 1 项";update.run();drain();
         }
     }
+    @Test public void playbackSurfaceAcceptsTapsButNotDragsOrCancellation(){
+        int[] taps={0};
+        View view=Main.playbackTarget(RuntimeEnvironment.getApplication(),()->taps[0]++);
+        view.layout(0,0,720,1600);
+        for(int n=0;n<5;n++){
+            long t=1000L*n;
+            float x=n==0?10:350,y=n==0?12:800;
+            view.dispatchTouchEvent(MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0));
+            if(n==2)view.dispatchTouchEvent(MotionEvent.obtain(t,t+30,MotionEvent.ACTION_MOVE,x+140,y,0));
+            if(n==3)view.dispatchTouchEvent(MotionEvent.obtain(t,t+30,MotionEvent.ACTION_MOVE,x,y-180,0));
+            view.dispatchTouchEvent(MotionEvent.obtain(t,t+100,n==4?MotionEvent.ACTION_CANCEL:MotionEvent.ACTION_UP,x,y,0));
+            assertEquals(Math.min(n+1,2),taps[0]);
+        }
+    }
+    @Test public void videoTapsToggleOnlyTheCurrentSettledPlayer()throws Exception{
+        Main screen=Robolectric.buildActivity(Main.class).setup().get();
+        Main.PreviewDialog dialog=screen.new PreviewDialog(android.net.Uri.parse("doucun://recent/test"),new JSONObject());
+        class Fake extends VideoView{
+            boolean running=true;
+            Fake(){super(screen);}
+            @Override public boolean isPlaying(){return running;}
+            @Override public void pause(){running=false;}
+            @Override public void start(){running=true;}
+        }
+        Fake video=new Fake();
+        dialog.player=video;
+        dialog.togglePlayback(video,dialog.generation);
+        assertFalse(video.running);
+        dialog.settling=true;
+        dialog.togglePlayback(video,dialog.generation);
+        assertFalse(video.running);
+        dialog.settling=false;
+        dialog.togglePlayback(video,dialog.generation-1);
+        assertFalse(video.running);
+        dialog.togglePlayback(video,dialog.generation);
+        assertTrue(video.running);
+    }
     @Test public void dismissesBothWaysButNotOnPageSwipesOrShortDrags(){
         assertTrue(Main.dismissPreview(10,-110,60,420));
         assertTrue(Main.dismissPreview(-5,110,60,420));
