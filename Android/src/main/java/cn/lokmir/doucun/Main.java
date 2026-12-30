@@ -1450,6 +1450,44 @@ public class Main extends Activity {
         target.setOnTouchListener((view,event)->{taps.onTouchEvent(event);return true;});
         return target;
     }
+    // Keep the platform transport and its accessibility actions. VideoView's
+    // default seek snaps to a sync frame, which may be seconds from the thumb.
+    static class PreviewVideo extends VideoView {
+        android.media.MediaPlayer decoder;
+        boolean scrubbing,resume;
+        PreviewVideo(Context context){super(context);}
+        @Override public void seekTo(int ms){
+            if(decoder==null){super.seekTo(ms);return;}
+            int target=Math.max(0,Math.min(ms,getDuration()-1));
+            decoder.seekTo(target,android.media.MediaPlayer.SEEK_CLOSEST);
+        }
+        void scrubTouch(int action){
+            if(action==MotionEvent.ACTION_DOWN&&!scrubbing){
+                scrubbing=true;
+                resume=isPlaying();
+                if(resume)pause();
+            }else if(scrubbing&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)){
+                scrubbing=false;
+                if(resume)start();
+                resume=false;
+            }
+        }
+        void bindSlider(View view){
+            if(view instanceof SeekBar){
+                view.setOnTouchListener((bar,event)->{
+                    scrubTouch(event.getActionMasked());
+                    return false; // Keep MediaController's progress and seek callbacks.
+                });
+            }else if(view instanceof ViewGroup group){
+                for(int i=0;i<group.getChildCount();i++)bindSlider(group.getChildAt(i));
+            }
+        }
+        @Override public void stopPlayback(){
+            decoder=null;
+            scrubbing=resume=false;
+            super.stopPlayback();
+        }
+    }
     final class PreviewDialog extends Dialog {
         final ArrayList<JSONObject> items=new ArrayList<>();
         final FrameLayout content=new FrameLayout(Main.this);
@@ -1709,7 +1747,8 @@ public class Main extends Activity {
             JSONObject item=items.get(index);
             Uri uri=Uri.parse(item.optString("uri"));
             if(item.optBoolean("video")){
-                VideoView v=player=new VideoView(Main.this);
+                PreviewVideo v=new PreviewVideo(Main.this);
+                player=v;
                 pageView.addView(v,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
                 if(cached!=null){
                     ImageView poster=new ImageView(Main.this);
@@ -1723,11 +1762,17 @@ public class Main extends Activity {
                 v.setAudioFocusRequest(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
                 pageView.addView(playbackTarget(Main.this,()->togglePlayback(v,token)),-1,-1);
                 if(showsPreviewControls(item)){
-                    controls=new MediaController(Main.this);
+                    controls=new MediaController(Main.this){
+                        @Override public void setAnchorView(View anchor){
+                            super.setAnchorView(anchor);
+                            v.bindSlider(this);
+                        }
+                    };
                     v.setMediaController(controls);controls.setAnchorView(v);
                 }
                 v.setOnPreparedListener(m->{
                     if(token!=generation)return;
+                    v.decoder=m;
                     m.setLooping(true);
                     if(pageDragging())resumeAfterDrag=true;
                     else v.start();
@@ -1735,6 +1780,7 @@ public class Main extends Activity {
                 boolean[] tried={false};
                 v.setOnErrorListener((m,a,b)->{
                     if(token!=generation)return true;
+                    v.decoder=null;
                     if(!tried[0]&&!"doucun".equals(uri.getScheme())){
                         tried[0]=true;v.post(()->{if(token==generation)v.setVideoURI(uri);});
                     }else toast("文件不可用，请重新下载");

@@ -145,6 +145,27 @@ public class ScreenTest {
             assertEquals(Math.min(n+1,2),taps[0]);
         }
     }
+    @Test public void sliderPausesDuringDragAndPreservesPausedState(){
+        Main screen=Robolectric.buildActivity(Main.class).setup().get();
+        class Fake extends Main.PreviewVideo{
+            boolean running=true;
+            Fake(){super(screen);}
+            @Override public boolean isPlaying(){return running;}
+            @Override public void pause(){running=false;}
+            @Override public void start(){running=true;}
+        }
+        Fake video=new Fake();
+        video.scrubTouch(MotionEvent.ACTION_DOWN);
+        assertFalse(video.running);
+        video.scrubTouch(MotionEvent.ACTION_MOVE);
+        assertFalse(video.running);
+        video.scrubTouch(MotionEvent.ACTION_UP);
+        assertTrue(video.running);
+        video.pause();
+        video.scrubTouch(MotionEvent.ACTION_DOWN);
+        video.scrubTouch(MotionEvent.ACTION_UP);
+        assertFalse(video.running);
+    }
     @Test public void previewControlsOnlyForRegularVideos()throws Exception{
         JSONObject item=new JSONObject().put("id","1p").put("video",false).put("edition","live-original");
         assertFalse(Main.showsPreviewControls(item));
