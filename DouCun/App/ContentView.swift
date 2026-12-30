@@ -44,7 +44,6 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var browserAfterSettings = false
-    @StateObject private var previewAnchors = PreviewAnchors()
     @State private var videoPreview: RecentSaves.Entry?
     @State private var sharingSession: RecentSaves.SharingSession?
     // Reversible presentation flags. Keep both workflows and their data intact.
@@ -139,7 +138,7 @@ struct ContentView: View {
                     if !showBrowser { resumeDownloads() }
                 } else { resumeDownloads() }
             }) { settings }
-            .background(PreviewPresentation(selection: $videoPreview, entries: store.recent.entries, anchors: previewAnchors, home: store.recent.homeCovers, onDismiss: resumeDownloads))
+            .fullScreenCover(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0, entries: store.recent.entries) }
             .sheet(item: $sharingSession, onDismiss: resumeDownloads) { session in
                 RecentSharing(session: session, store: store)
                     .tint(accent).preferredColorScheme(preferredScheme)
@@ -319,9 +318,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.5 · Build 89.1 · 兼容版")
+                            Text("DouCun 4.1.6 · Build 90.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.5 · Build 89")
+                            Text("DouCun 4.1.6 · Build 90")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -521,7 +520,7 @@ struct ContentView: View {
                     Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
                         .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
                 } else {
-                    RecentRow(entries: store.recent.homeCovers, selected: nil, anchors: previewAnchors, play: { item in
+                    RecentRow(entries: store.recent.homeCovers, selected: nil, play: { item in
                         videoPreview = item
                     }) { openSharing($0) }
                 }

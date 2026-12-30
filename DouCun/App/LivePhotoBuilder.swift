@@ -241,10 +241,11 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         let audioRange: CMTimeRange?
         if let audio { audioRange = try? await audio.load(.timeRange) } else { audioRange = nil }
         try checkCancellation()
-        // The final attempt can rebuild just the metadata on an intact short AVC track.
+        // Preserve complete silent AVC samples (including 60 fps) on the first attempt.
+        // Audio mixing uses composition tracks and therefore stays on the encoding path.
         // Never splice compressed frames at the midpoint of a longer recording.
         var passthrough: CMFormatDescription?
-        if attempt == 3, trackRange.start == .zero, trackRange.duration == selection.duration,
+        if (attempt == 3 || (attempt == 1 && audio == nil)), trackRange.start == .zero, trackRange.duration == selection.duration,
            selection.start == .zero, max(size.width, size.height) <= 1920,
            let formats = try? await video.load(.formatDescriptions), formats.count == 1,
            CMFormatDescriptionGetMediaSubType(formats[0]) == kCMVideoCodecType_H264 {
@@ -496,9 +497,12 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
                 } else { complete(input) }
                 return
             }
+            if compressed && CMSampleBufferGetTotalSampleSize(sample) == 0 { continue }
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
             guard pts.isNumeric, pts.seconds.isFinite, pts >= .zero else { fail(LivePhotoBuildError.cannotEncode); return }
-            if pts >= duration { complete(input); return }
+            // Passthrough is restricted to complete tracks. Reordered AVC samples can
+            // have a later presentation time than the following samples in decode order.
+            if !compressed && pts >= duration { complete(input); return }
             if video {
                 if !compressed, let lastVideoPTS, pts <= lastVideoPTS { fail(LivePhotoBuildError.cannotEncode); return }
                 if firstVideoPTS == nil {

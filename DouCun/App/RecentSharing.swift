@@ -2,6 +2,7 @@ import SwiftUI
 import Photos
 import UniformTypeIdentifiers
 
+import ImageIO
 import AVKit
 import AVFoundation
 
@@ -124,7 +125,6 @@ final class ShareSwipe: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
 // Both screens use the same hit target, including the badge and selection circle.
 private struct ThumbnailTouch: UIViewRepresentable {
-    let anchors: PreviewAnchors
     var swipe: ShareSwipe?
     var id: String?
     let tap: () -> Void
@@ -162,10 +162,7 @@ private struct ThumbnailTouch: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.actions = self
-        if let tile = view as? ShareSwipe.Tile {
-            tile.id = id
-            anchors.tiles.add(tile)
-        }
+        (view as? ShareSwipe.Tile)?.id = id
         view.isUserInteractionEnabled = context.environment.isEnabled
     }
 }
@@ -346,105 +343,59 @@ private struct PreviewPager: UIViewControllerRepresentable {
     }
 }
 
-// Keep the original grid alive below a transparent modal, including when the grid is in a sheet.
-@MainActor final class PreviewAnchors: ObservableObject {
-    let tiles = NSHashTable<ShareSwipe.Tile>.weakObjects()
-    weak var host: UIViewController?
-    var covers: [String:String] = [:]
-    var radius: CGFloat = 8
+// Decode one frame at a time off the UI thread, respecting the source timing.
+private actor PreviewFrames {
+    private let source: CGImageSource
+    private let count: Int
+    private var index = 0
+    init?(_ url: URL) {
+        guard let input = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(input) > 1 else { return nil }
+        source = input
+        count = CGImageSourceGetCount(input)
+    }
 
-    func target(_ entry: RecentSaves.Entry) -> CGRect? {
-        guard let root = host?.view, let window = root.window else { return nil }
-        let id = covers[entry.workID ?? entry.id] ?? entry.id
-        for tile in tiles.allObjects where tile.window === window && tile.id == id {
-            let rect = tile.convert(tile.bounds, to: root)
-            guard rect.width > 1, rect.height > 1, root.bounds.contains(rect) else { continue }
-            var ancestor = tile.superview
-            var visible = true
-            while let view = ancestor {
-                if view.isHidden || view.alpha < 0.01 ||
-                    (view.clipsToBounds && !view.convert(view.bounds, to: root).insetBy(dx: -1, dy: -1).contains(rect)) {
-                    visible = false
-                    break
+    func next() -> (CGImage, Double)? {
+        guard !Task.isCancelled else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let formats = [(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
+                       (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
+                       (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime)]
+        var delay = 0.1
+        for (key, raw, normal) in formats {
+            if let meta = props?[key] as? [CFString: Any], let n = (meta[raw] ?? meta[normal]) as? NSNumber {
+                if n.doubleValue.isFinite && n.doubleValue >= 0.01 { delay = min(60, n.doubleValue) }
+                break
+            }
+        }
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 2048,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true
+        ] as CFDictionary) else { return nil }
+        index = (index + 1) % count
+        return (image, delay)
+    }
+}
+
+private struct AnimatedPreview: View {
+    let frames: PreviewFrames
+    let poster: UIImage
+    let active: Bool
+    @State private var frame: UIImage?
+    var body: some View {
+        Image(uiImage: frame ?? poster).resizable().scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+            .task(id: active) {
+                guard active else { return }
+                while !Task.isCancelled {
+                    let start = ProcessInfo.processInfo.systemUptime
+                    guard let (image, delay) = await frames.next(), !Task.isCancelled else { return }
+                    frame = UIImage(cgImage: image)
+                    let elapsed = ProcessInfo.processInfo.systemUptime - start
+                    do { try await Task.sleep(nanoseconds: UInt64(max(0.005, delay - elapsed) * 1e9)) }
+                    catch { return }
                 }
-                ancestor = view.superview
             }
-            if visible { return rect }
-        }
-        return nil
-    }
-}
-
-struct PreviewPresentation: UIViewControllerRepresentable {
-    @Binding var selection: RecentSaves.Entry?
-    let entries: [RecentSaves.Entry]
-    let anchors: PreviewAnchors
-    var home: [RecentSaves.Entry]? = nil
-    var onDismiss: () -> Void = {}
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        let vc = UIViewController()
-        vc.view.backgroundColor = .clear
-        vc.view.isUserInteractionEnabled = false
-        return vc
-    }
-
-    func updateUIViewController(_ vc: UIViewController, context: Context) {
-        guard let entry = selection, anchors.host == nil, vc.view.window != nil else { return }
-        anchors.covers = Dictionary((home ?? []).map { ($0.workID ?? $0.id, $0.id) }, uniquingKeysWith: { a,_ in a })
-        anchors.radius = home == nil ? 8 : 13
-        let preview = RecentVideoPreview(entry: entry, entries: entries, anchors: anchors) {
-            guard let host = anchors.host, !host.isBeingDismissed else { return }
-            host.dismiss(animated: false) {
-                selection = nil
-                anchors.host = nil
-                onDismiss()
-            }
-        }
-        let controller = UIHostingController(rootView: preview)
-        controller.view.backgroundColor = .clear
-        controller.modalPresentationStyle = .overFullScreen
-        controller.modalPresentationCapturesStatusBarAppearance = true
-        anchors.host = controller
-        vc.present(controller, animated: !context.environment.accessibilityReduceMotion)
-    }
-}
-
-// iOS 16 has no SwiftUI animation completion callback. Finish on the final rendered
-// value, so a slow frame never exposes the modal background or a reset drag offset.
-private struct ThumbnailReturn: AnimatableModifier {
-    var progress: CGFloat
-    let canvas: CGSize
-    let target: CGRect?
-    var drag: CGSize
-    let radius: CGFloat
-    let complete: () -> Void
-
-    var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
-        get { AnimatablePair(progress, drag.animatableData) }
-        set {
-            progress = newValue.first
-            drag.animatableData = newValue.second
-            if progress >= 1 { DispatchQueue.main.async { [complete] in complete() } }
-        }
-    }
-
-    func body(content: Content) -> some View {
-        let p = min(1, max(0, progress))
-        let w = max(1, canvas.width), h = max(1, canvas.height)
-        let start = 1 - min(0.34, abs(drag.height) / h * 0.82)
-        let end = target.map { max($0.width / w, $0.height / h) } ?? start * 0.72
-        let scale = start + (end - start) * p
-        let x = (target?.midX ?? w/2 + drag.width) - w/2
-        let y = (target?.midY ?? h/2 + drag.height * 1.25) - h/2
-        let width = w * scale * (1-p) + (target?.width ?? w * scale) * p
-        let height = h * scale * (1-p) + (target?.height ?? h * scale) * p
-        let corner = min(18, abs(drag.height) * 0.15) * (1-p) + radius * p
-        return content
-            .scaleEffect(scale)
-            .mask(RoundedRectangle(cornerRadius: corner, style: .continuous).frame(width: width, height: height))
-            .offset(x: drag.width * (1-p) + x*p, y: drag.height * (1-p) + y*p)
-            .opacity(Double(target == nil ? 1-p : min(1, (1-p)*4)))
     }
 }
 
@@ -452,13 +403,10 @@ struct RecentVideoPreview: View {
     @State private var items: [RecentSaves.Entry]
     @State private var index: Int
     @State private var photo: UIImage?
+    @State private var frames: PreviewFrames?
     private var entry: RecentSaves.Entry { items[index] }
 
-    let anchors: PreviewAnchors
-    let close: () -> Void
-    init(entry: RecentSaves.Entry, entries: [RecentSaves.Entry], anchors: PreviewAnchors, close: @escaping () -> Void) {
-        self.anchors = anchors
-        self.close = close
+    init(entry: RecentSaves.Entry, entries: [RecentSaves.Entry]) {
         let available = entries.filter { !$0.expired }
         let start = available.firstIndex { $0.id == entry.id }
         _items = State(initialValue: start == nil ? [entry] : available)
@@ -471,12 +419,14 @@ struct RecentVideoPreview: View {
         let destination = items[next]
         releasePlayer(keepAudio: destination.live || destination.isVideo)
         photo = nil
+        frames = nil
         useOriginal = false
         error = nil
         index = next
         generation = UUID()
     }
 
+    @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var previousAudio: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)?
     @Environment(\.scenePhase) private var phase
@@ -490,54 +440,31 @@ struct RecentVideoPreview: View {
 
     @GestureState private var dragging = false
     @State private var vertical: Bool?
-    @State private var drag = CGSize.zero
-    @State private var destination: CGRect?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var exiting = false
-    @State private var closed = false
-
-    private func finishExit() {
-        guard exiting, !closed else { return }
-        closed = true
-        close()
-    }
 
     private func exitPreview() {
         guard !exiting else { return }
-        player?.pause()
-        if reduceMotion || !UIView.areAnimationsEnabled { exiting = true; finishExit(); return }
-        destination = anchors.target(entry)
-        withAnimation(.timingCurve(0.22, 0.72, 0.2, 1, duration: 0.38)) { exiting = true }
-        // If the scene goes inactive mid-transition, SwiftUI can discard the final frame.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) { finishExit() }
-    }
-
-    private func cancelDrag() {
-        guard !exiting else { return }
-        vertical = nil
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { drag = .zero }
+        exiting = true
+        dismiss()
     }
 
     private var exitGesture: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .updating($dragging) { _, active, _ in active = true }
             .onChanged { value in
-                guard !exiting else { return }
                 let x = abs(value.translation.width), y = abs(value.translation.height)
                 if vertical == nil {
                     if y > x * 1.5 { vertical = true }
                     else if x > y * 1.5 { vertical = false }
                 }
-                if vertical == true && !reduceMotion {
-                    drag = CGSize(width: value.translation.width * 0.35, height: value.translation.height)
-                }
             }
             .onEnded { value in
+                defer { vertical = nil }
                 let dy = value.translation.height
                 let predicted = value.predictedEndTranslation.height
-                guard vertical == true, abs(dy) > 1.5 * abs(value.translation.width),
+                guard !turning, vertical != false, abs(dy) > 1.5 * abs(value.translation.width),
                       abs(dy) >= 96 || (abs(dy) >= 60 && dy * predicted > 0 && abs(predicted) >= 160)
-                else { cancelDrag(); return }
+                else { return }
                 exitPreview()
             }
     }
@@ -563,11 +490,8 @@ struct RecentVideoPreview: View {
         if let player {
             PreviewSurface(player: player).background(started ? Color.black : Color.clear).allowsHitTesting(false)
                 .id(generation)
-                .task(id: phase) {
-                    if phase == .active && !started {
-                        await start(player, token: generation)
-                    }
-                }
+        } else if let frames, let photo {
+            AnimatedPreview(frames: frames, poster: photo, active: phase == .active && !turning && !exiting).id(generation)
         } else if let photo {
             Image(uiImage: photo).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
         } else if let error {
@@ -601,16 +525,14 @@ struct RecentVideoPreview: View {
 
     var body: some View {
         ZStack {
-            GeometryReader { geometry in
-                let shade = max(0.12, 1 - abs(drag.height) / max(1, geometry.size.height * 0.58))
-                Color.black.opacity(exiting ? 0 : Double(shade))
-                PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
-                             begin: beginTurn, finish: finishTurn)
-                    .simultaneousGesture(exitGesture)
-                    .modifier(ThumbnailReturn(progress: exiting ? 1 : 0, canvas: geometry.size,
-                                              target: destination, drag: drag, radius: anchors.radius,
-                                              complete: finishExit))
-            }.ignoresSafeArea()
+            Color.black.ignoresSafeArea()
+            PreviewPager(items: items, index: index, overlay: AnyView(activeMedia),
+                         begin: beginTurn, finish: finishTurn)
+            .simultaneousGesture(exitGesture)
+            .onChange(of: dragging) { active in
+                if !active { vertical = nil }
+            }
+            .ignoresSafeArea()
             VStack(spacing: 0) {
                 header
                 Spacer()
@@ -618,16 +540,22 @@ struct RecentVideoPreview: View {
                     PreviewTransport(player: player).id(generation).background(Color.black.opacity(0.65))
                 }
             }
-            .opacity(exiting ? 0 : max(0, 1 - Double(abs(drag.height)) / 80))
-        }
-        .onChange(of: dragging) { active in
-            if !active { DispatchQueue.main.async { if !dragging && !exiting { cancelDrag() } } }
         }
         .allowsHitTesting(!exiting)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .task(id: generation) { await load(generation) }
+        // Use the presenting scene, not the detached hosting controller of a neighboring page.
+        .task(id: phase == .active && !exiting ? player.map(ObjectIdentifier.init) : nil) {
+            if let player, phase == .active, !started, !exiting { await start(player, token: generation) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
+            guard let player, let item = event.object as? AVPlayerItem, player.currentItem === item,
+                  entry.live || entry.cache?.motion != nil, !turning, !exiting, phase == .active else { return }
+            player.seek(to: .zero)
+            player.play()
+        }
         .onDisappear {
             generation = UUID()
             releasePlayer()
@@ -713,7 +641,8 @@ struct RecentVideoPreview: View {
         let entry = self.entry
         error = nil
         needsAccess = false
-        if !entry.live && !entry.isVideo {
+        let paired = entry.live || entry.cache?.motion != nil
+        if !paired && !entry.isVideo {
             let result = await Task.detached(priority: .userInitiated) { () -> UIImage? in
                 if let url = RecentMediaCache.local.resolve(entry.cache),
                    let picture = ImageSupport.thumbnail(url, maximumPixels: 2560) {
@@ -723,6 +652,15 @@ struct RecentVideoPreview: View {
             }.value
             guard token == generation, !Task.isCancelled else { return }
             photo = result
+            if let copy = entry.cache {
+                let decoded = await Task.detached(priority: .userInitiated) { () -> PreviewFrames? in
+                    guard let url = RecentMediaCache.local.resolve(copy),
+                          ["gif", "png", "apng", "webp"].contains(copy.primary.ext.lowercased()) else { return nil }
+                    return PreviewFrames(url)
+                }.value
+                guard token == generation, !Task.isCancelled else { return }
+                frames = decoded
+            }
             if entry.cache == nil, let id = entry.assetID,
                let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
                 let options = PHImageRequestOptions()
@@ -741,10 +679,10 @@ struct RecentVideoPreview: View {
         }
         if let copy = entry.cache {
             let staged = await Task.detached(priority: .userInitiated) { () -> URL? in
-                let file = entry.live ? copy.motion : copy.primary
+                let file = paired ? copy.motion : copy.primary
                 guard let file, let target = try? TransferFiles.newURL(extension: file.ext) else { return nil }
                 do {
-                    try RecentMediaCache.local.stage(copy, motion: entry.live, to: target)
+                    try RecentMediaCache.local.stage(copy, motion: paired, to: target)
                     return target
                 } catch { TransferFiles.remove(target); return nil }
             }.value
@@ -836,7 +774,6 @@ private struct CachedPoster: View {
 struct RecentRow: View {
     let entries: [RecentSaves.Entry]
     let selected: [String]?
-    let anchors: PreviewAnchors
     var swipe: ShareSwipe? = nil
     let play: (RecentSaves.Entry) -> Void
     let tap: (RecentSaves.Entry) -> Void
@@ -893,7 +830,7 @@ struct RecentRow: View {
             .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: number != nil)
             .contentShape(Rectangle())
             .overlay {
-                ThumbnailTouch(anchors: anchors, swipe: swipe, id: entry.id) {
+                ThumbnailTouch(swipe: swipe, id: entry.id) {
                     if selectable { activate(entry) }
                 } hold: { down in
                     if down && !entry.expired { play(entry) }
@@ -1226,7 +1163,6 @@ struct RecentSharing: View {
     @State private var refreshPending = false
     @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var previewAnchors = PreviewAnchors()
     @State private var videoPreview: RecentSaves.Entry?
     @State private var selected: [String]
     @State private var batch: OriginalBatch?
@@ -1278,7 +1214,7 @@ struct RecentSharing: View {
                             .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
                     }
                     ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, anchors: previewAnchors, swipe: swipe, play: { videoPreview = $0 }) { item in
+                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selected, swipe: swipe, play: { videoPreview = $0 }) { item in
                             ShareSelection.toggle(item, in: &selected)
                         }.id(offset)
                     }
@@ -1406,7 +1342,7 @@ struct RecentSharing: View {
                 if !inUse && refreshPending { refresh(store.recent) }
             }
             .onChange(of: scenePhase) { _ in offerNext() }
-            .background(PreviewPresentation(selection: $videoPreview, entries: entries, anchors: previewAnchors))
+            .fullScreenCover(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil
