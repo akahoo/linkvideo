@@ -124,7 +124,7 @@ struct FailureLog: Codable, Equatable {
     }
 
     static func publicLink(_ url: URL?) -> String? {
-        guard let url, ShareLink.isAllowedPage(url),
+        guard let url, ShareLink.isAllowedPage(url), !ShareLink.isXHS(url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = parts.percentEncodedPath
         if url.host?.lowercased() == "v.douyin.com",

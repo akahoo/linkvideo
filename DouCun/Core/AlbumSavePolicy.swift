@@ -11,6 +11,9 @@ public enum AlbumSavePolicy {
     /// identify an opened work on a profile/feed page, but ambiguous values fail.
     public static func workID(from url: URL) -> String? {
         guard ShareLink.isAllowedPage(url) else { return nil }
+        if ShareLink.isXHS(url) {
+            return url.host?.lowercased() == "xhslink.com" ? nil : "xhs-" + url.lastPathComponent
+        }
         let modals = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .filter { $0.name == "modal_id" } ?? []
         if !modals.isEmpty {
@@ -74,6 +77,7 @@ public enum AlbumSavePolicy {
     }
 
     private static func validWorkID(_ raw: String?) -> String? {
+        if let raw, raw.range(of: #"^xhs-[a-f0-9]{24}$"#, options: .regularExpression) != nil { return raw }
         guard let raw, !raw.isEmpty, raw.utf8.count <= maximumWorkIDLength,
               raw.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
         return raw

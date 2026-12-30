@@ -129,7 +129,7 @@ final class VideoStore: ObservableObject {
     @Published var input = ""
     @Published var inputWarning: String?
     @Published private(set) var pageURL: URL?
-    @Published private(set) var title = "抖音作品"
+    @Published private(set) var title = "作品"
     @Published private(set) var candidates: [VideoCandidate] = []
     @Published private(set) var busy = false
     @Published private(set) var status = ""
@@ -537,7 +537,7 @@ final class VideoStore: ObservableObject {
 
     private func resetSelection(for url: URL) {
         inputPage = url; pageURL = url; currentWorkID = nil
-        candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []; liveFallbackKeys = []; title = "抖音作品"
+        candidates = []; thumbnails = [:]; failedItems = [:]; diagnostics = []; liveFallbackKeys = []; title = "作品"
         forcedRetryKeys = []
         resolutionRetry = nil
         resavePrompt = nil; needsManualWeb = false; needsPhotosPermission = false; usedAutomaticWeb = false
@@ -545,7 +545,7 @@ final class VideoStore: ObservableObject {
     }
 
     static func canonicalWorkURL(from url: URL) -> URL? {
-        guard let id = AlbumSavePolicy.workID(from: url) else { return nil }
+        guard !ShareLink.isXHS(url), let id = AlbumSavePolicy.workID(from: url) else { return nil }
         // A slides work may contain separate clips; converting it to /note can discard its video entry path.
         if url.pathComponents.contains("slides") { return nil }
         let kind = url.pathComponents.contains("note") ? "note" : "video"
@@ -664,7 +664,7 @@ final class VideoStore: ObservableObject {
     private func completeMotionIfNeeded() async throws {
         guard preferLive, applicationIsActive, !scheduledBackgroundWork,
               let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
-              let note = URL(string: "https://www.douyin.com/note/\(id)"),
+              !ShareLink.isXHS(page), let note = URL(string: "https://www.douyin.com/note/\(id)"),
               candidates.contains(where: { $0.kind == .image && !$0.hasPairedVideo }) else { return }
         let before = candidates.filter(\.hasPairedVideo).count
         batchProgress = "正在检查原作品的实况片段…"
@@ -722,7 +722,7 @@ final class VideoStore: ObservableObject {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 25; config.timeoutIntervalForResource = 40; config.urlCache = nil
         for cookie in cookies { config.httpCookieStorage?.setCookie(cookie) }
-        var next: URL? = url
+        var next: URL? = ShareLink.isXHS(url) ? nil : url
         var lastMessage: String?
         var initialPhotos: (ParsedPage, URL)?
         var originalSlidesPage: URL?
@@ -1355,7 +1355,7 @@ final class VideoStore: ObservableObject {
                 batchProgress = "正在重新获取视频地址…"
                 try Task.checkCancellation()
                 do {
-                    let mobile = URL(string: "https://m.douyin.com/share/video/\(id)/")
+                    let mobile = ShareLink.isXHS(page) ? page : URL(string: "https://m.douyin.com/share/video/\(id)/")
                     let target = refreshCount == 1 ? Self.canonicalWorkURL(from: page) ?? page : mobile ?? page
                     let snapshot = try await browser.resolveAutomatically(target, revision: cookieRevision)
                     try Task.checkCancellation()
@@ -1705,7 +1705,7 @@ final class VideoStore: ObservableObject {
 
     func receiveSingleLink(_ text: String, using browser: BrowserModel) {
         guard let page = try? ShareLink.extract(from: text) else {
-            inputWarning = "请粘贴一条有效的抖音作品链接。"
+            inputWarning = "请粘贴一条有效的抖音或小红书作品链接。"
             return
         }
         if !queueLoaded { loadQueue() }

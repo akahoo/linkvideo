@@ -9,8 +9,8 @@ public enum DouCunError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .expiredVideo: return "视频地址已过期，请刷新作品。"
-        case .invalidLink: return "没有找到有效的抖音分享链接，请粘贴完整链接或分享文案。"
-        case .unsupportedPage: return "支持抖音公开分享页中的视频、单图与图集；暂不支持直播、私密或付费内容。"
+        case .invalidLink: return "没有找到有效的抖音或小红书分享链接，请粘贴完整链接或分享文案。"
+        case .unsupportedPage: return "支持抖音或小红书公开分享页中的视频、单图与图集；暂不支持直播、私密或付费内容。"
         case .noVideo: return "没有找到可保存的视频或作品图片。可能是页面尚未加载、作品数据未公开，或当前格式不支持；可在内置网页中打开作品后再检测。"
         case .pageUnavailable: return "分享页显示了错误，未提供可保存的媒体。请查看页面实际提示；这不能单独证明是访问限制。"
         case .unsafeURL: return "为保护本机，只允许安全的 HTTPS 公网地址。"
@@ -34,9 +34,18 @@ public enum ShareLink {
         return ["douyin.com", "iesdouyin.com"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    public static func isXHS(_ url: URL) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        if host == "xhslink.com" {
+            return url.path.range(of: #"^/(?:[ao]/)?[a-zA-Z0-9_-]{1,128}/?$"#, options: .regularExpression) != nil
+        }
+        return ["www.xiaohongshu.com", "xiaohongshu.com"].contains(host) &&
+            url.path.range(of: #"^/(?:discovery/item|explore)/[a-f0-9]{24}/?$"#, options: .regularExpression) != nil
+    }
+
     public static func isAllowedPage(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" && url.user == nil && url.password == nil &&
-        (url.port == nil || url.port == 443) && isDouyinHost(url.host ?? "")
+        (url.port == nil || url.port == 443) && (isDouyinHost(url.host ?? "") || isXHS(url))
     }
 
     public static func extract(from text: String) throws -> URL {

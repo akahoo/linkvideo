@@ -3,6 +3,20 @@ import XCTest
 @testable import DouCunCore
 
 final class AlbumSavePolicyTests: XCTestCase {
+    func testXHSIdentityAndIsolation() throws {
+        let id = "abcdef0123456789abcdef01"
+        let short = try ShareLink.extract(from: "分享 https://xhslink.com/o/Example 复制")
+        XCTAssertNil(AlbumSavePolicy.workID(from: short))
+        let page = try ShareLink.extract(from: "https://www.xiaohongshu.com/discovery/item/" + id + "?xsec_token=sample")
+        let work = try XCTUnwrap(AlbumSavePolicy.workID(from: page))
+        XCTAssertEqual(work, "xhs-" + id)
+        XCTAssertTrue(AlbumSavePolicy.isPersistableItemKey(key(2, workID: work)))
+        XCTAssertNil(FailureLog.publicLink(page))
+        XCTAssertThrowsError(try ShareLink.extract(from: "https://xhslink.com.example.org/o/Test"))
+        XCTAssertNotNil(VideoParser.mediaURL("https://cdn.xhscdn.com/file.mp4"))
+        XCTAssertNil(VideoParser.mediaURL("https://cdn.xhscdn.com.example.org/file.mp4"))
+    }
+
     private let work = "7705651021154486885"
     private let otherWork = "7705724908843786595"
     private func image(_ position: Int?, url: String = "https://p3-sign.douyinpic.com/album/photo.webp?signature=a") -> VideoCandidate {

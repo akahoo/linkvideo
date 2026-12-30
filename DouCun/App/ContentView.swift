@@ -204,7 +204,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .accessibilityHint("填入剪贴板内容，识别到抖音链接时下载")
+                .accessibilityHint("填入剪贴板内容，识别到抖音或小红书链接时下载")
             }
             Spacer(minLength: 4)
             Button("完成") { editing = false }
@@ -218,7 +218,7 @@ struct ContentView: View {
                     Image(systemName: "link").foregroundStyle(editing ? accent : Color.secondary)
                     TextField("粘贴链接或分享文案", text: $store.input, axis: .vertical)
                         .lineLimit(1...3).font(.callout).textInputAutocapitalization(.never)
-                        .autocorrectionDisabled().accessibilityLabel("抖音分享链接")
+                        .autocorrectionDisabled().accessibilityLabel("抖音或小红书分享链接")
                         .focused($editing)
                         .onChange(of: editing) { focused in
                             clipboardPreview = focused ? clipboard.keyboardPreview() : nil
@@ -316,9 +316,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 3.8.28 · Build 80.1 · 兼容版")
+                            Text("DouCun 4.0.0 · Build 81.1 · 兼容版")
 #else
-                            Text("DouCun 3.8.28 · Build 80")
+                            Text("DouCun 4.0.0 · Build 81")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -696,7 +696,7 @@ struct ContentView: View {
     private var privacySection: some View {
         Section {
             DisclosureGroup(isExpanded: $privacyExpanded) {
-                Text("返回前台时按设置自动检查抖音链接。点输入框会预览剪贴板文字，点选后填入，单条抖音作品链接会开始下载。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
+                Text("返回前台时按设置自动检查抖音或小红书链接。点输入框会预览剪贴板文字，点选后填入，单条抖音或小红书作品链接会开始下载。iOS 可能要求粘贴授权，首次保存需允许添加照片。不会绕过系统授权或网页验证码。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Text("下载的完整媒体、封面与记录保存在本机。图片和视频自动存入手机相册时申请添加权限。手动保存到本地相册时申请读写权限，核实已导出的项目，只补存缺少的文件。旧记录没有缓存，预览或分享时可能需要读取相册原件。")
                     .font(.footnote).foregroundStyle(.secondary)

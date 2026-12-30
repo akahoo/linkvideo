@@ -18,7 +18,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     private(set) var webView: WKWebView
     @Published private(set) var message = "图集请打开并滑动图片，视频请先播放，再点“检测图片/视频”。"
     @Published private(set) var detecting = false
-    @Published private(set) var displayedHost = "抖音网页"
+    @Published private(set) var displayedHost = "作品网页"
     @Published private(set) var isAutomaticallyResolving = false
     private var loadedURL: URL?
     private var sessionRevision = -1
@@ -90,7 +90,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         cancelAutomaticResolution()
         stopManualDetection()
         resetWebView(keepingCookies: false)
-        sessionRevision = -1; displayedHost = "抖音网页"
+        sessionRevision = -1; displayedHost = "作品网页"
         message = "已创建新的空白网页会话。"
     }
 
@@ -111,13 +111,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
 
     private func load(_ url: URL) {
         loadedURL = url
+        webView.customUserAgent = ShareLink.isXHS(url) ? nil : ShareLink.mobileUserAgent
         var request = URLRequest(url: url)
         if isAutomaticallyResolving { request.cachePolicy = .reloadIgnoringLocalCacheData }
         webView.load(request)
     }
 
     func openWorkPage() {
-        if let current = webView.url, current.pathComponents.contains("slides"), ShareLink.isAllowedPage(current) {
+        if let current = webView.url, (current.pathComponents.contains("slides") || ShareLink.isXHS(current)), ShareLink.isAllowedPage(current) {
             webView.reload()
             return
         }
@@ -189,6 +190,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
 
     private static func workID(_ url: URL) -> String? {
+        if ShareLink.isXHS(url) { return AlbumSavePolicy.workID(from: url) }
         if let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "modal_id" })?.value,
            query.count >= 10, query.allSatisfy(\.isNumber) { return query }
         let parts = url.pathComponents
@@ -325,6 +327,14 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         guard webView === self.webView else { decisionHandler(.cancel); return }
         guard let url = navigationAction.request.url, ShareLink.isAllowedPage(url) else {
             if navigationAction.targetFrame?.isMainFrame != false {
+                if let loadedURL, ShareLink.isXHS(loadedURL),
+                   let host = navigationAction.request.url?.host?.lowercased(),
+                   host == "xiaohongshu.com" || host.hasSuffix(".xiaohongshu.com") {
+                    message = "小红书未开放此页面或需要验证，请在小红书确认笔记可访问后重新分享。"
+                    decisionHandler(.cancel)
+                    if let token = gate.active { finishAutomatic(.failure(MediaOperationError(message: message)), token: token) }
+                    return
+                }
                 message = "已阻止外部 App 跳转。需要本人操作时，可在这里打开公开作品页。"
             }
             decisionHandler(.cancel); return
@@ -336,12 +346,12 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         guard webView === self.webView else { return }
         navigationGeneration += 1
         probeTask?.cancel(); probeTask = nil
-        message = "正在加载抖音网页…"; displayedHost = webView.url?.host ?? "抖音网页"
+        message = "正在加载作品网页…"; displayedHost = webView.url?.host ?? "作品网页"
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView else { return }
-        displayedHost = webView.url?.host ?? "抖音网页"
+        displayedHost = webView.url?.host ?? "作品网页"
         if let token = gate.active {
             message = "正在自动检测作品媒体…"
             scheduleAutomaticChecks(token: token)

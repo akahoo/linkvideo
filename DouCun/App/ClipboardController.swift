@@ -100,13 +100,13 @@ final class ClipboardController: ObservableObject {
                 case .text(let text):
                     guard let url = self.normalizedLink(text) else {
                         if self.rejectMultiple(text, store: store) { return }
-                        self.hint = "剪贴板中的内容不是有效抖音链接，已忽略。"
+                        self.hint = "剪贴板中的内容不是有效作品链接，已忽略。"
                         store.noteClipboardInspection(outcome: "not-douyin", didRead: true)
                         return
                     }
                     let normalized = url.absoluteString
                     self.lastInsertedLink = normalized
-                    self.hint = "已识别抖音链接，交由自动下载流程处理。"
+                    self.hint = "已识别作品链接，交由自动下载流程处理。"
                     store.noteClipboardInspection(outcome: "automatic-douyin-link", didRead: true)
                     self.finishInspection(token)
                     store.receiveSingleLink(normalized, using: browser)
@@ -178,7 +178,7 @@ final class ClipboardController: ObservableObject {
             return
         }
         submitManual(url, store: store, browser: browser, outcome: "explicit-paste", didRead: false,
-                     message: "已识别抖音链接，正在下载。")
+                     message: "已识别作品链接，正在下载。")
     }
 
     func manualSave(store: VideoStore, browser: BrowserModel) {
@@ -209,20 +209,20 @@ final class ClipboardController: ObservableObject {
         }
         if board.changeCount == count, case .text(let text) = result, let url = normalizedLink(text) {
             submitManual(url, store: store, browser: browser, outcome: "manual-clipboard", didRead: canRead,
-                         message: "已读取抖音链接，交由保存流程处理。")
+                         message: "已读取作品链接，交由保存流程处理。")
             return
         }
         if case .text(let text) = result, rejectMultiple(text, store: store) { return }
         // A missing/denied/unrelated clipboard must not destroy the existing usable input.
         if let currentURL {
             submitManual(currentURL, store: store, browser: browser, outcome: "manual-existing-input-fallback", didRead: canRead,
-                         message: "剪贴板未取得新的有效抖音链接，使用当前输入。")
+                         message: "剪贴板未取得新的有效作品链接，使用当前输入。")
             return
         }
         let message: String
         switch result {
         case .oversized: message = "剪贴板文本超过 16 KiB，请只复制分享链接，或在输入框中填写链接。"
-        case .text: message = "未找到有效的抖音链接。请复制抖音分享文案，或在输入框填写链接后保存。"
+        case .text: message = "未找到有效的作品链接。请复制抖音或小红书分享文案，或在输入框填写链接后保存。"
         case .unavailable: message = "没有取得可用的剪贴板链接；可能需要系统粘贴授权，也可能剪贴板为空。可按系统提示允许粘贴，或手动输入链接。"
         }
         hint = message

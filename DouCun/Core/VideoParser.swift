@@ -86,7 +86,7 @@ public enum VideoParser {
         let decoded = decodeEntities(raw).replacingOccurrences(of: "\\/", with: "/")
         guard let url = URL(string: decoded), ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased() else { return nil }
         let domains = kind == .video ? videoDomains : imageDomains
-        guard domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        guard host.hasSuffix(".xhscdn.com") || domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
         let ext = url.pathExtension.lowercased()
         guard !nonMediaExtensions.contains(ext) else { return nil }
         if kind == .video {
@@ -520,6 +520,7 @@ public enum VideoDownloadPolicy {
     }
 
     static func inspectionPages(_ original: URL) -> [URL] {
+        if ShareLink.isXHS(original) { return [original] }
         let repeated = Array(repeating: original, count: 3)
         guard let id = AlbumSavePolicy.workID(from: original),
               let kind = original.pathComponents.first(where: { ["note", "video"].contains($0) }),
