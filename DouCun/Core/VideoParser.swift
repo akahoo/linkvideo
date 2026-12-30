@@ -528,16 +528,20 @@ public enum VideoDownloadPolicy {
         return parts
     }
 
+    static let inspectionLimit = 6
+    static let inspectionDelay: UInt64 = 1_500_000_000
+
     static func inspectionPages(_ original: URL) -> [URL] {
-        if ShareLink.isXHS(original) { return [original] }
-        let repeated = Array(repeating: original, count: 3)
+        let repeated = Array(repeating: original, count: inspectionLimit)
+        if ShareLink.isXHS(original) { return repeated }
         guard let id = AlbumSavePolicy.workID(from: original),
               let kind = original.pathComponents.first(where: { ["note", "video"].contains($0) }),
               let desktop = URL(string: "https://www.douyin.com/\(kind)/\(id)"),
               let mobile = URL(string: "https://m.douyin.com/share/\(kind)/\(id)/"),
               AlbumSavePolicy.workID(from: desktop) == id, AlbumSavePolicy.workID(from: mobile) == id
         else { return repeated }
-        return original == desktop ? [original, mobile, desktop] : [original, desktop, mobile]
+        let routes = original == desktop ? [original, mobile, desktop] : [original, desktop, mobile]
+        return (0..<inspectionLimit).map { routes[$0 % routes.count] }
     }
 
     /// Only change the explicit line selector on a plain public playback entry.

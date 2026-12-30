@@ -1,0 +1,2 @@
+55b843a13ab70ce1a4780be50b0b7acf2001e397c5ea2f363dfffff0f770b079  DouCun-v98-unsigned.ipa
+798ef14bf0aaedd1eefd7879439fedea793a35197f6d6cc855f9d91952227d7a  DouCun-iOS-source-v98.zip

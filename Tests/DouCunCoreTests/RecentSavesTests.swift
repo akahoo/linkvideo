@@ -299,34 +299,6 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(RecentSaves.load(from: file).entries.count, 70)
     }
 
-    func testAlbumDeletionOnlyRemovesBoundPhotoAndItsMotionCache() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let cache = RecentMediaCache(root: root.appendingPathComponent("cache"))
-        let photo = root.appendingPathComponent("p.jpg"), motion = root.appendingPathComponent("m.mov")
-        try Data([1,2]).write(to: photo)
-        try Data([3,4]).write(to: motion)
-        let pair = try cache.store(photo, motion: motion, cover: Data([5]))
-        let local = try cache.store(photo), video = try cache.store(motion)
-        var history = RecentSaves()
-        history.add(work: "work", key: "live", cover: nil, video: false, duration: nil, live: true, cache: pair)
-        history.add(work: "work", key: "local", cover: nil, video: false, duration: nil, live: false, cache: local)
-        history.add(work: "work", key: "movie", cover: nil, video: true, duration: nil, live: false, cache: video)
-        let receipts = [pair.primary.name: "asset", video.primary.name: "movie"]
-        XCTAssertTrue(history.confirmedPhotoRemovals(receipts: receipts, deleted: ["other"]).isEmpty)
-        let remove = history.confirmedPhotoRemovals(receipts: receipts, deleted: ["asset","movie"])
-        XCTAssertEqual(remove, ["work|live"])
-        history.removeSelected(remove)
-        _ = try cache.sweep(keeping: Set(history.entries.flatMap { $0.cache?.names ?? [] }))
-        XCTAssertNil(cache.resolve(pair))
-        XCTAssertNil(cache.resolve(pair, motion: true))
-        XCTAssertNil(cache.poster(pair))
-        XCTAssertNotNil(cache.resolve(local))
-        XCTAssertNotNil(cache.resolve(video))
-        XCTAssertEqual(history.entries.count, 2)
-    }
-
     func testCachePairSurvivesAlbumDeletionAndStagedShareSurvivesClear() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

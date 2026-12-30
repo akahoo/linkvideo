@@ -987,46 +987,6 @@ struct RecentRow: View {
 /// Serialize checks and writes even if the picker is dismissed and immediately reopened.
 actor AlbumWriter {
     static let shared = AlbumWriter()
-    static let photoSyncKey = "syncAlbumPhotoDeletion"
-    static let tokenKey = "photoSyncToken.v1"
-    static let bindingKey = "photoCacheAssets.v1"
-    static var syncEnabled: Bool {
-        UserDefaults.standard.object(forKey: photoSyncKey) as? Bool ?? true
-    }
-
-    // A failed lookup, limited access, or a library reset is never a delete event.
-    func photoChanges() -> (token: Data, deleted: Set<String>)? {
-        guard !exporting, Self.syncEnabled,
-              PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
-        let library = PHPhotoLibrary.shared()
-        guard let next = try? NSKeyedArchiver.archivedData(withRootObject: library.currentChangeToken,
-                                                         requiringSecureCoding: true) else { return nil }
-        let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: Self.tokenKey),
-              let token = try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: data)
-        else { return (next, []) }
-        do {
-            var removed = Set<String>()
-            for change in try library.fetchPersistentChanges(since: token) {
-                let details = try change.changeDetails(for: .asset)
-                removed.formUnion(details.deletedLocalIdentifiers)
-                removed.subtract(details.insertedLocalIdentifiers)
-            }
-            removed.formIntersection(createdIDs)
-            if !removed.isEmpty {
-                let present = PHAsset.fetchAssets(withLocalIdentifiers: Array(removed), options: nil)
-                for i in 0..<present.count { removed.remove(present.object(at: i).localIdentifier) }
-            }
-            return (next, removed)
-        } catch {
-            // Expired change history cannot prove a deletion. Establish a fresh baseline.
-            if (error as NSError).code == PHPhotosError.persistentChangeTokenExpired.rawValue {
-                return (next, [])
-            }
-            return nil
-        }
-    }
-
     private let receiptsKey = "albumExportIDs.v1"
 
     private let createdKey = "albumCreatedIDs.v1"
@@ -1239,21 +1199,6 @@ actor AlbumWriter {
         func checkpoint(_ created: [String:String]) {
             if !created.isEmpty {
                 UserDefaults.standard.set(Array(createdIDs.union(created.values)), forKey: createdKey)
-                if Self.syncEnabled {
-                    if UserDefaults.standard.data(forKey: Self.tokenKey) == nil,
-                       PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
-                       let token = try? NSKeyedArchiver.archivedData(withRootObject: PHPhotoLibrary.shared().currentChangeToken,
-                                                                     requiringSecureCoding: true) {
-                        UserDefaults.standard.set(token, forKey: Self.tokenKey)
-                    }
-                    var bindings = UserDefaults.standard.dictionary(forKey: Self.bindingKey) as? [String:String] ?? [:]
-                    for i in entries.indices where !entries[i].isVideo {
-                        if let id = created[keys[i]], let copy = entries[i].cache {
-                            bindings[copy.primary.name] = id
-                        }
-                    }
-                    UserDefaults.standard.set(bindings, forKey: Self.bindingKey)
-                }
             }
             receipts.merge(created) { _, latest in latest }
             UserDefaults.standard.set(receipts, forKey: receiptsKey)

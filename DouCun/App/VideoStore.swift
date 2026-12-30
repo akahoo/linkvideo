@@ -198,38 +198,6 @@ final class VideoStore: ObservableObject {
     private var videoSeconds: Int?
     private var cacheGeneration = 0
     private var needsHistoryLoad = true
-    private var photoSyncGeneration = 0
-
-    func resetPhotoSync() {
-        photoSyncGeneration += 1
-        UserDefaults.standard.removeObject(forKey: AlbumWriter.tokenKey)
-        if AlbumWriter.syncEnabled { syncDeletedPhotos() }
-    }
-
-    func syncDeletedPhotos() {
-        guard AlbumWriter.syncEnabled, !needsHistoryLoad, !removingDownloads, !busy else { return }
-        photoSyncGeneration += 1
-        let generation = photoSyncGeneration
-        Task { @MainActor in
-            guard let changes = await AlbumWriter.shared.photoChanges(),
-                  generation == photoSyncGeneration, !busy, !removingDownloads,
-                  AlbumWriter.syncEnabled, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return }
-            let defaults = UserDefaults.standard
-            let bindings = defaults.dictionary(forKey: AlbumWriter.bindingKey) as? [String:String] ?? [:]
-            let ids = recent.confirmedPhotoRemovals(receipts: bindings, deleted: changes.deleted)
-            if !ids.isEmpty {
-                var remaining = recent
-                remaining.removeSelected(ids)
-                do { try persistHistory(remaining) }
-                catch { historyWarning = "相册删除同步未完成，已保留缓存。"; return }
-                recent = remaining
-                sweepCache()
-            }
-            let retained = Set(recent.entries.compactMap { $0.cache?.primary.name })
-            defaults.set(bindings.filter { retained.contains($0.key) }, forKey: AlbumWriter.bindingKey)
-            defaults.set(changes.token, forKey: AlbumWriter.tokenKey)
-        }
-    }
 
     private func persistHistory(_ index: RecentSaves) throws {
         try index.write(to: Self.historyURL)
@@ -769,48 +737,55 @@ final class VideoStore: ObservableObject {
         var lastMessage: String?
         var initialPhotos: (ParsedPage, URL)?
         var originalSlidesPage: URL?
-        for attempt in 0..<2 {
-            guard let current = next else { break }
-            try Task.checkCancellation()
-            var request = URLRequest(url: current, cachePolicy: .reloadIgnoringLocalCacheData)
-            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-            request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
-            let (stream, response) = try await pageBytes(request, configuration: config)
-            guard let http = response as? HTTPURLResponse else { throw DouCunError.noVideo }
-            guard let finalURL = response.url, ShareLink.isAllowedPage(finalURL) else { throw DouCunError.unsafeURL }
-            pageURL = finalURL
-            if attempt == 0 && finalURL.pathComponents.contains("slides") { originalSlidesPage = finalURL }
-            guard http.statusCode == 200 else { throw DouCunError.http(http.statusCode) }
-            // Keep bounded response consumption and parsing off the UI actor.
-            let worker = Task.detached(priority: .userInitiated) {
-                var data = Data()
-                for try await byte in stream {
-                    if data.count >= 3 * 1024 * 1024 { throw DouCunError.unsupportedPage }
-                    data.append(byte)
-                }
+        do {
+            for attempt in 0..<2 {
+                guard let current = next else { break }
                 try Task.checkCancellation()
-                return VideoParser.parse(html: String(decoding: data, as: UTF8.self), pageURL: finalURL)
-            }
-            let parsed = try await withTaskCancellationHandler {
-                try await worker.value
-            } onCancel: { worker.cancel() }
-            try Task.checkCancellation()
-            if journal.enabled {
-                trace.page("直接解析 \(attempt+1) · HTTP 200 · \(parsed.candidates.count) 个候选 · \(parsed.candidates.filter(\.hasPairedVideo).count) 个配对")
-            }
-            diagnostics.append("HTTP 200 · \(finalURL.host ?? "")\(finalURL.path) · 媒体地址 \(parsed.candidates.count) 个" + (parsed.diagnostic.map { "\n" + $0 } ?? ""))
-            if !parsed.candidates.isEmpty {
-                let photos = parsed.candidates.filter { $0.kind == .image }
-                if !photos.isEmpty && photos.contains(where: { !$0.hasPairedVideo }) {
-                    // Static SSR can precede per-photo motion data loaded by the same public page.
-                    initialPhotos = (parsed, finalURL)
-                    break
+                var request = URLRequest(url: current, cachePolicy: .reloadIgnoringLocalCacheData)
+                request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+                request.setValue(ShareLink.mobileUserAgent, forHTTPHeaderField: "User-Agent")
+                let (stream, response) = try await pageBytes(request, configuration: config)
+                guard let http = response as? HTTPURLResponse else { throw DouCunError.noVideo }
+                guard let finalURL = response.url, ShareLink.isAllowedPage(finalURL) else { throw DouCunError.unsafeURL }
+                pageURL = finalURL
+                if attempt == 0 && finalURL.pathComponents.contains("slides") { originalSlidesPage = finalURL }
+                guard http.statusCode == 200 else { throw DouCunError.http(http.statusCode) }
+                // Keep bounded response consumption and parsing off the UI actor.
+                let worker = Task.detached(priority: .userInitiated) {
+                    var data = Data()
+                    for try await byte in stream {
+                        if data.count >= 3 * 1024 * 1024 { throw DouCunError.unsupportedPage }
+                        data.append(byte)
+                    }
+                    try Task.checkCancellation()
+                    return VideoParser.parse(html: String(decoding: data, as: UTF8.self), pageURL: finalURL)
                 }
-                try applyMedia(parsed.candidates, page: finalURL, title: parsed.title, diagnostic: parsed.diagnostic)
-                return
+                let parsed = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                try Task.checkCancellation()
+                if journal.enabled {
+                    trace.page("直接解析 \(attempt+1) · HTTP 200 · \(parsed.candidates.count) 个候选 · \(parsed.candidates.filter(\.hasPairedVideo).count) 个配对")
+                }
+                diagnostics.append("HTTP 200 · \(finalURL.host ?? "")\(finalURL.path) · 媒体地址 \(parsed.candidates.count) 个" + (parsed.diagnostic.map { "\n" + $0 } ?? ""))
+                if !parsed.candidates.isEmpty {
+                    let photos = parsed.candidates.filter { $0.kind == .image }
+                    if !photos.isEmpty && photos.contains(where: { !$0.hasPairedVideo }) {
+                        // Static SSR can precede per-photo motion data loaded by the same public page.
+                        initialPhotos = (parsed, finalURL)
+                        break
+                    }
+                    try applyMedia(parsed.candidates, page: finalURL, title: parsed.title, diagnostic: parsed.diagnostic)
+                    return
+                }
+                if let diagnostic = parsed.diagnostic { lastMessage = diagnostic }
+                next = attempt == 0 ? Self.canonicalWorkURL(from: finalURL) : nil
             }
-            if let diagnostic = parsed.diagnostic { lastMessage = diagnostic }
-            next = attempt == 0 ? Self.canonicalWorkURL(from: finalURL) : nil
+        } catch {
+            try Task.checkCancellation()
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if case DouCunError.unsafeURL = error { throw error }
+            if journal.enabled { trace.page("直接请求失败 · " + FailureLog.Trace.code(error)) }
         }
         if let lastMessage { diagnostics.append("直接请求提示：" + lastMessage) }
         try Task.checkCancellation()
@@ -827,8 +802,9 @@ final class VideoStore: ObservableObject {
                 try Task.checkCancellation()
                 if index > 0 {
                     guard applicationIsActive, !scheduledBackgroundWork else { break }
-                    batchProgress = "正在自动重新解析作品 \(index + 1)/3"
-                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    batchProgress = "正在自动重新解析作品 \(index + 1)/\(pages.count)"
+                    try await Task.sleep(nanoseconds: VideoDownloadPolicy.inspectionDelay)
+                    guard applicationIsActive, !scheduledBackgroundWork else { break }
                 }
                 defer {
                     if journal.enabled { trace.page("网页轮次 \(index+1) · " + browser.probeSummary) }
@@ -837,6 +813,9 @@ final class VideoStore: ObservableObject {
                     let result = try await browser.resolveAutomatically(target, revision: cookieRevision)
                     if let work, AlbumSavePolicy.workID(from: result.page) != work { throw DouCunError.unsafeURL }
                     if initialPhotos != nil && !result.candidates.contains(where: { $0.kind == .image }) {
+                        throw DouCunError.noVideo
+                    }
+                    guard !result.candidates.isEmpty, AlbumSavePolicy.workID(from: result.page) != nil else {
                         throw DouCunError.noVideo
                     }
                     snapshot = result

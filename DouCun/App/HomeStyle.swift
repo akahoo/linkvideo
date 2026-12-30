@@ -507,7 +507,7 @@ struct FeatureGrid<Items: View>: View {
 
 enum SettingsTopic: String, Identifiable, CaseIterable {
     case saving = "保存设置", appearance = "外观"
-    case history = "最近保存", diagnostics = "故障记录", privacy = "使用与隐私"
+    case history = "最近保存", diagnostics = "故障记录", privacy = "使用与隐私", guide = "使用说明"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -516,6 +516,7 @@ enum SettingsTopic: String, Identifiable, CaseIterable {
         case .history: return "photo.on.rectangle"
         case .diagnostics: return "doc.text.magnifyingglass"
         case .privacy: return "hand.raised"
+        case .guide: return "book"
         }
     }
     var summary: String {
@@ -525,6 +526,7 @@ enum SettingsTopic: String, Identifiable, CaseIterable {
         case .history: return "保留时间、容量上限与缓存清理"
         case .diagnostics: return "记录失败、导出汇总"
         case .privacy: return "相册权限与网页会话"
+        case .guide: return "图文教程与操作手势"
         }
     }
 }

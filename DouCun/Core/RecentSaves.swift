@@ -300,15 +300,6 @@ struct RecentSaves: Codable {
 
     private(set) var entries: [Entry] = []
 
-    // Match this particular cache copy, not the work, filename in Photos or image content.
-    func confirmedPhotoRemovals(receipts: [String:String], deleted: Set<String>) -> Set<String> {
-        Set(entries.compactMap { item -> String? in
-            guard !item.isVideo, let copy = item.cache,
-                  let asset = receipts[copy.primary.name], deleted.contains(asset) else { return nil }
-            return item.id
-        })
-    }
-
     mutating func removeSelected(_ ids: Set<String>) {
         entries.removeAll { ids.contains($0.id) }
     }

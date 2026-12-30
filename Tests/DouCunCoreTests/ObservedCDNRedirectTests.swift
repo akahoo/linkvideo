@@ -164,11 +164,19 @@ extension ObservedCDNRedirectTests {
 }
 
 extension ObservedCDNRedirectTests {
+    func testXHSRetriesKeepOriginalLinkAndDelay() throws {
+        XCTAssertEqual(VideoDownloadPolicy.inspectionDelay, 1_500_000_000)
+        for link in ["https://xhslink.com/o/example", "https://www.xiaohongshu.com/explore/6789abcdef0123456789abcd?xsec_token=sample"] {
+            let original = try XCTUnwrap(URL(string: link))
+            XCTAssertEqual(VideoDownloadPolicy.inspectionPages(original), Array(repeating: original, count: 6))
+        }
+    }
+
     func testWebRetriesKeepOriginalWorkAndSlidesRoute() throws {
         for kind in ["note", "video", "slides"] {
             let original = try XCTUnwrap(URL(string: "https://www.douyin.com/\(kind)/123456789"))
             let pages = VideoDownloadPolicy.inspectionPages(original)
-            XCTAssertEqual(pages.count, 3)
+            XCTAssertEqual(pages.count, 6)
             XCTAssertEqual(pages.first, original)
             XCTAssertTrue(pages.allSatisfy { AlbumSavePolicy.workID(from: $0) == "123456789" })
             if kind == "slides" { XCTAssertTrue(pages.allSatisfy { $0 == original }) }

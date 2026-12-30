@@ -94,8 +94,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -163,6 +163,8 @@
 				"A2000000000000000000000A",
 				"A2000000000000000000000C",
 				"A20000000000000000000010",
+				"A20000000000000000000082",
+				"A20000000000000000000081",
 				"A20000000000000000000020",
 			);
 			"sourceTree" = "<group>";
@@ -175,6 +177,18 @@
 			"path" = "MediaCapture.js";
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.javascript";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000082" = {
+			"path" = "Guide.jpg";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "image.jpeg";
+			"sourceTree" = "<group>";
+		};
+		"A20000000000000000000081" = {
+			"path" = "Guide.html";
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.html";
 			"sourceTree" = "<group>";
 		};
 		"A60000000000000000000001" = {
@@ -222,8 +236,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -392,6 +406,14 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "A20000000000000000000010";
 		};
+		"A10000000000000000000082" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000082";
+		};
+		"A10000000000000000000081" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A20000000000000000000081";
+		};
 		"A80000000000000000000001" = {
 			"isa" = "XCBuildConfiguration";
 			"buildSettings" = {
@@ -468,6 +490,8 @@
 				"A10000000000000000000009",
 				"A1000000000000000000000C",
 				"A10000000000000000000010",
+				"A10000000000000000000082",
+				"A10000000000000000000081",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 		};
@@ -670,8 +694,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -697,8 +721,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -810,8 +834,8 @@
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "LiveWidget/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.1";
@@ -836,8 +860,8 @@
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "97";
-				"MARKETING_VERSION" = "4.1.13";
+				"CURRENT_PROJECT_VERSION" = "98";
+				"MARKETING_VERSION" = "4.1.14";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "LiveWidget/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.1";

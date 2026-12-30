@@ -1,6 +1,25 @@
 import SwiftUI
 import UIKit
 import CoreText
+import WebKit
+
+private struct DouCunGuide: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        if let file = Bundle.main.url(forResource: "Guide", withExtension: "html") {
+            view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        }
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        view.overrideUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+    }
+}
 
 struct ContentView: View {
     @ScaledMetric(relativeTo: .headline) private var homeLabelSize: CGFloat = 46.0 / 3.0
@@ -39,7 +58,6 @@ struct ContentView: View {
     @AppStorage("palette") private var palette = Palette.defaultTheme
     @AppStorage("autoAlbumVideos") private var autoAlbumMedia = true
     @AppStorage("preferLive") private var preferLive = true
-    @AppStorage(AlbumWriter.photoSyncKey) private var syncPhotoDeletion = true
     @AppStorage("historyEnabled") private var historyEnabled = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -170,7 +188,7 @@ struct ContentView: View {
                 // behind a presented settings, preview or sharing sheet.
                 inspectForegroundClipboard()
             }
-            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { store.syncDeletedPhotos(); resumeDownloads() } }
+            .onChange(of: store.busy) { busy in if busy { inputChanged = false; editing = false } else { resumeDownloads() } }
             .onChange(of: store.status) { _ in copiedDiagnostics = false; if store.isError { inputChanged = false } }
             .onChange(of: store.diagnostics) { _ in copiedDiagnostics = false }
             .onChange(of: store.resavePrompt?.id) { _ in
@@ -329,9 +347,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.13 · Build 97.1 · 兼容版")
+                            Text("DouCun 4.1.14 · Build 98.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.13 · Build 97")
+                            Text("DouCun 4.1.14 · Build 98")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -342,7 +360,14 @@ struct ContentView: View {
             .background(ThemeWash())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsTopic.self) { topic in
-                settingsDetail(topic)
+                if topic == .guide {
+                    DouCunGuide()
+                        .navigationTitle(topic.rawValue).navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
+                        .toolbar { Button("完成") { showSettings = false } }
+                } else {
+                    settingsDetail(topic)
+                }
             }
         }.tint(accent).preferredColorScheme(preferredScheme)
     }
@@ -370,6 +395,7 @@ struct ContentView: View {
                 cacheSettings
             case .diagnostics:
                 DiagnosticsSection(journal: store.journal)
+            case .guide: EmptyView()
             case .privacy:
                 privacySection
                 Section {
@@ -444,10 +470,6 @@ struct ContentView: View {
     private var cacheSettings: some View {
         Section {
             Toggle(isOn: $historyEnabled) { SettingLabel("首页显示最近保存", "photo.on.rectangle") }
-            Toggle(isOn: $syncPhotoDeletion) { SettingLabel("相册删图时同步清理缓存", "trash") }
-                .onChange(of: syncPhotoDeletion) { _ in store.resetPhotoSync() }
-            Text("默认开启，需要完整照片访问权限。回到抖存时，同步清除开启后新存入相册的照片及实况对应的缓存和记录。恢复相册照片不会恢复缓存。")
-                .font(.footnote).foregroundStyle(.secondary)
             Picker("缓存保留时间", selection: Binding(get: { cacheDays }, set: { value in
                 if value < cacheDays { cacheChange = .days(value) }
                 else { cacheDays = value; store.refreshCache() }
@@ -736,7 +758,6 @@ struct ContentView: View {
     private func becameActive() {
         Task { await AlbumWriter.shared.organize() }
         store.refreshCache()
-        store.syncDeletedPhotos()
         let continuing = store.enteredForeground(using: browser)
         if !continuing && runDebugStartIfRequested() { return }
         inspectForegroundClipboard()

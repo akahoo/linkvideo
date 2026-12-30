@@ -19,8 +19,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 ICON = ROOT / 'DouCun/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 LOGS = ROOT / '.validation'
-VERSION = '4.1.13'
-BUILD = 97
+VERSION = '4.1.14'
+BUILD = 98
 APP_NAME = 'DouCun'
 
 
@@ -92,7 +92,7 @@ def verify_app(app, *, compat=False):
         assert marker not in strings, f'Debug test entry remains: {marker}'
     assert '单图配乐视频尚未保存'.encode('utf-8') not in binary.read_bytes()
     assert (APP_NAME + ' ' + VERSION).encode('utf-8') in binary.read_bytes()
-    for name in ['VideoProbe.js', 'MediaCapture.js']:
+    for name in ['VideoProbe.js', 'MediaCapture.js', 'Guide.html', 'Guide.jpg']:
         assert digest(app / name) == digest(ROOT / 'DouCun/Resources' / name)
     for key in ['CFBundleIcons', 'CFBundleIcons~ipad']:
         names = info[key]['CFBundlePrimaryIcon']['CFBundleIconFiles']
@@ -214,7 +214,7 @@ def build_direct_swiftc(app, log, *, compat=False):
                  'UIDeviceFamily': [1, 2]})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
     (app / 'PkgInfo').write_bytes(b'APPL????')
-    for name in ['VideoProbe.js', 'MediaCapture.js']:
+    for name in ['VideoProbe.js', 'MediaCapture.js', 'Guide.html', 'Guide.jpg']:
         shutil.copy2(ROOT / 'DouCun/Resources' / name, app / name)
 
 
