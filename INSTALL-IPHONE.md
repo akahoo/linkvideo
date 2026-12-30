@@ -1,8 +1,8 @@
-# 更新到 DouCun 4.0.0 / build 81
+# 更新到 DouCun 4.0.1 / build 82
 
-新增小红书公开笔记下载，支持视频、图集和可用的实况片段。清晰度和水印以分享页提供的文件为准。
+开启「优先保存实况照片」后重新下载小红书实况笔记，封面取自对应动态片段。相册旧照片会保留。
 
-安装包：`DouCun-v81-unsigned.ipa`，未签名。本机构建目录为 `dist/v4.0.0-build81`。
+安装包：`DouCun-v82-unsigned.ipa`，未签名。本机构建目录为 `dist/v4.0.1-build82`。
 
 ## 下载与保存
 
@@ -39,7 +39,7 @@
 1. 在原来使用的 Sideloadly 等签名工具中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 完成签名并覆盖安装，保留手机上现有应用。
-4. 打开右上角设置，在底部确认 **DouCun 4.0.0 · Build 81**。
+4. 打开右上角设置，在底部确认 **DouCun 4.0.1 · Build 82**。
 
 内部 Bundle ID 沿用 com.personal.LinkVideo，以保留旧版安装和保存记录。图标为原版黑底白色 DC。
 
@@ -56,7 +56,7 @@
 
 ## 分享扩展签名
 
-新增小红书公开笔记下载，支持视频、图集和可用的实况片段。清晰度和水印以分享页提供的文件为准。
+开启「优先保存实况照片」后重新下载小红书实况笔记，封面取自对应动态片段。相册旧照片会保留。
 
 安装包内包含 PlugIns/DouCunShare.appex，签名工具需保留并签名这个扩展。主应用 Bundle ID 继续为 com.personal.LinkVideo，扩展为 com.personal.LinkVideo.Share。单作品分享还需要双方配置同一个有效 App Group，工程默认 group.com.personal.LinkVideo；如该标识不可用，需在主应用与扩展的 Info.plist、entitlements 中一起改为自己开发者账号的共享组。
 

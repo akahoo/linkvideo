@@ -408,6 +408,9 @@ final class VideoStore: ObservableObject {
     func isFullySaved(_ candidate: VideoCandidate) -> Bool {
         let key = itemKey(candidate)
         guard let entry = cached(key) else { return false }
+        if preferLive && candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true {
+            return entry.live && entry.cache?.framePoster == true
+        }
         return !preferLive || !candidate.hasPairedVideo || entry.live || entry.isVideo || ledger.motionItemKeys.contains(key)
     }
 
@@ -1181,6 +1184,7 @@ final class VideoStore: ObservableObject {
                     attemptedMotion = true
                     defer { TransferFiles.remove(video.url) }
                     try Task.checkCancellation()
+                    let framePoster = candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true
                     motionStage = "实况缓存失败"
                     for attempt in 1...3 {
                         try Task.checkCancellation()
@@ -1188,7 +1192,7 @@ final class VideoStore: ObservableObject {
                         batchProgress = "正在合成实况照片 \(attempt)/3"
                         let pair: LivePhotoResources
                         do {
-                            pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url, attempt: attempt)
+                            pair = try await LivePhotoBuilder.prepare(photoURL: file.url, videoURL: video.url, attempt: attempt, framePoster: framePoster)
                         } catch is CancellationError { throw CancellationError() }
                         catch {
                             try Task.checkCancellation()
@@ -1196,7 +1200,14 @@ final class VideoStore: ObservableObject {
                             continue
                         }
                         defer { TransferFiles.remove(pair.photoURL); TransferFiles.remove(pair.videoURL) }
-                        let id = try await writeResource(pair.photoURL, motion: pair.videoURL)
+                        if framePoster {
+                            let preview = await Task.detached(priority: .utility) {
+                                ImageSupport.thumbnail(pair.photoURL, maximumPixels: 360)
+                            }.value
+                            thumbnails[key] = preview.map { UIImage(cgImage: $0) }
+                        }
+                        var id = try await writeResource(pair.photoURL, motion: pair.videoURL)
+                        if framePoster { id.framePoster = true }
                         diagnostics.append("实况配对校验通过（第 \(attempt) 次）。")
                         if attempt == 3 { silentMotionCount += 1 }
                         return (.live, id)

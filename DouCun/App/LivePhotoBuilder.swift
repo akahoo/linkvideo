@@ -44,8 +44,8 @@ enum LivePhotoBuilder {
         }
     }
 
-    static func prepare(photoURL: URL, videoURL: URL, attempt: Int = 1) async throws -> LivePhotoResources {
-        let operation = LivePhotoEncodingOperation(photoURL: photoURL, videoURL: videoURL, attempt: attempt)
+    static func prepare(photoURL: URL, videoURL: URL, attempt: Int = 1, framePoster: Bool = false) async throws -> LivePhotoResources {
+        let operation = LivePhotoEncodingOperation(photoURL: photoURL, videoURL: videoURL, attempt: attempt, framePoster: framePoster)
         return try await withTaskCancellationHandler {
             let resources = try await operation.run()
             do {
@@ -138,6 +138,11 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         let sourceTransform: CGAffineTransform
         let framesPerSecond: Int32
         let passthrough: CMFormatDescription?
+        // Keep the still and the timed QuickTime metadata on the same frame.
+        var posterTime: CMTime {
+            let count = max(1, Int(floor(selection.duration.seconds * Double(framesPerSecond))))
+            return CMTime(value: Int64(count / 2), timescale: framesPerSecond)
+        }
     }
 
     private let inputPhoto: URL
@@ -164,7 +169,9 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
     private var watchdog: DispatchWorkItem?
 
     private let attempt: Int
-    init(photoURL: URL, videoURL: URL, attempt: Int) {
+    private let framePoster: Bool
+    init(photoURL: URL, videoURL: URL, attempt: Int, framePoster: Bool) {
+        self.framePoster = framePoster
         inputPhoto = photoURL
         inputVideo = videoURL
         self.attempt = attempt
@@ -255,7 +262,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         }
     }
 
-    private func writePhoto() throws -> URL {
+    private func stillImage() throws -> CGImage {
         try checkCancellation()
         guard let source = CGImageSourceCreateWithURL(inputPhoto as CFURL,
                     [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -281,6 +288,24 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         context.fill(CGRect(x: 0, y: 0, width: thumbnail.width, height: thumbnail.height))
         context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: thumbnail.width, height: thumbnail.height))
         guard let image = context.makeImage() else { throw LivePhotoBuildError.invalidPhoto }
+        return image
+    }
+
+    private func writePhoto(_ source: SourceDescription) throws -> URL {
+        let image: CGImage
+        if framePoster {
+            let generator = AVAssetImageGenerator(asset: source.asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1920, height: 1920)
+            let tolerance = CMTime(value: 1, timescale: source.framesPerSecond)
+            generator.requestedTimeToleranceBefore = tolerance
+            generator.requestedTimeToleranceAfter = tolerance
+            let time = CMTimeAdd(source.selection.start, source.posterTime)
+            image = try generator.copyCGImage(at: time, actualTime: nil)
+            try checkCancellation()
+        } else {
+            image = try stillImage()
+        }
         let output = try TransferFiles.newURL(extension: "jpg")
         createdFiles.append(output)
         guard let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
@@ -300,7 +325,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
     }
 
     private func start(_ source: SourceDescription) throws {
-        photoOutputURL = try autoreleasepool { try writePhoto() }
+        photoOutputURL = try autoreleasepool { try writePhoto(source) }
         let movieURL = try TransferFiles.newURL(extension: "mov")
         createdFiles.append(movieURL); videoOutputURL = movieURL
         duration = source.selection.duration
@@ -426,8 +451,7 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         marker.key = "com.apple.quicktime.still-image-time" as NSString
         marker.value = NSNumber(value: Int8(0))
         marker.dataType = kCMMetadataBaseDataType_SInt8 as String
-        let frameCount = max(1, Int(floor(duration.seconds * Double(source.framesPerSecond))))
-        let posterTime = CMTime(value: Int64(frameCount / 2), timescale: source.framesPerSecond)
+        let posterTime = source.posterTime
         let markerDuration = CMTimeMinimum(videoComposition.frameDuration, CMTimeSubtract(duration, posterTime))
         let markerGroup = AVTimedMetadataGroup(items: [marker], timeRange: CMTimeRange(start: posterTime, duration: markerDuration))
 
