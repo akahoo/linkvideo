@@ -16,9 +16,36 @@ public class ScreenTest {
     public static class PreviewShareScreen extends Main {
         java.util.List<android.net.Uri> sent;
         java.util.Map<android.net.Uri,JSONObject> snapshot;
+        int previews;
+        @Override void preview(android.net.Uri uri,JSONObject item){previews++;}
         boolean wechat;
         @Override void dispatch(java.util.ArrayList<android.net.Uri> list,boolean wx,java.util.Map<android.net.Uri,JSONObject> source){
             sent=list;snapshot=source;wechat=wx;
+        }
+    }
+    @Test public void tapPreviewsUntilSelectionModeAndClearReturnsToBrowsing()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            a.db.record("first","1p",android.net.Uri.parse("content://media/images/1"),false,0,null);
+            a.db.record("second","1v",android.net.Uri.parse("content://media/video/2"),true,0,null);
+            a.openGallery(false);
+            Main.GalleryScroll scroll=(Main.GalleryScroll)a.body.getParent();
+            assertEquals("选择",a.modeButton.getText().toString());
+            scroll.grid.getChildAt(0).performClick();
+            scroll.grid.getChildAt(1).performClick();
+            assertEquals(2,a.previews);
+            assertTrue(a.selected.isEmpty());
+            a.modeButton.performClick();
+            assertEquals("清空选择",a.modeButton.getText().toString());
+            scroll.grid.getChildAt(0).performClick();
+            scroll.grid.getChildAt(1).performClick();
+            assertEquals(2,a.selected.size());
+            assertEquals(2,a.previews);
+            a.modeButton.performClick();
+            assertTrue(a.selected.isEmpty());
+            assertEquals("选择",a.modeButton.getText().toString());
+            scroll.grid.getChildAt(1).performClick();
+            assertEquals(3,a.previews);
         }
     }
     @Test public void previewShareUsesOnlyVisibleVideoAndPreservesSelection()throws Exception{
@@ -174,7 +201,7 @@ public class ScreenTest {
             Main a=controller.get();
             for(int i=0;i<6;i++)a.db.record("item"+i,"1p",
                 android.net.Uri.parse("content://media/images/"+i),i%2==0,0,null);
-            a.share(null);
+            a.openGallery(true);
             Main.GalleryScroll scroll=(Main.GalleryScroll)a.body.getParent();
             int exact=View.MeasureSpec.EXACTLY;
             scroll.measure(View.MeasureSpec.makeMeasureSpec(a.dp(360),exact),
@@ -203,7 +230,8 @@ public class ScreenTest {
             ReturningActivity a=controller.get();
             android.net.Uri previous=android.net.Uri.parse("content://media/images/1");
             a.db.record("first","1p",previous,false,0,null);
-            a.share(a.db.array("recent").getJSONObject(0).getJSONArray("items"));
+            a.openGallery(true);
+            ((Main.GalleryScroll)a.body.getParent()).grid.getChildAt(0).performClick();
             a.returned("https://v.douyin.com/Next/");
             assertTrue(a.loading);assertEquals("分享",a.page);assertEquals(1,a.selected.size());
             a.db.record("second","1p",android.net.Uri.parse("content://media/images/2"),false,0,null);

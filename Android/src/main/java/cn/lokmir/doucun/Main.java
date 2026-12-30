@@ -368,7 +368,10 @@ public class Main extends Activity {
             click(settings,()->show("设置"));
             head.addView(settings,dp(46),dp(46));
         }
-        else if(name.equals("分享"))head.addView(action("清空选择",()->{selected.clear();queue.clear();show("分享");}));
+        else if(name.equals("分享")){
+            modeButton=action(selecting?"清空选择":"选择",this::toggleSelectionMode);
+            head.addView(modeButton);
+        }
         else head.addView(action("完成",()->show("主页")));
         root.addView(head,-1,-2);
         View line=new View(this);line.setBackgroundColor(0x23888888);root.addView(line,-1,1);
@@ -391,7 +394,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.1.0  ·  Build 48\n版权所有@lokmir");break;
+                centered("DouCun Android 2.1.8  ·  Build 56\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -515,7 +518,7 @@ public class Main extends Activity {
         paste.setTextSize(HOME_TITLE_SP);
         bar.addView(paste);add(bar,16);
         JSONArray recent=db.array("recent");
-        pair(homeAction(true,this::save),homeAction(false,()->share(null)));
+        pair(homeAction(true,this::save),homeAction(false,()->openGallery(true)));
         progress=action(loading?resolutionStatus:Transfer.status,this::progressAction);
         add(progress,4);
         if(!loading&&!Transfer.busy&&Transfer.status.isEmpty())progress.setMinHeight(0);
@@ -555,7 +558,7 @@ public class Main extends Activity {
                 if(titleBounds.isEmpty())center=recentTitle.getTop()+recentTitle.getHeight()/2f;
                 arrow.setTranslationY(center+dp(1)+1-arrow.getTop()-arrow.getHeight()/2f);
             });
-            click(recentLink,()->share(null));
+            click(recentLink,()->openGallery(false));
             panel.addView(recentLink,-1,-2);
             if(recent.length()==0)panel.addView(label("下载后可在这里预览，点「分享」可选取文件存入相册。",13,sub,false));
             GridLayout grid=grid(panel);
@@ -565,7 +568,6 @@ public class Main extends Activity {
                 for(int n=1;n<items.length()&&expired(cover);n++)cover=items.optJSONObject(n);
                 cell(grid,cover,items,null);
             }
-            note("长按图片可以进入预览模式").setGravity(Gravity.CENTER);
         }
         LinearLayout remove=row();
         remove.setBaselineAligned(false);
@@ -1078,13 +1080,25 @@ public class Main extends Activity {
             }
         });
         return g;}
-    void share(JSONArray group){
+    boolean selecting;
+    TextView modeButton;
+    LinearLayout galleryFooter;
+    void openGallery(boolean select){
         if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}
+        selecting=select;
         selected.clear();queue.clear();
-        if(group!=null)for(int i=0;i<group.length();i++){
-            JSONObject item=group.optJSONObject(i);if(!expired(item))selected.put(Uri.parse(item.optString("uri")),item);
-        }
         show("分享");
+    }
+    void toggleSelectionMode(){
+        if(preparingShare||movieShare!=null||awaiting)return;
+        ((GalleryScroll)body.getParent()).resetSwipe();
+        selecting=!selecting;
+        selected.clear();queue.clear();
+        modeButton.setText(selecting?"清空选择":"选择");
+        galleryFooter.setVisibility(selecting?View.VISIBLE:View.GONE);
+        body.setPadding(body.getPaddingLeft(),body.getPaddingTop(),body.getPaddingRight(),
+                selecting?galleryFooter.getHeight()+dp(8):dp(24));
+        mark();
     }
     TextView count,albumHint;
     ImageButton send,saveLocal,deleteLocal;
@@ -1111,7 +1125,7 @@ public class Main extends Activity {
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
-        count.setText(n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setImageAlpha(n==0?100:255);
+        count.setText(!selecting?"最近保存":n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setImageAlpha(n==0?100:255);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
         if(albumHint!=null)albumHint.setVisibility(n>0&&!canSave?View.VISIBLE:View.GONE);
         deleteLocal.setEnabled(n>0);deleteLocal.setImageAlpha(n>0?255:100);
@@ -1119,6 +1133,7 @@ public class Main extends Activity {
         // During a swipe only redraw badges whose selection or rank changed.
         for(Map.Entry<Uri,TextView> entry:marks.entrySet()){
             TextView t=entry.getValue();
+            t.setVisibility(selecting?View.VISIBLE:View.GONE);
             if(!selected.containsKey(entry.getKey())&&(t.length()>0||t.getBackground()==null)){
                 t.setText("");t.setBackground(circle(0x33000000));
             }
@@ -1189,6 +1204,7 @@ public class Main extends Activity {
             }
         };
         @Override public boolean dispatchTouchEvent(MotionEvent event){
+            if(!selecting)return super.dispatchTouchEvent(event);
             int action=event.getActionMasked();
             x=event.getX();y=event.getY();
             if(action==MotionEvent.ACTION_DOWN){
@@ -1275,6 +1291,8 @@ public class Main extends Activity {
         actions.addView(deleteLocal,new LinearLayout.LayoutParams(0,dp(50),1));
         actions.addView(new Space(this),dp(10),1);
         actions.addView(send,new LinearLayout.LayoutParams(0,dp(50),1));
+        galleryFooter=footer;
+        footer.setVisibility(selecting?View.VISIBLE:View.GONE);
         footer.addView(actions,-1,-2);
         batch.run();
         actions.setClipChildren(false);
@@ -1333,7 +1351,7 @@ public class Main extends Activity {
         
         if(expired(item)){
             TextView gone=label("缓存已过期\n请重新下载",13,sub,false);gone.setGravity(Gravity.CENTER);box.addView(gone,-1,-1);
-            if(group!=null)click(box,()->share(null));
+            if(group!=null)click(box,()->openGallery(false));
             return;
         }
         image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,oright,ob)->v.post(()->thumbnail(image,uri)));
@@ -1351,10 +1369,9 @@ public class Main extends Activity {
         }
         click(box,()->{
             buzz();
-            if(group!=null)share(group);
+            if(group!=null||!selecting)preview(uri,item);
             else{if(selected.remove(uri)==null)selected.put(uri,item);mark();}
         });
-        box.setOnLongClickListener(v->{preview(uri,item);return true;});
     }
     void thumbnail(ImageView image,Uri uri){
         if(isDestroyed()||!image.isAttachedToWindow()||expired(((Thumb)image).item))return;
