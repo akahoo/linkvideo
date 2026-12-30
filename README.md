@@ -2,16 +2,16 @@
 
 复制抖音或小红书分享链接，回到 DouCun 即可下载视频、图片和图集。首页左侧「保存」用于下载，右侧「分享」打开多选页。点「最近保存」可多选、导出或删除。
 
-## iOS 4.1.4（Build 88）
+## iOS 4.1.5（Build 89）
 
-[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.1.4-build88/DouCun-v88-unsigned.ipa) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v4.1.4-build88)
+[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.1.5-build89/DouCun-v89-unsigned.ipa) · [安装说明](INSTALL-IPHONE.md) · [源码与校验值](releases/v4.1.5-build89)
 
 适用于 iOS / iPadOS 16 及以上，安装前需自行签名。
 
 - **主要功能**　自动识别链接、排队下载、保存实况照片，在锁屏或灵动岛查看进度。
 - **主题色**　提供 18 色，默认雨青（#8399AD）。可在「外观」选择松针、群青、杏茶等配色，深浅模式分别调整强调色。
-- **本版改进**　小红书实况优先用对应的高清静态图作封面，保留配对视频。
-- **本版修复**　修复截取视频帧导致封面模糊的问题。避开网页水印图，原图不可用时回退到视频帧。重新保存可更新旧封面。
+- **本版改进**　上下滑动时预览跟随手指缩小，松开后回到对应缩略图。滑动不足时平滑复原。
+- **本版修复**　修复退出预览时画面回弹闪动的问题。保留小红书高清实况封面。
 - **保存设置**　在「设置 → 保存设置」中开启「图片和视频自动存入手机相册」。旧图集可从分享页手动补存。
 
 ## 安卓 2.1.4（Build 52）
