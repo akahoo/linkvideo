@@ -82,6 +82,7 @@
       if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
       if (!(image ? imageDomains : videoDomains).some(domain => host === domain || host.endsWith('.' + domain))) return null;
       if (/\.(?:m3u8|mpd|m4s|ts|mp3|m4a|aac|wav|flac|ogg|opus|html?|json|js|css)$/i.test(url.pathname)) return null;
+      if (image && /\/aweme-client-static-resource\//i.test(url.pathname)) return null;
       if (image && /\.(?:mp4|mov|webm|m4v|mkv|avi)$/i.test(url.pathname)) return null;
       if (!image && /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|svg|ico)$/i.test(url.pathname)) return null;
       for (const [key, value] of url.searchParams) {

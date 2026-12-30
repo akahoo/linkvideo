@@ -59,7 +59,7 @@ public struct ParsedPage {
 
 public enum VideoParser {
     private static let addressKeys: Set<String> = ["playaddr", "playaddrh264", "playaddrbytevc1", "downloadaddr", "playurl", "downloadurl"]
-    private static let ignoredKeys: Set<String> = ["music", "audio", "originalaudio", "originalsound", "audiotrack", "author", "cover", "origincover", "dynamiccover", "avatar", "avatarthumb", "avatarlarger", "avatarmedium", "thumbnail", "thumbnails", "poster", "tracking", "analytics", "config", "abparams", "commoncontext", "query"]
+    private static let ignoredKeys: Set<String> = ["commonlabels", "staticlabel", "music", "audio", "originalaudio", "originalsound", "audiotrack", "author", "cover", "origincover", "dynamiccover", "avatar", "avatarthumb", "avatarlarger", "avatarmedium", "thumbnail", "thumbnails", "poster", "tracking", "analytics", "config", "abparams", "commoncontext", "query"]
     private static let workKeys: Set<String> = ["awemedetail", "aweme", "item", "itemlist", "awemelist", "iteminfo", "itemstruct", "note"]
     // These roots are interpreted only inside one image slot, never at work scope.
     private static let pairedVideoKeys = ["video", "livephoto", "motionphoto", "pairedvideo", "livephotovideo", "livephotovideos", "motionvideo", "dynamicvideo", "clipvideo", "videourl", "videourllist", "motionurl"]
@@ -87,6 +87,7 @@ public enum VideoParser {
         guard let url = URL(string: decoded), ShareLink.isPublicHTTPS(url), let host = url.host?.lowercased() else { return nil }
         let domains = kind == .video ? videoDomains : imageDomains
         guard host.hasSuffix(".xhscdn.com") || domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
+        if kind == .image && url.path.lowercased().contains("/aweme-client-static-resource/") { return nil }
         let ext = url.pathExtension.lowercased()
         guard !nonMediaExtensions.contains(ext) else { return nil }
         if kind == .video {

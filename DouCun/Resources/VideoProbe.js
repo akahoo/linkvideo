@@ -10,7 +10,7 @@
   const videoDomains = ['douyin.com', 'iesdouyin.com', 'douyinvod.com', 'bytecdn.com', 'ibytedtos.com', 'ixigua.com', 'snssdk.com', 'amemv.com', 'pstatp.com', 'toutiaovod.com', 'volccdn.com', 'bytedance.com', 'zcidclink.com', '365yg.com'];
   const imageDomains = [...videoDomains.filter(domain => domain !== '365yg.com'), 'douyinpic.com', 'douyincdn.com', 'byteimg.com'];
   const onDomain = (host, domains) => domains.some(domain => host === domain || host.endsWith('.' + domain));
-  const ignored = new Set(['music', 'audio', 'originalaudio', 'originalsound', 'audiotrack', 'author', 'cover', 'origincover', 'dynamiccover', 'avatar', 'avatarthumb', 'avatarmedium', 'avatarlarge', 'user', 'comments', 'commentlist']);
+  const ignored = new Set(['commonlabels', 'staticlabel', 'music', 'audio', 'originalaudio', 'originalsound', 'audiotrack', 'author', 'cover', 'origincover', 'dynamiccover', 'avatar', 'avatarthumb', 'avatarmedium', 'avatarlarge', 'user', 'comments', 'commentlist']);
   const addresses = new Set(['playaddr', 'playaddrh264', 'playaddrbytevc1', 'downloadaddr', 'playurl', 'downloadurl']);
   const recommendationKey = key => /recommend|related|suggest/.test(normalize(key));
   const found = [], videoSeen = new Set(), albums = [];
@@ -23,6 +23,7 @@
       if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return null;
       if (xhs ? !url.hostname.endsWith('.xhscdn.com') : !onDomain(url.hostname.toLowerCase(), kind === 'image' ? imageDomains : videoDomains)) return null;
       if (/\.(?:m3u8|mpd|m4s|ts|mp3|m4a|aac|wav|flac|ogg|opus|html?|json|js|css)$/i.test(url.pathname)) return null;
+      if (!xhs && kind === 'image' && /\/aweme-client-static-resource\//i.test(url.pathname)) return null;
       if (kind === 'image' && /\.(?:mp4|mov|webm|m4v|mkv|avi)$/i.test(url.pathname)) return null;
       if (kind === 'video' && /\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp|svg|ico)$/i.test(url.pathname)) return null;
       for (const [key, value] of url.searchParams) {

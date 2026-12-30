@@ -57,6 +57,18 @@ function run({pace, videos = [], data, initial, ssr, captured, captureStatus, re
 let passed = 0;
 function test(name, body) { body(); passed++; console.log(`PASS ${name}`); }
 
+test('Douyin static label images cannot turn a video into a gallery', () => {
+  const icon = 'https://p3-sign.douyinpic.com/obj/aweme-client-static-resource/selected_dark_icon.png';
+  const data = {aweme_id:target, video:{play_addr:{url_list:[media]}},
+    common_labels:[{static_label:{containers:[{elements:[{multi_images:{images:[{image:{url_list:[icon,photo]}}]}}]}]}}]};
+  for (const record of [data, {...data,images:[{url_list:[icon]}]}]) {
+    const r = run({data:record});
+    assert.equal(r.hasStructuredAlbum,false);
+    assert.deepEqual(plain(r.candidates.map(c=>c.url)),[media]);
+  }
+  assert.equal(photos(run({data:{...data,images:[{url_list:[photo2]}]}}))[0].url,photo2);
+});
+
 test('structured playback precedes a download variant and a watermarked DOM player', () => {
   const marked = 'https://aweme.snssdk.com/aweme/v1/playwm/?video_id=current&ratio=720p&token=a%2Fb';
   const playback = 'https://v3.douyinvod.com/play.mp4?token=c%2Fd';

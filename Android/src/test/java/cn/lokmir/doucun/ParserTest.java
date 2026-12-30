@@ -133,6 +133,15 @@ public class ParserTest {
         assertFalse(Parser.allowed("http://v.douyin.com/a",true));
         assertFalse(Parser.allowed("https://127.0.0.1/a",true));
     }
+    @Test public void labelIsNeverSavedInsteadOfStandaloneVideo()throws Exception{
+        String icon="https://p3-sign.douyinpic.com/obj/aweme-client-static-resource/selected_dark_icon.png";
+        JSONArray entries=new JSONArray().put(new JSONObject().put("kind","video").put("url","https://a.douyinvod.com/v"))
+            .put(new JSONObject().put("kind","image").put("imageIndex",1).put("url",icon));
+        JSONArray result=Parser.plan(new JSONObject().put("hasStructuredAlbum",true).put("candidates",entries),true);
+        assertEquals(1,result.length());
+        assertTrue(result.getJSONObject(0).getBoolean("standalone"));
+        assertTrue(result.getJSONObject(0).getBoolean("video"));
+    }
     @Test public void mixed() throws Exception {
         JSONObject p=new JSONObject("{candidates:[{kind:'video',url:'https://a.douyinvod.com/wrong'},{imageIndex:1,kind:'image',url:'https://a.byteimg.com/i',pairedVideoURLs:['https://a.douyinvod.com/clip']},{albumIndex:2,kind:'video',url:'https://a.douyinvod.com/v'}]}");
         assertEquals(3,Parser.plan(p,true).length());

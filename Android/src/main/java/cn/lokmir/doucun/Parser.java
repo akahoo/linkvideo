@@ -40,6 +40,7 @@ final class Parser {
         if(uri==null)return false;
         String host=uri.getHost().toLowerCase(Locale.ROOT);
         if(media&&host.endsWith(".xhscdn.com"))return true;
+        if(media&&uri.getPath().toLowerCase(Locale.ROOT).contains("/aweme-client-static-resource/"))return false;
         if(!media&&xhs(raw))return true;
         String domains="douyin.com iesdouyin.com";
         if(media) domains+=" douyinvod.com bytecdn.com ibytedtos.com ixigua.com snssdk.com amemv.com pstatp.com toutiaovod.com volccdn.com bytedance.com zcidclink.com 365yg.com douyinpic.com douyincdn.com byteimg.com";
@@ -334,7 +335,7 @@ final class Parser {
     }
     static JSONArray plan(JSONObject result,boolean motion)throws JSONException{
         JSONArray entries=result.getJSONArray("candidates"),tasks=new JSONArray(),single=new JSONArray();
-        boolean album=result.optBoolean("hasStructuredAlbum");
+        boolean album=result.optBoolean("hasStructuredAlbum"),discardedLabel=false;
         for(int i=0;i<Math.min(60,entries.length());i++){
             JSONObject c=entries.getJSONObject(i);
             boolean video=c.optString("kind").equals("video");
@@ -342,6 +343,10 @@ final class Parser {
             JSONArray urls=new JSONArray();
             append(urls,new JSONArray().put(c.optString("url")));
             append(urls,c.optJSONArray("alternativeURLs"));
+            if(!video&&urls.length()==0&&c.optString("url").toLowerCase(Locale.ROOT).contains("/aweme-client-static-resource/")){
+                discardedLabel=true;
+                continue;
+            }
             if(slot==0 && video){
                 for(int j=0;j<urls.length();j++)single.put(urls.optString(j));
                 continue;
@@ -353,7 +358,7 @@ final class Parser {
             append(clips,c.optJSONArray("pairedVideoURLs"));
             if(!video && motion && clips.length()>0)tasks.put(item(slot+"m",true,clips));
         }
-        if(!album && single.length()>0)tasks.put(item("1v",true,single).put("standalone",true));
+        if((!album||discardedLabel&&tasks.length()==0) && single.length()>0)tasks.put(item("1v",true,single).put("standalone",true));
         return tasks;
     }
 }
