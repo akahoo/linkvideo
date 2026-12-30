@@ -1655,6 +1655,19 @@ public class Main extends Activity {
             if(pic instanceof Animatable a)a.start();
             else playMotion(item,token,image);
         }
+        void shareCurrent(){
+            if(settling||dragging||vertical||preparingShare||movieShare!=null||awaiting)return;
+            JSONObject current=items.get(index);
+            if(!current.optBoolean("video"))return;
+            int token=generation;
+            Uri source=Uri.parse(current.optString("uri"));
+            if(controls!=null)controls.hide();
+            dialog("分享").setItems(new String[]{"分享源文件","分享到微信"},(d,choice)->{
+                if(token!=generation||items.get(index)!=current||settling||dragging||vertical)return;
+                if(player!=null)player.pause();
+                dispatch(new ArrayList<>(Collections.singletonList(source)),choice==1,Collections.singletonMap(source,current));
+            }).setNegativeButton("取消",null).show();
+        }
         void displayItem(Drawable cached){
             release();
             int token=generation;
@@ -1719,6 +1732,12 @@ public class Main extends Activity {
                     }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
                 });
             }
+            if(item.optBoolean("video")){
+                TextView share=action("分享",this::shareCurrent);
+                share.setTextColor(Color.WHITE);share.setBackground(shape(0x99000000,18));
+                FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(76),dp(44),Gravity.START|Gravity.TOP);
+                left.setMargins(dp(14),dp(42),0,0);content.addView(share,left);
+            }
             TextView close=action("退出预览",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
             FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(104),dp(44),Gravity.END|Gravity.TOP);
             f.setMargins(0,dp(42),dp(14),0);content.addView(close,f);
@@ -1741,8 +1760,10 @@ public class Main extends Activity {
     void next(){awaiting=true;dispatch(new ArrayList<>(Collections.singletonList(queue.get(step))),queueWx);}
     MovieShare movieShare;
     void dispatch(ArrayList<Uri> list,boolean wx){
+        dispatch(list,wx,new LinkedHashMap<>(selected));
+    }
+    void dispatch(ArrayList<Uri> list,boolean wx,Map<Uri,JSONObject> snapshot){
         if(movieShare!=null||preparingShare)return;
-        Map<Uri,JSONObject> snapshot=new LinkedHashMap<>(selected);
         preparingShare=true;
         AlertDialog wait=dialog("准备分享").setMessage("正在准备分享文件…").setCancelable(false).show();
         thumbs.submit(()->{

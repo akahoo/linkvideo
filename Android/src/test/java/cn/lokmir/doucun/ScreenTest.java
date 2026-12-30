@@ -13,6 +13,40 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34,qualifiers="w360dp-h800dp-night")
 public class ScreenTest {
+    public static class PreviewShareScreen extends Main {
+        java.util.List<android.net.Uri> sent;
+        java.util.Map<android.net.Uri,JSONObject> snapshot;
+        boolean wechat;
+        @Override void dispatch(java.util.ArrayList<android.net.Uri> list,boolean wx,java.util.Map<android.net.Uri,JSONObject> source){
+            sent=list;snapshot=source;wechat=wx;
+        }
+    }
+    @Test public void previewShareUsesOnlyVisibleVideoAndPreservesSelection()throws Exception{
+        PreviewShareScreen screen=Robolectric.buildActivity(PreviewShareScreen.class).setup().get();
+        android.net.Uri first=android.net.Uri.parse("doucun://recent/first.mp4");
+        android.net.Uri second=android.net.Uri.parse("doucun://recent/second.mp4");
+        JSONObject a=new JSONObject().put("uri",first.toString()).put("video",true);
+        JSONObject b=new JSONObject().put("uri",second.toString()).put("video",true);
+        screen.selected.put(first,a);
+        Main.PreviewDialog dialog=screen.new PreviewDialog(first,a);
+        dialog.items.clear();dialog.items.add(a);dialog.items.add(b);
+        for(int i=0;i<2;i++){
+            dialog.index=i;
+            dialog.shareCurrent();
+            android.app.AlertDialog options=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals(2,options.getListView().getCount());
+            assertEquals("分享源文件",options.getListView().getItemAtPosition(0));
+            assertEquals("分享到微信",options.getListView().getItemAtPosition(1));
+            Shadows.shadowOf(options).clickOnItem(i);
+            android.net.Uri expected=i==0?first:second;
+            assertEquals(java.util.Collections.singletonList(expected),screen.sent);
+            assertEquals(1,screen.snapshot.size());
+            assertSame(dialog.items.get(i),screen.snapshot.get(expected));
+            assertEquals(i==1,screen.wechat);
+            assertEquals(java.util.Collections.singleton(first),screen.selected.keySet());
+        }
+    }
+
     public static class ReturningActivity extends Main {
         int reads;
         boolean focused;
