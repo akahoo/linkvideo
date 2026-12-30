@@ -471,8 +471,8 @@ struct RecentVideoPreview: View {
 
     private func shareCurrent(_ route: ShareSelection.Route) {
         guard !turning, !exiting, shareTask == nil, shareFolder == nil else { return }
-        guard let video = ShareSelection.previewVideo(at: index, in: items) else {
-            shareFailure = "缺少视频原件，请重新下载。"
+        guard let current = ShareSelection.previewMedia(at: index, in: items) else {
+            shareFailure = "缺少原件，请重新下载。"
             return
         }
         pausedByUser = true
@@ -480,7 +480,7 @@ struct RecentVideoPreview: View {
         shareTask = Task { @MainActor in
             defer { shareTask = nil }
             do {
-                let files = try await OriginalBatch.export(video, route: route, offset: 0) { _ in }
+                let files = try await OriginalBatch.export(current, route: route, offset: 0, preview: true) { _ in }
                 guard !Task.isCancelled else { ShareStorage.retire(files.id); return }
                 shareFolder = files.id
                 previewBatch = files
@@ -554,16 +554,14 @@ struct RecentVideoPreview: View {
         ZStack {
             Text("\(index + 1) / \(items.count)").monospacedDigit()
             HStack {
-                if entry.isVideo {
-                    Button("分享") { shareOptions = true }
-                        .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
-                        .disabled(turning || exiting || shareFolder != nil)
-                        .confirmationDialog("", isPresented: $shareOptions, titleVisibility: .hidden) {
-                            Button("分享源文件") { shareCurrent(.files) }
-                            Button("分享到微信") { shareCurrent(.media) }
-                            Button("取消", role: .cancel) {}
-                        }
-                }
+                Button("分享") { shareOptions = true }
+                    .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
+                    .disabled(turning || exiting || shareFolder != nil)
+                    .confirmationDialog("", isPresented: $shareOptions, titleVisibility: .hidden) {
+                        Button("分享源文件") { shareCurrent(.files) }
+                        Button("分享到微信") { shareCurrent(.media) }
+                        Button("取消", role: .cancel) {}
+                    }
                 Spacer()
                 Button("退出预览") { exitPreview() }
                     .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
@@ -592,7 +590,7 @@ struct RecentVideoPreview: View {
         .overlay {
             if shareTask != nil {
                 VStack(spacing: 16) {
-                    ProgressView("正在准备视频…")
+                    ProgressView("正在准备分享文件…")
                     Button("取消") { shareTask?.cancel() }
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
@@ -1303,18 +1301,27 @@ struct RecentSharing: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(selecting ? "全选组图" : "退出") {
-                    guard selecting else { dismiss(); return }
+                Button {
                     swipe.stop()
-                    guard let group = ShareSelection.selectingPhotoGroup(selected, in: entries) else {
-                        failure = "请先勾选组图中的一张图片"
-                        return
+                    dismiss()
+                } label: {
+                    Path { path in
+                        path.move(to: CGPoint(x: 10, y: 2))
+                        path.addLine(to: CGPoint(x: 2, y: 10))
+                        path.addLine(to: CGPoint(x: 10, y: 18))
                     }
-                    selected = group
-                }.disabled(task != nil || activeFolder != nil || deleting || fileIndex != nil)
+                    .stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(.tint)
+                    .frame(width: 12, height: 20)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("退出")
+                .disabled(task != nil || activeFolder != nil || deleting)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(selecting ? "清空选择" : "选择") {
+                Button(selecting ? "取消" : "选择") {
                     swipe.stop()
                     endSequence()
                     selected.removeAll()
@@ -1699,15 +1706,15 @@ private struct OriginalBatch: Identifiable {
         }
     }
 
-    @MainActor private static func source(_ entry: RecentSaves.Entry, base: URL, number: Int) async throws -> (URL,String) {
-        if let copy = entry.cache {
-            let url = base.appendingPathExtension(copy.primary.ext)
+    @MainActor private static func source(_ entry: RecentSaves.Entry, base: URL, number: Int, motion: Bool = false) async throws -> (URL,String) {
+        if let copy = entry.cache, let file = motion ? copy.motion : copy.primary {
+            let url = base.appendingPathExtension(file.ext)
             do {
-                try await Task.detached(priority: .userInitiated) { try RecentMediaCache.local.stage(copy, to: url) }.value
+                try await Task.detached(priority: .userInitiated) { try RecentMediaCache.local.stage(copy, motion: motion, to: url) }.value
             } catch {
                 throw MediaOperationError(message: "第 \(number) 项缓存不可用，请重新下载或取消选择此项。")
             }
-            let type = UTType(filenameExtension: copy.primary.ext) ?? (entry.isVideo ? .movie : .image)
+            let type = UTType(filenameExtension: file.ext) ?? (motion || entry.isVideo ? .movie : .image)
             return (url, type.identifier)
         }
         // Older releases retained only the Photos identifier.
@@ -1716,7 +1723,10 @@ private struct OriginalBatch: Identifiable {
         try Task.checkCancellation()
         guard access == .authorized || access == .limited,
               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-              let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == (asset.mediaType == .video ? .video : .photo) })
+              let resource = PHAssetResource.assetResources(for: asset).first(where: {
+                  motion ? ($0.type == .pairedVideo || $0.type == .fullSizePairedVideo)
+                         : $0.type == (asset.mediaType == .video ? .video : .photo)
+              })
         else { throw MediaOperationError(message: "第 \(number) 项为旧版记录，请允许读取相册原件或重新下载。") }
         let suffix = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension ?? (resource.originalFilename as NSString).pathExtension
         let url = base.appendingPathExtension(suffix)
@@ -1726,7 +1736,7 @@ private struct OriginalBatch: Identifiable {
         return (url, resource.uniformTypeIdentifier)
     }
 
-    @MainActor static func export(_ ordered: [RecentSaves.Entry], route: ShareSelection.Route, offset: Int, progress: (Int) -> Void) async throws -> OriginalBatch {
+    @MainActor static func export(_ ordered: [RecentSaves.Entry], route: ShareSelection.Route, offset: Int, preview: Bool = false, progress: (Int) -> Void) async throws -> OriginalBatch {
         let root = ShareStorage.root
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1750,6 +1760,14 @@ private struct OriginalBatch: Identifiable {
                     files.append(.init(url: copy, type: UTType.mpeg4Movie.identifier, representation: representation))
                 } else {
                     files.append(.init(url: url, type: type, representation: representation))
+                    if preview && route.includesPreviewMotion(entry) {
+                        let (clip, clipType) = try await source(entry, base: base, number: offset + index + 1, motion: true)
+                        try Task.checkCancellation()
+                        guard (try clip.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
+                            throw MediaOperationError(message: "实况动态片段读取失败，请重新下载。")
+                        }
+                        files.append(.init(url: clip, type: clipType, representation: .original))
+                    }
                 }
             }
             return OriginalBatch(id: folder, items: ShareSelection.activityItems(for: files))

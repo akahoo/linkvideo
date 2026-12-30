@@ -257,10 +257,6 @@ struct RecentSaves: Codable {
         var isVideo: Bool {
             video || duration != nil || (keys.count == 1 && keys.first?.contains(":video:") == true)
         }
-        var previewPriority: Int {
-            guard hasOriginalID else { return 0 }
-            return isVideo ? 3 : live ? 2 : 1
-        }
     }
 
     private(set) var entries: [Entry] = []
@@ -276,9 +272,8 @@ struct RecentSaves: Codable {
             let work = entry.workID ?? entry.id
             if let index = covers.firstIndex(where: { ($0.workID ?? $0.id) == work }) {
                 let keys = covers[index].keys.union(entry.keys)
-                let current = covers[index]
-                if entry.previewPriority > current.previewPriority ||
-                    (entry.previewPriority == current.previewPriority && current.cover == nil && entry.cover != nil) {
+                // The first available source slot is also the initial preview page.
+                if covers[index].expired && !entry.expired {
                     covers[index] = entry
                 }
                 covers[index].keys = keys
@@ -326,14 +321,16 @@ struct RecentSaves: Codable {
         }
         entries.removeAll { ($0.workID ?? $0.id) == work }
         var primary = cache
+        var detachedClip: Entry?
         if split, let copy = cache, let clip = copy.motion {
             primary = .init(primary: copy.primary, motion: nil, saved: copy.saved, poster: copy.poster)
             let movie = RecentMediaCache.Copy(primary: clip, motion: nil, saved: copy.saved)
-            group.append(Entry(id: work + "|" + companion, workID: work, cache: movie, position: position,
-                               date: now, keys: [companion], video: true))
+            detachedClip = Entry(id: work + "|" + companion, workID: work, cache: movie, position: position,
+                                 date: now, keys: [companion], video: true)
         }
         group.append(Entry(id: work + "|" + key, workID: work, assetID: assetID, cache: primary, position: position,
                            date: now, cover: cover, duration: duration, keys: [key], live: live, video: video))
+        if let detachedClip { group.append(detachedClip) }
         group.sort { ($0.position ?? Int.max) < ($1.position ?? Int.max) }
         entries.insert(contentsOf: group, at: 0)
     }
@@ -374,7 +371,13 @@ struct RecentSaves: Codable {
 
     static func load(from file: URL) -> Self {
         guard let data = try? Data(contentsOf: file),
-              let result = try? PropertyListDecoder().decode(Self.self, from: data) else { return Self() }
+              var result = try? PropertyListDecoder().decode(Self.self, from: data) else { return Self() }
+        // Older saves placed a detached motion clip immediately before its photo.
+        for i in result.entries.indices.dropFirst() {
+            if result.entries[i - 1].id == result.entries[i].id + ":motion-original" {
+                result.entries.swapAt(i - 1, i)
+            }
+        }
         return result
     }
 
@@ -402,18 +405,8 @@ enum ShareSelection {
         return original + range.filter { seen.insert($0).inserted }
     }
 
-    static func selectingPhotoGroup(_ selected: [String], in entries: [RecentSaves.Entry]) -> [String]? {
-        let photos = entries.filter { !$0.isVideo && $0.hasOriginalID }
-        let ids = Set(photos.map(\.id))
-        guard let anchor = selected.last(where: ids.contains),
-              let photo = photos.first(where: { $0.id == anchor }) else { return nil }
-        let group = photos.filter { ($0.workID ?? $0.id) == (photo.workID ?? photo.id) }.map(\.id)
-        let members = Set(group)
-        return selected.filter { !members.contains($0) } + group
-    }
-
-    static func previewVideo(at index: Int, in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {
-        guard entries.indices.contains(index), entries[index].isVideo, entries[index].hasOriginalID else { return nil }
+    static func previewMedia(at index: Int, in entries: [RecentSaves.Entry]) -> [RecentSaves.Entry]? {
+        guard entries.indices.contains(index), entries[index].hasOriginalID else { return nil }
         return [entries[index]]
     }
 
@@ -429,6 +422,10 @@ enum ShareSelection {
         case files, singleFile, media, compatible
 
         var isWeChat: Bool { self == .media || self == .compatible }
+
+        func includesPreviewMotion(_ entry: RecentSaves.Entry) -> Bool {
+            self == .files && !entry.isVideo && (entry.live || entry.cache?.motion != nil)
+        }
 
         func representation(video: Bool) -> Representation {
             switch self {

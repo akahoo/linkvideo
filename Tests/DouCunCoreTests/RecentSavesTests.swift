@@ -3,20 +3,6 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
-    func testSelectGroupUsesLastPhotoPreservesOtherPicksAndSkipsMissingOrVideo() {
-        var recent = RecentSaves()
-        for key in ["a", "live", "missing", "video"] {
-            recent.add(work: "album", key: key, cover: nil, video: key == "video", duration: nil,
-                       live: key == "live", assetID: key == "missing" ? nil : key)
-        }
-        recent.add(work: "other", key: "a", cover: nil, video: false, duration: nil, live: false, assetID: "other")
-        let ordered = ["other|a", "album|a", "album|live"]
-        XCTAssertNil(ShareSelection.selectingPhotoGroup([], in: recent.entries))
-        XCTAssertNil(ShareSelection.selectingPhotoGroup(["album|video"], in: recent.entries))
-        XCTAssertEqual(ShareSelection.selectingPhotoGroup(["other|a", "album|live"], in: recent.entries), ordered)
-        XCTAssertEqual(ShareSelection.selectingPhotoGroup(ordered, in: recent.entries), ordered)
-    }
-
     func testRecentStartsBrowsingAndShareShortcutStartsSelecting() {
         var recent = RecentSaves()
         recent.add(work: "live", key: "p", cover: nil, video: false, duration: nil, live: true, assetID: "p")
@@ -26,15 +12,21 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertTrue(recent.sharingSession(selecting: true).selection.isEmpty)
     }
 
-    func testPreviewShareUsesOnlyCurrentVideo() {
+    func testPreviewShareUsesOnlyCurrentMedia() {
         var history = RecentSaves()
-        for key in ["a", "b", "photo"] {
-            history.add(work: key, key: key, cover: nil, video: key != "photo", duration: nil, live: false, assetID: key)
+        for key in ["video", "live", "photo", "missing"] {
+            history.add(work: key, key: key, cover: nil, video: key == "video", duration: nil,
+                        live: key == "live", assetID: key == "missing" ? nil : key)
         }
         let entries = history.entries
-        XCTAssertEqual(ShareSelection.previewVideo(at: 1, in: entries)?.map { $0.id }, ["b|b"])
-        XCTAssertNil(ShareSelection.previewVideo(at: 0, in: entries))
-        XCTAssertNil(ShareSelection.previewVideo(at: entries.count, in: entries))
+        for (index, item) in entries.enumerated() {
+            let current = ShareSelection.previewMedia(at: index, in: entries)
+            XCTAssertEqual(current?.map { $0.id }, item.hasOriginalID ? [item.id] : nil)
+            XCTAssertEqual(ShareSelection.Route.files.includesPreviewMotion(item), item.live)
+            XCTAssertFalse(ShareSelection.Route.media.includesPreviewMotion(item))
+        }
+        XCTAssertNil(ShareSelection.previewMedia(at: entries.count, in: entries))
+        XCTAssertNil(ShareSelection.previewMedia(at: -1, in: entries))
     }
 
     func testPreviewTapPausesAndResumesAtCurrentPosition() {
@@ -236,7 +228,8 @@ final class RecentSavesTests: XCTestCase {
                       video: false, duration: nil, live: false, assetID: String(n), position: n)
         }
         XCTAssertEqual(index.homeCovers.compactMap(\.workID), ["gallery", "b", "a", "e", "d", "c", "old"])
-        XCTAssertEqual(index.homeCovers.first?.cover, Data([2]))
+        XCTAssertEqual(index.homeCovers.first?.assetID, "1")
+        XCTAssertNil(index.homeCovers.first?.cover)
         XCTAssertEqual(index.homeCovers.first?.keys.count, 50)
         XCTAssertEqual(index.entries.count, 56)
         XCTAssertEqual(index.entries.compactMap(\.assetID), (1...50).map(String.init))
@@ -328,6 +321,8 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(cache.poster(selected), Data([9]))
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(cache.resolve(selected, motion: true))), Data([3,4,5]))
         try cache.stage(selected, to: share)
+        let clip = folder.appendingPathComponent("share.mov")
+        try cache.stage(selected, motion: true, to: clip)
         recent = RecentSaves()
         try recent.write(to: index)
         XCTAssertTrue(RecentSaves.load(from: index).entries.isEmpty)
@@ -337,6 +332,7 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertNil(cache.resolve(selected))
         XCTAssertThrowsError(try cache.stage(selected, to: source))
         XCTAssertEqual(try Data(contentsOf: share), Data([1,2]))
+        XCTAssertEqual(try Data(contentsOf: clip), Data([3,4,5]))
     }
 
     func testAlbumExportStagesOrderedMixedSelectionAndCleansUpMissingFile() throws {
@@ -614,7 +610,21 @@ extension RecentSavesTests {
 }
 
 extension RecentSavesTests {
-    func testMixedHomePreviewUsesVideoFromSameWorkWithoutReorderingSelection() throws {
+    func testFirstSlotWinsRegardlessOfTypeAndCompletionOrder() {
+        for first in ["photo", "live", "video"] {
+            var recent = RecentSaves()
+            for (slot, kind) in [(3,"video"), (1,first), (2,"live")] {
+                recent.add(work: "album", key: String(slot), cover: Data([UInt8(slot)]),
+                           video: kind == "video", duration: nil, live: kind == "live",
+                           assetID: String(slot), position: slot)
+            }
+            XCTAssertEqual(recent.homeCovers.first?.id, "album|1")
+            XCTAssertEqual(recent.homeCovers.first?.id, recent.entries.first?.id)
+            XCTAssertEqual(recent.entries.compactMap { $0.position }, [1,2,3])
+        }
+    }
+
+    func testMixedHomePreviewKeepsFirstSourceSlotWithoutReorderingSelection() throws {
         var recent = RecentSaves()
         for i in 1...4 {
             recent.add(work: "mix", key: "k\(i)", cover: Data([UInt8(i)]), video: i >= 3,
@@ -622,8 +632,8 @@ extension RecentSavesTests {
         }
         recent.add(work: "other", key: "b", cover: nil, video: true, duration: 8, live: false, assetID: "b")
         let cover = try XCTUnwrap(recent.homeCovers.last)
-        XCTAssertEqual(cover.assetID, "a4")
-        XCTAssertEqual(cover.cover, Data([4]))
+        XCTAssertEqual(cover.assetID, "a1")
+        XCTAssertEqual(cover.cover, Data([1]))
         XCTAssertEqual(cover.keys.count, 4)
         XCTAssertEqual(recent.sharingSession(for: cover).selection, ["mix|k1","mix|k2","mix|k4"])
     }
@@ -666,6 +676,12 @@ extension MotionRecoveryTests {
         for _ in 0..<2 {
             history.add(work: "w", key: "p", cover: nil, video: false, duration: nil, live: false, cache: copy)
         }
+        XCTAssertEqual(history.homeCovers.first?.id, "w|p")
+        XCTAssertEqual(history.entries.map { $0.id }, ["w|p", "w|p:motion-original"])
+        let legacy = folder.appendingPathComponent("old.plist")
+        let old = ["entries": Array(history.entries.reversed())]
+        try PropertyListEncoder().encode(old).write(to: legacy)
+        XCTAssertEqual(RecentSaves.load(from: legacy).entries.first?.id, "w|p")
         let files = try cache.albumItems(history.entries, in: folder.appendingPathComponent("stage"))
         XCTAssertEqual(files.count, 2)
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first { $0.video }).primary), Data([3,4,5]))

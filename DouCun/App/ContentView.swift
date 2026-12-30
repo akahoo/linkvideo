@@ -318,9 +318,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.1.11 · Build 95.1 · 兼容版")
+                            Text("DouCun 4.1.12 · Build 96.1 · 兼容版")
 #else
-                            Text("DouCun 4.1.11 · Build 95")
+                            Text("DouCun 4.1.12 · Build 96")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
