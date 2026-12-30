@@ -29,7 +29,7 @@ final class Store {
         if(link.isEmpty())link=input;
         String detail=link.isEmpty()?"":"\n作品链接 "+link;
         if(!input.equals(link)&&input.startsWith("https://v.douyin.com/"))detail+="\n分享短链 "+input;
-        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  2.0.2 (47) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
+        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  2.1.0 (48) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
         Report.export(this);
     }
     void checkpoint(JSONArray tasks,String key,String url,String state){
@@ -51,6 +51,9 @@ final class Store {
         return record(work,id,uri,video,duration,copy,false);
     }
     JSONObject record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy,boolean framePoster)throws Exception{
+        return record(work,id,uri,video,duration,copy,framePoster,null);
+    }
+    JSONObject record(String work,String id,Uri uri,boolean video,long duration,java.io.File copy,boolean framePoster,String edition)throws Exception{
         synchronized(Store.class){
         JSONArray old=array("recent"),next=new JSONArray(),items=new JSONArray();
         next.put(new JSONObject().put("work",work).put("items",items));
@@ -64,6 +67,7 @@ final class Store {
             for(int j=0;j<previous.length();j++)if(!id.equals(previous.getJSONObject(j).optString("id")))items.put(previous.getJSONObject(j));
         }
         JSONObject saved=new JSONObject().put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration);
+        if(edition!=null)saved.put("edition",edition);
         if(framePoster)saved.put("framePoster",true);
         MediaCache.attach(saved,copy,System.currentTimeMillis());
         items.put(saved);

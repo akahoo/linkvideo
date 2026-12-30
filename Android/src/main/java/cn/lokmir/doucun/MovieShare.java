@@ -2,6 +2,7 @@ package cn.lokmir.doucun;
 
 import android.app.AlertDialog;
 import android.media.MediaExtractor;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaFormat;
 import android.net.Uri;
 import androidx.core.content.FileProvider;
@@ -83,6 +84,38 @@ final class MovieShare {
     }
     // Called on the transfer worker. Transformer callbacks run on its application looper.
     static void convertMotion(android.content.Context context,File input,File output,boolean silent)throws Exception{
+        EditedMediaItem item=new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
+            .setRemoveAudio(silent).setEffects(new Effects(Collections.emptyList(),
+                Collections.singletonList(Presentation.createForHeight(silent?480:720)))).build();
+        render(context,new Composition.Builder(new EditedMediaItemSequence.Builder(item).build()).build(),output,45000);
+    }
+    static void compileAlbum(android.content.Context context,List<File> sources,Uri music,File output)throws Exception{
+        List<EditedMediaItem> clips=new ArrayList<>();
+        int width=1080,height=1920;
+        MediaMetadataRetriever meta=new MediaMetadataRetriever();
+        try{
+            meta.setDataSource(sources.get(0).getPath());
+            int w=Integer.parseInt(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            int h=Integer.parseInt(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            if("90".equals(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION))||
+               "270".equals(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION))){int t=w;w=h;h=t;}
+            if(w>h){width=1920;height=1080;}else if(w==h)height=1080;
+        }finally{meta.release();}
+        for(File file:sources){
+            clips.add(new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).setRemoveAudio(true)
+                .setEffects(new Effects(Collections.emptyList(),Collections.singletonList(
+                    Presentation.createForWidthAndHeight(width,height,Presentation.LAYOUT_SCALE_TO_FIT)))).build());
+        }
+        List<EditedMediaItemSequence> sequences=new ArrayList<>();
+        sequences.add(new EditedMediaItemSequence.Builder(clips).build());
+        if(music!=null){
+            EditedMediaItem track=new EditedMediaItem.Builder(MediaItem.fromUri(music)).setRemoveVideo(true).build();
+            sequences.add(new EditedMediaItemSequence.Builder(track).setIsLooping(true).build());
+        }
+        render(context,new Composition.Builder(sequences).build(),output,Math.max(90000L,clips.size()*20000L));
+        validate(output);
+    }
+    private static void render(android.content.Context context,Composition composition,File output,long timeout)throws Exception{
         android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
         java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
         boolean[] success={false};
@@ -95,14 +128,11 @@ final class MovieShare {
                         @Override public void onError(Composition c,ExportResult r,ExportException e){done.countDown();}
                         @Override public void onCompleted(Composition c,ExportResult r){success[0]=true;done.countDown();}
                     }).build();
-                EditedMediaItem item=new EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
-                    .setRemoveAudio(silent).setEffects(new Effects(Collections.emptyList(),
-                        Collections.singletonList(Presentation.createForHeight(silent?480:720)))).build();
-                active[0].start(item,output.getAbsolutePath());
+                active[0].start(composition,output.getAbsolutePath());
             }catch(RuntimeException e){done.countDown();}
         });
         try{
-            long limit=android.os.SystemClock.elapsedRealtime()+45000;
+            long limit=android.os.SystemClock.elapsedRealtime()+timeout;
             while(!done.await(200,java.util.concurrent.TimeUnit.MILLISECONDS)){
                 if(Transfer.stop||android.os.SystemClock.elapsedRealtime()>limit)throw new InterruptedIOException();
             }

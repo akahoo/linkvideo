@@ -123,7 +123,10 @@ public class Transfer extends Service {
                             String url=pending.optJSONObject(number).optJSONArray("urls").optString(0);
                             ahead.start(number+1,getCacheDir(),file->download(url,file,false,true,null));
                         }
-                        save(task,staged,prefetched);
+                        if(Tasks.MOVIE.equals(task.optString("id"))){
+                            if(bad>0)throw new Problem("部分实况未完成，请补齐后重试合集");
+                            saveCompilation(task);
+                        }else save(task,staged,prefetched);
                     }finally{if(staged!=null)staged.delete();}
                     done.add(task.getString("id"));
                     db.checkpoint(Tasks.remaining(all,done),work,referer,"running");
@@ -175,6 +178,46 @@ public class Transfer extends Service {
     static boolean plain(JSONObject task){
         return task!=null&&!task.optBoolean("video",true)&&task.optString("id").endsWith("p")
             &&task.optJSONArray("urls")!=null&&task.optJSONArray("urls").length()>0;
+    }
+    private void saveCompilation(JSONObject task)throws Exception{
+        status="正在生成实况合集视频";refresh();
+        JSONArray slots=task.getJSONArray("slots"),recent=db.array("recent");
+        Map<String,File> clips=new HashMap<>();
+        MediaCache media=new MediaCache(db);
+        for(int i=0;i<recent.length();i++){
+            JSONObject group=recent.getJSONObject(i);
+            if(!work.equals(group.optString("work")))continue;
+            JSONArray items=group.getJSONArray("items");
+            for(int j=0;j<items.length();j++){
+                JSONObject item=items.getJSONObject(j);
+                clips.put(item.getString("id"),media.find(item,System.currentTimeMillis()));
+            }
+            break;
+        }
+        List<File> ordered=new ArrayList<>();
+        for(int i=0;i<slots.length();i++){
+            File file=clips.get(slots.getString(i));
+            if(file==null)throw new Problem("实况片段缓存缺失，请重新下载");
+            ordered.add(file);
+        }
+        String audio=db.p.getString("movieAudio",null);
+        File output=new File(getCacheDir(),UUID.randomUUID()+".mp4");
+        try{
+            MovieShare.compileAlbum(this,ordered,audio==null?null:Uri.parse(audio),output);
+            MediaMetadataRetriever r=new MediaMetadataRetriever();
+            long duration;
+            try{
+                r.setDataSource(output.getPath());
+                duration=Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                if(duration<=0||audio!=null&&!"yes".equals(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))
+                    throw new IOException();
+            }finally{r.release();}
+            File copy=cacheDownload(output,"video/mp4");
+            JSONObject saved=db.record(work,Tasks.MOVIE,Uri.parse("doucun://recent/"+copy.getName()),true,duration,copy,false,
+                db.p.getString("movieRevision","silent")+":"+slots);
+            autoExport(saved);
+        }catch(Exception e){throw new Problem("合集生成失败，已保留实况，请检查配乐和空间");}
+        finally{output.delete();}
     }
     void save(JSONObject task)throws Exception{save(task,null);}
     void save(JSONObject task,File staged)throws Exception{save(task,staged,staged!=null);}

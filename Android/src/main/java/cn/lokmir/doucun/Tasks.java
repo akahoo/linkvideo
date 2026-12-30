@@ -31,7 +31,23 @@ final class Tasks {
         }
         return one;
     }
+    // Album positions 1...50 belong to source media. The optional movie is always last.
+    static final String MOVIE="51v";
+    static JSONObject compilation(JSONArray source,String work,String revision){
+        if(!work.startsWith("xhs-"))return null;
+        JSONArray slots=new JSONArray();
+        for(int i=1;i<source.length();i++){
+            String id=source.optJSONObject(i).optString("id");
+            if(id.endsWith("m")&&source.optJSONObject(i-1).optString("id").equals(id.substring(0,id.length()-1)+"p"))
+                slots.put(id);
+        }
+        if(slots.length()<2)return null;
+        try{return new JSONObject().put("id",MOVIE).put("video",true).put("urls",new JSONArray())
+                .put("slots",slots).put("edition",revision+":"+slots);}
+        catch(JSONException invalid){return null;}
+    }
     static String label(String id){
+        if(MOVIE.equals(id))return "实况合集";
         if(id.isEmpty())return "未知项目";
         return "第 "+id.substring(0,id.length()-1)+" 项 · "+(id.endsWith("m")?"动态片段":id.endsWith("v")?"视频":"图片");
     }

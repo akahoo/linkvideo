@@ -4,6 +4,15 @@ import org.json.*;
 import static org.junit.Assert.*;
 
 public class ParserTest {
+    @Test public void compilationFollowsPairedSlotsOnly()throws Exception{
+        JSONArray list=new JSONArray();
+        for(String id:new String[]{"1p","1m","2p","3p","3m","4v"})list.put(new JSONObject().put("id",id));
+        assertNull(Tasks.compilation(list,"1234567890","silent"));
+        assertNull(Tasks.compilation(new JSONArray().put(list.get(0)).put(list.get(1)),"xhs-note","silent"));
+        JSONObject movie=Tasks.compilation(list,"xhs-note","silent");
+        assertEquals("[\"1m\",\"3m\"]",movie.getJSONArray("slots").toString());
+        assertNotEquals(movie.getString("edition"),Tasks.compilation(list,"xhs-note","other").getString("edition"));
+    }
     @Test public void publicNoteIdentityAndDomains(){
         String id="abcdef0123456789abcdef01",page="https://www.xiaohongshu.com/discovery/item/"+id+"?xsec_token=sample";
         assertEquals("https://xhslink.com/o/Example",Parser.link("分享 https://xhslink.com/o/Example 复制"));

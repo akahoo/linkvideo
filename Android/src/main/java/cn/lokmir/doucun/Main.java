@@ -386,7 +386,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.0.2  ·  Build 47\n版权所有@lokmir");break;
+                centered("DouCun Android 2.1.0  ·  Build 48\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -751,6 +751,19 @@ public class Main extends Activity {
             case "保存设置":
                 toggle("图片和视频自动存入手机相册","autoAlbumVideos");
                 note("开启后，下载或重新下载时会检查相册，只补存缺少的图片和视频。关闭后仅存入 App。已有缓存可在分享页手动保存。");
+                toggle("额外保存实况合集视频","liveMovie");
+                option("合集配乐",db.p.contains("movieAudio")?"已选择":"静音",()->{
+                    if(Transfer.busy){toast("请等待当前下载完成");return;}
+                    dialog("合集配乐").setItems(new String[]{"选择本地音频或视频","静音"},(d,i)->{
+                        if(i==1){setMovieAudio(null);return;}
+                        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"})
+                            .putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        try{startActivityForResult(pick,11);}catch(Exception e){toast("无法打开文件选择器");}
+                    }).show();
+                });
+                note("小红书笔记有两张以上实况时，按顺序另存一条视频。请开启动态片段。配乐会用于后续合集，请选择有权使用的文件。");
                 toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
             case "外观":
@@ -999,6 +1012,8 @@ public class Main extends Activity {
     }
     void prepare(JSONArray tasks,String key,String ua,String url){
         HashSet<String> known=new HashSet<>();JSONArray old=db.array("recent"),fresh=new JSONArray();
+        JSONObject movie=db.on("liveMovie")?Tasks.compilation(tasks,key,db.p.getString("movieRevision","silent")):null;
+        if(movie!=null)tasks.put(movie);
         Set<String> oldCovers=new HashSet<>();
         for(int i=0;i<old.length();i++){
             JSONObject group=old.optJSONObject(i);
@@ -1008,6 +1023,7 @@ public class Main extends Activity {
                 JSONObject item=items.optJSONObject(n);
                 if(media.find(item,System.currentTimeMillis())!=null){
                     String id=item.optString("id");
+                    if(movie!=null&&Tasks.MOVIE.equals(id)&&!movie.optString("edition").equals(item.optString("edition")))continue;
                     known.add(key+"."+id);
                     if(key.startsWith("xhs-")&&db.on("pair")&&id.endsWith("p")&&!item.optBoolean("framePoster"))
                         oldCovers.add(id.substring(0,id.length()-1));
@@ -1479,8 +1495,23 @@ public class Main extends Activity {
         db.p.edit().remove("tree").remove("reportFile").remove("exportState").apply();
         if(!tree.isEmpty())try{getContentResolver().releasePersistableUriPermission(Uri.parse(tree),3);}catch(Exception ignored){}
     }
+    void setMovieAudio(Uri uri){
+        String old=db.p.getString("movieAudio",null);
+        if(uri!=null){
+            if(!"content".equals(uri.getScheme())){toast("请选择本地文件");return;}
+            try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+            catch(Exception e){toast("未取得文件权限");return;}
+        }
+        db.p.edit().putString("movieAudio",uri==null?null:uri.toString())
+            .putString("movieRevision",uri==null?"silent":UUID.randomUUID().toString()).apply();
+        if(old!=null&&!old.equals(String.valueOf(uri)))try{
+            getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }catch(Exception ignored){}
+        show(page);
+    }
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==11&&result==RESULT_OK&&data!=null&&data.getData()!=null)setMovieAudio(data.getData());
         if(request==10&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             try{
                 Uri uri=data.getData();getContentResolver().takePersistableUriPermission(uri,data.getFlags()&3);
