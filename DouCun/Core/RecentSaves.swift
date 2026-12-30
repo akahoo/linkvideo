@@ -105,6 +105,8 @@ struct RecentMediaCache: Sendable {
         var poster: File? = nil
         // Absent in caches that used the webpage JPEG for a paired note.
         var framePoster: Bool? = nil
+        var originalImage: Bool? = nil
+        var compilationEdition: String? = nil
         var names: [String] { [primary.name] + [motion?.name, poster?.name].compactMap { $0 } }
         func valid(days: Int, now: Date) -> Bool {
             now.timeIntervalSince(saved) < Double(days) * 86_400

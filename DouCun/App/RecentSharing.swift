@@ -166,8 +166,89 @@ private struct ThumbnailTouch: UIViewRepresentable {
     }
 }
 
+private struct PreviewSurface: UIViewRepresentable {
+    final class Surface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+    let player: AVPlayer
+    func makeUIView(context: Context) -> Surface { Surface() }
+    func updateUIView(_ view: Surface, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
+    }
+}
+
+private struct PreviewTransport: View {
+    let player: AVPlayer
+    @State private var position = 0.0
+    @State private var duration = 0.0
+    @State private var editing = false
+    @State private var playing = true
+
+    private func time(_ seconds: Double) -> String {
+        String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+
+    var body: some View {
+        HStack {
+            Button {
+                if playing { player.pause() }
+                else {
+                    if position >= duration - 0.05 { player.seek(to: .zero) }
+                    player.play()
+                }
+                playing.toggle()
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+            }
+            Text(time(position))
+            Slider(value: $position, in: 0...max(duration, 0.01), onEditingChanged: { active in
+                editing = active
+                if !active {
+                    player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                                toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+            }).disabled(duration <= 0).accessibilityLabel("播放进度")
+            Text(time(duration))
+        }
+        .font(.callout.monospacedDigit()).foregroundStyle(.white).tint(.white).padding()
+        .task {
+            while !Task.isCancelled {
+                if let end = player.currentItem?.duration.seconds, end.isFinite, end > 0, !editing {
+                    duration = end
+                    let now = player.currentTime().seconds
+                    if now.isFinite { position = min(end, max(0, now)) }
+                    playing = player.timeControlStatus != .paused
+                }
+                do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
+            }
+        }
+    }
+}
+
 struct RecentVideoPreview: View {
-    let entry: RecentSaves.Entry
+    @State private var items: [RecentSaves.Entry]
+    @State private var index: Int
+    @State private var photo: UIImage?
+    private var entry: RecentSaves.Entry { items[index] }
+
+    init(entry: RecentSaves.Entry, entries: [RecentSaves.Entry]) {
+        let available = entries.filter { !$0.expired }
+        let start = available.firstIndex { $0.id == entry.id }
+        _items = State(initialValue: start == nil ? [entry] : available)
+        _index = State(initialValue: start ?? 0)
+    }
+
+    private func move(_ delta: Int) {
+        let next = index + delta
+        guard items.indices.contains(next) else { return }
+        releasePlayer()
+        photo = nil
+        useOriginal = false
+        error = nil
+        index = next
+        generation = UUID()
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var previousAudio: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)?
@@ -182,33 +263,49 @@ struct RecentVideoPreview: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-                if let player {
-                    VideoPlayer(player: player)
-                        .id(generation)
-                        .task(id: phase) {
-                            if phase == .active && !started {
-                                await start(player, token: generation)
-                            }
-                        }
-                } else if let error {
-                    VStack(spacing: 18) {
-                        Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
-                        if needsAccess {
-                            Button("设置软件权限") {
-                                if let url = URL(string: UIApplication.openSettingsURLString) {
-                                    UIApplication.shared.open(url)
+            VStack(spacing: 0) {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    if let player {
+                        PreviewSurface(player: player).allowsHitTesting(false)
+                            .id(generation)
+                            .task(id: phase) {
+                                if phase == .active && !started {
+                                    await start(player, token: generation)
                                 }
                             }
-                        }
-                        Button("重新加载") { generation = UUID() }
-                    }.buttonStyle(.borderedProminent).padding()
-                } else {
-                    ProgressView("正在读取视频…").tint(.white).foregroundStyle(.white)
+                    } else if let photo {
+                        Image(uiImage: photo).resizable().scaledToFit()
+                    } else if let error {
+                        VStack(spacing: 18) {
+                            Text(error).multilineTextAlignment(.center).foregroundStyle(.white)
+                            if needsAccess {
+                                Button("设置软件权限") {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        UIApplication.shared.open(url)
+                                    }
+                                }
+                            }
+                            Button("重新加载") { generation = UUID() }
+                        }.buttonStyle(.borderedProminent).padding()
+                    } else {
+                        ProgressView("正在读取…").tint(.white).foregroundStyle(.white)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
+                    let dx = value.translation.width
+                    if abs(dx) >= 48 && abs(dx) > abs(value.translation.height) * 1.5 {
+                        move(dx < 0 ? 1 : -1)
+                    }
+                })
+                .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
+                if let player { PreviewTransport(player: player).id(generation) }
             }
-            .navigationTitle("视频预览").navigationBarTitleDisplayMode(.inline)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("\(entry.live ? "实况" : entry.isVideo ? "视频" : "照片")  \(index + 1) / \(items.count)")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { dismiss() } }
         }
         .task(id: generation) { await load(generation) }
@@ -251,7 +348,6 @@ struct RecentVideoPreview: View {
     }
 
     // Start only once the player view is mounted and the item can render.
-    // After the clock advances the system controls own pause, seek and replay.
     @MainActor private func start(_ video: AVPlayer, token: UUID) async {
         guard let item = video.currentItem else { return }
         var readyTicks = 0
@@ -288,8 +384,36 @@ struct RecentVideoPreview: View {
     }
 
     @MainActor private func load(_ token: UUID) async {
+        guard token == generation, !Task.isCancelled else { return }
+        let entry = self.entry
         error = nil
         needsAccess = false
+        if !entry.live && !entry.isVideo {
+            let result = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                if let url = RecentMediaCache.local.resolve(entry.cache),
+                   let picture = ImageSupport.thumbnail(url, maximumPixels: 2560) {
+                    return UIImage(cgImage: picture)
+                }
+                return entry.cover.flatMap { UIImage(data: $0) }
+            }.value
+            guard token == generation, !Task.isCancelled else { return }
+            photo = result
+            if entry.cache == nil, let id = entry.assetID,
+               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
+                let options = PHImageRequestOptions()
+                options.isNetworkAccessAllowed = true
+                options.deliveryMode = .highQualityFormat
+                request = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 2560, height: 2560),
+                    contentMode: .aspectFit, options: options) { image, _ in
+                    DispatchQueue.main.async {
+                        guard token == generation else { return }
+                        if let image { photo = image }
+                        else if photo == nil { error = "照片不可用，请重新下载。" }
+                    }
+                }
+            } else if result == nil { error = "照片不可用，请重新下载。" }
+            return
+        }
         if let copy = entry.cache {
             let staged = await Task.detached(priority: .userInitiated) { () -> URL? in
                 let file = entry.live ? copy.motion : copy.primary
@@ -362,33 +486,6 @@ struct RecentVideoPreview: View {
     }
 }
 
-struct CoverPreviewKey: PreferenceKey {
-    static var defaultValue: Data? { nil }
-    static func reduce(value: inout Data?, nextValue: () -> Data?) {
-        if let data = nextValue() { value = data }
-    }
-}
-
-struct CoverPreview: View {
-    let data: Data?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            if let data, let image = UIImage(data: data) {
-                Color.black.opacity(0.45).ignoresSafeArea()
-                Image(uiImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
-                    .padding(24)
-                    .transition(reduceMotion ? .identity : .scale(scale: 0.94).combined(with: .opacity))
-            }
-        }
-        .allowsHitTesting(false).accessibilityHidden(true)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: data != nil)
-    }
-}
-
 private struct CachedPoster: View {
     let copy: RecentMediaCache.Copy
     let video: Bool
@@ -416,8 +513,6 @@ struct RecentRow: View {
     let tap: (RecentSaves.Entry) -> Void
     @AppStorage("palette") private var palette = Palette.defaultTheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var previewID: String?
-    @State private var previewData: Data?
     private var spacing: CGFloat { selected == nil ? 5 : 3 }
 
     var body: some View {
@@ -426,16 +521,7 @@ struct RecentRow: View {
                 tile(entry, number: selected?.firstIndex(of: entry.id).map { $0 + 1 })
             }
         }
-        .preference(key: CoverPreviewKey.self, value: previewID == nil ? nil : previewData ?? entries.first { $0.id == previewID }?.cover)
-        .task(id: previewID) {
-            guard let previewID, let copy = entries.first(where: { $0.id == previewID })?.cache else { return }
-            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
-                guard let url = RecentMediaCache.local.resolve(copy),
-                      let image = ImageSupport.thumbnail(url, maximumPixels: 2560) else { return nil }
-                return UIImage(cgImage: image).jpegData(compressionQuality: 0.94)
-            }.value
-            if !Task.isCancelled && self.previewID == previewID { previewData = data }
-        }
+
     }
 
     private func tile(_ entry: RecentSaves.Entry, number: Int?) -> some View {
@@ -481,16 +567,9 @@ struct RecentRow: View {
                 ThumbnailTouch(swipe: swipe, id: entry.id) {
                     if selectable { activate(entry) }
                 } hold: { down in
-                    if down {
-                        if entry.expired { return }
-                        if entry.isVideo || entry.live { play(entry) }
-                        else { previewData = nil; previewID = entry.id }
-                    } else if previewID == entry.id {
-                        previewID = nil
-                    }
+                    if down && !entry.expired { play(entry) }
                 }
             }
-            .onDisappear { if previewID == entry.id { previewID = nil } }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(number == nil ? [] : .isSelected)
@@ -966,7 +1045,6 @@ struct RecentSharing: View {
             Button("取消", role: .cancel) { removal = nil }
             Button("确认删除", role: .destructive) { deleteSelected(plan) }
         } message: { Text($0.message) }
-        .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
         .alert(albumResult?.missing.isEmpty == true ? "保存失败" : "已补存到相册",
                isPresented: Binding(get: { albumResult != nil }, set: { if !$0 { albumResult = nil } }),
                presenting: albumResult) { _ in
@@ -998,7 +1076,7 @@ struct RecentSharing: View {
                 if !inUse && refreshPending { refresh(store.recent) }
             }
             .onChange(of: scenePhase) { _ in offerNext() }
-            .sheet(item: $videoPreview) { RecentVideoPreview(entry: $0) }
+            .sheet(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
                 activeFolder = nil

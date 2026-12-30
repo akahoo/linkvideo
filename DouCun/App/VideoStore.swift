@@ -411,6 +411,9 @@ final class VideoStore: ObservableObject {
         if preferLive && candidate.hasPairedVideo && currentWorkID?.hasPrefix("xhs-") == true {
             return entry.live && entry.cache?.framePoster == true
         }
+        if candidate.kind == .image && candidate.url.host == "sns-img-qc.xhscdn.com" {
+            return entry.cache?.originalImage == true || entry.cache?.framePoster == true
+        }
         return !preferLive || !candidate.hasPairedVideo || entry.live || entry.isVideo || ledger.motionItemKeys.contains(key)
     }
 
@@ -602,7 +605,7 @@ final class VideoStore: ObservableObject {
                     selected = try recovery.selectCandidates(from: candidates, resolvedPage: pageURL)
                 }
                 guard !selected.isEmpty else { throw DouCunError.noVideo }
-                if recovery == nil && !automatic && selected.allSatisfy({ isFullySaved($0) }) {
+                if recovery == nil && !automatic && compilation(for: selected) == nil && selected.allSatisfy({ isFullySaved($0) }) {
                     resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                         message: "这条作品已在 App 内，重新下载会替换原缓存。")
                     notify("这条作品已保存过。确认后可再保存一份；自动流程不会重复写入。")
@@ -905,7 +908,7 @@ final class VideoStore: ObservableObject {
 
     private func startSaving(_ selected: [VideoCandidate], force: Bool, confirmIfAllSaved: Bool, recovering: Bool = false) {
         guard !busy, !removingDownloads, !selected.isEmpty, let workID = currentWorkID else { return }
-        if confirmIfAllSaved && !force && selected.allSatisfy({ isFullySaved($0) }) {
+        if confirmIfAllSaved && !force && compilation(for: selected) == nil && selected.allSatisfy({ isFullySaved($0) }) {
             resavePrompt = AlbumResavePrompt(workID: workID, candidates: selected,
                 message: "这些项目已在 App 内，重新下载会替换原缓存。")
             return
@@ -1006,6 +1009,87 @@ final class VideoStore: ObservableObject {
         notify("已取消。本次已存入 App \(savedThisOperation) 项，跳过已保存 \(skippedThisOperation) 项；可用下载按钮继续未完成项目。")
     }
 
+    private func exportCached(_ key: String) async {
+        if let entry = cached(key) {
+            var access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+            if access == .notDetermined {
+                access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            }
+            if access == .authorized || access == .limited {
+                do {
+                    let canVerify = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+                    let plan = try await AlbumWriter.shared.save([entry], fullAccess: canVerify, addOnly: true)
+                    exportedItems += plan.missing.count
+                    if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+                        await AlbumWriter.shared.organize(requestAccess: true)
+                    }
+                } catch {
+                    exportFailures += 1
+                    albumWarning = "部分内容未存入相册，请检查可用空间后在分享页手动保存。"
+                    journal.recordFailure(.album, items: [entry], permission: false, error: error, automatic: true)
+                }
+            } else {
+                exportFailures += 1
+                albumWarning = "未获得添加照片权限，请在系统设置中允许后到分享页手动保存。"
+                journal.recordFailure(.album, items: [entry], permission: true, automatic: true)
+            }
+        } else {
+            exportFailures += 1
+            albumWarning = "媒体缓存不可用，未存入相册，请检查缓存上限后重新下载。"
+        }
+    }
+
+    private struct Compilation {
+        let candidate: VideoCandidate
+        let key: String
+        let edition: String
+        let music: URL?
+        let clips: [VideoCandidate]
+    }
+
+    private func compilation(for selected: [VideoCandidate], force: Bool = false) -> Compilation? {
+        guard selected.count > 1, preferLive, currentWorkID?.hasPrefix("xhs-") == true,
+              UserDefaults.standard.object(forKey: "liveMovie") as? Bool ?? true,
+              !motionInspectionIncomplete, mediaAvailabilityWarning == nil, let pageURL else { return nil }
+        let clips = albumCandidates.filter { $0.hasPairedVideo }
+        guard clips.count >= 2 else { return nil }
+        let music = LiveAlbumMovie.musicURL
+        let edition = (music?.lastPathComponent ?? "silent") + ":" + clips.map { String($0.imageIndex ?? 0) }.joined(separator: ",")
+        // The probe caps source albums at 50. Slot 51 is local and never downloaded.
+        let candidate = VideoCandidate(url: pageURL, source: "实况合集", kind: .video, albumIndex: 51)
+        let key = itemKey(candidate)
+        guard !key.isEmpty, force || cached(key)?.cache?.compilationEdition != edition else { return nil }
+        return Compilation(candidate: candidate, key: key, edition: edition, music: music, clips: clips)
+    }
+
+    private func saveCompilation(_ movie: Compilation) async throws {
+        let urls = try movie.clips.map { clip -> URL in
+            guard let entry = cached(itemKey(clip)), entry.live,
+                  let url = RecentMediaCache.local.resolve(entry.cache, motion: true)
+            else { throw MediaOperationError(message: "缺少实况片段") }
+            return url
+        }
+        transferringKey = movie.key
+        stage = .preparing
+        batchProgress = "正在合成实况视频"
+        SaveFeedback.shared.change(.preparing, item: batchProgress)
+        let out = try TransferFiles.newURL(extension: "mp4")
+        defer { TransferFiles.remove(out) }
+        videoSeconds = try await LiveAlbumMovie.render(urls, music: movie.music, to: out)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 360, height: 360)
+        if let image = try? await generator.image(at: .zero).image { thumbnails[movie.key] = UIImage(cgImage: image) }
+        var copy = try await writeResource(out)
+        copy.compilationEdition = movie.edition
+        try remember(movie.candidate, key: movie.key, live: false, copy: copy, motionVideo: false)
+        recordSuccessfulSave(movie.key)
+        savedThisOperation += 1
+        if AlbumSavePolicy.shouldExportMedia(movie.key, enabled: UserDefaults.standard.object(forKey: "autoAlbumVideos") as? Bool ?? true) {
+            await exportCached(movie.key)
+        }
+    }
+
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
         if applicationIsActive {
@@ -1046,6 +1130,10 @@ final class VideoStore: ObservableObject {
                 }
                 let (outcome, copy) = try await downloadAndSave(candidate, key: key, index: index, preserveExistingStatic: !force && cached(key) != nil)
                 if outcome != .existingStatic {
+                    var copy = copy
+                    if candidate.kind == .image && candidate.url.host == "sns-img-qc.xhscdn.com" {
+                        copy?.originalImage = true
+                    }
                     try remember(candidate, key: key, live: outcome == .live, copy: copy, motionVideo: outcome == .motionVideo)
                 }
                 let exportMedia = outcome != .existingStatic && AlbumSavePolicy.shouldExportMedia(key,
@@ -1071,33 +1159,7 @@ final class VideoStore: ObservableObject {
                     skippedThisOperation += 1; staticFallbackCount += 1; liveFallbackKeys.insert(key)
                 }
                 markProcessed(key)
-                if exportMedia, let entry = cached(key) {
-                    var access = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-                    if access == .notDetermined {
-                        access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-                    }
-                    if access == .authorized || access == .limited {
-                        do {
-                            let canVerify = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
-                            let plan = try await AlbumWriter.shared.save([entry], fullAccess: canVerify, addOnly: true)
-                            exportedItems += plan.missing.count
-                            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
-                                await AlbumWriter.shared.organize(requestAccess: true)
-                            }
-                        } catch {
-                            exportFailures += 1
-                            albumWarning = "部分内容未存入相册，请检查可用空间后在分享页手动保存。"
-                            journal.recordFailure(.album, items: [entry], permission: false, error: error, automatic: true)
-                        }
-                    } else {
-                        exportFailures += 1
-                        albumWarning = "未获得添加照片权限，请在系统设置中允许后到分享页手动保存。"
-                        journal.recordFailure(.album, items: [entry], permission: true, automatic: true)
-                    }
-                } else if exportMedia {
-                    exportFailures += 1
-                    albumWarning = "媒体缓存不可用，未存入相册，请检查缓存上限后重新下载。"
-                }
+                if exportMedia { await exportCached(key) }
                 #if DEBUG && targetEnvironment(simulator)
                 let cancelArgs = ProcessInfo.processInfo.arguments
                 if let i = cancelArgs.firstIndex(of: "--test-cancel-after"), cancelArgs.indices.contains(i + 1),
@@ -1116,6 +1178,14 @@ final class VideoStore: ObservableObject {
                 if force { forcedRetryKeys.insert(key) }
                 diagnostics.append("第 \(candidate.imageIndex ?? index + 1) 项保存失败：\(error.localizedDescription)")
                 markProcessed(key)
+            }
+        }
+        if failedThisOperation == 0, staticFallbackCount == 0, let movie = compilation(for: selected, force: force) {
+            do { try await saveCompilation(movie) }
+            catch {
+                try Task.checkCancellation()
+                notify("已保留单张实况，合集生成失败。请检查配乐和可用空间后重新粘贴链接。", error: true)
+                return
             }
         }
         if savedThisOperation == 0 && failedThisOperation == 0 && skippedThisOperation > 0 && staticFallbackCount == 0 && !motionInspectionIncomplete && mediaAvailabilityWarning == nil {

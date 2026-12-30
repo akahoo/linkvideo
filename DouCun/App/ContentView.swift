@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 import UIKit
 import CoreText
@@ -130,7 +131,6 @@ struct ContentView: View {
                 Button("好") { resumeDownloads() }
             } message: { Text(deletionNotice) }
             .background(ThemeWash())
-            .overlayPreferenceValue(CoverPreviewKey.self) { CoverPreview(data: $0) }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings, onDismiss: {
                 if browserAfterSettings {
@@ -139,7 +139,7 @@ struct ContentView: View {
                     if !showBrowser { resumeDownloads() }
                 } else { resumeDownloads() }
             }) { settings }
-            .sheet(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0) }
+            .sheet(item: $videoPreview, onDismiss: resumeDownloads) { RecentVideoPreview(entry: $0, entries: store.recent.entries) }
             .sheet(item: $sharingSession, onDismiss: resumeDownloads) { session in
                 RecentSharing(session: session, store: store)
                     .tint(accent).preferredColorScheme(preferredScheme)
@@ -316,9 +316,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.0.2 · Build 83.1 · 兼容版")
+                            Text("DouCun 4.1.0 · Build 84.1 · 兼容版")
 #else
-                            Text("DouCun 4.0.2 · Build 83")
+                            Text("DouCun 4.1.0 · Build 84")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -348,6 +348,7 @@ struct ContentView: View {
                 } footer: {
                     Text("优先保存为实况照片。最多尝试 3 次，最后一次可能无声。配对失败时分开保留已取得的原图和动态视频。只有静态图时会显示静态数量。")
                 }.disabled(store.busy)
+                LiveMovieSettings().disabled(store.busy)
             case .appearance:
                 Section {
                     AppearanceMenus(appearance: $appearance, palette: $palette)
@@ -819,6 +820,48 @@ private struct TransferProgress: View {
                 Text(downloader.expectedBytes > 0 ? "\(received) / \(total)" : "已下载 \(received)")
                     .font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+private struct LiveMovieSettings: View {
+    @AppStorage("liveMovie") private var enabled = true
+    @State private var picking = false
+    @State private var importing = false
+    @State private var hasMusic = LiveAlbumMovie.musicURL != nil
+    @State private var message = ""
+
+    var body: some View {
+        Section {
+            Toggle("额外保存实况合集视频", isOn: $enabled)
+            if enabled {
+                Button(hasMusic ? "更换合集配乐" : "从文件选择配乐") { picking = true }
+                if hasMusic { Button("移除配乐，恢复静音") { choose(nil) } }
+                if importing { ProgressView("正在导入…") }
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+            }
+        } footer: {
+            Text("开启优先保存实况后，小红书图集有两张及以上实况时，额外按顺序生成一个视频。默认静音。可选择有权使用的音频或视频作为后续合集配乐，短则循环，长则截取。")
+        }
+        .disabled(importing)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio, .movie]) { result in
+            switch result {
+            case .success(let url): choose(url)
+            case .failure: message = "无法打开文件，请重新选择。"
+            }
+        }
+    }
+
+    private func choose(_ url: URL?) {
+        importing = true
+        message = ""
+        Task {
+            defer { importing = false }
+            do {
+                try await LiveAlbumMovie.choose(url)
+                hasMusic = LiveAlbumMovie.musicURL != nil
+                message = hasMusic ? "已导入配乐" : ""
+            } catch { message = "导入失败，请选择包含可用音轨的本地文件。" }
         }
     }
 }

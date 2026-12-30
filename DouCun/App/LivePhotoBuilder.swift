@@ -550,3 +550,112 @@ private final class LivePhotoEncodingOperation: @unchecked Sendable {
         pending?.resume(throwing: error)
     }
 }
+
+// The optional movie is built from local, already paired resources only.
+enum LiveAlbumMovie {
+    static let musicKey = "liveMovieAudio"
+    static var musicURL: URL? {
+        guard let name = UserDefaults.standard.string(forKey: musicKey),
+              UUID(uuidString: String(name.prefix(36))) != nil, !name.contains("/") else { return nil }
+        return folder.appendingPathComponent(name)
+    }
+    private static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("LiveAlbumMusic", isDirectory: true)
+    }
+
+    static func choose(_ file: URL?) async throws {
+        let old = musicURL
+        let fm = FileManager.default
+        if let file {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            let source = AVURLAsset(url: file)
+            guard file.isFileURL, try await !source.load(.hasProtectedContent),
+                  let audio = try await source.loadTracks(withMediaType: .audio).first,
+                  try await audio.load(.timeRange).duration.seconds >= 0.2 else { throw LivePhotoBuildError.invalidInput }
+            var dir = folder
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try dir.setResourceValues(flags)
+            let dest = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(file.pathExtension)
+            try fm.copyItem(at: file, to: dest)
+            UserDefaults.standard.set(dest.lastPathComponent, forKey: musicKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: musicKey)
+        }
+        if let old { try? fm.removeItem(at: old) }
+    }
+
+    static func render(_ urls: [URL], music: URL?, to output: URL) async throws -> Int {
+        let mix = AVMutableComposition()
+        guard urls.count >= 2, let video = mix.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { throw LivePhotoBuildError.invalidInput }
+        let layout = AVMutableVideoComposition()
+        layout.frameDuration = CMTime(value: 1, timescale: 30)
+        var steps: [AVMutableVideoCompositionInstruction] = []
+        var cursor = CMTime.zero
+        for url in urls {
+            try Task.checkCancellation()
+            let asset = AVURLAsset(url: url)
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw LivePhotoBuildError.invalidInput }
+            let range = try await track.load(.timeRange)
+            let size = try await track.load(.naturalSize)
+            let rotation = try await track.load(.preferredTransform)
+            let rect = CGRect(origin: .zero, size: size).applying(rotation).standardized
+            guard range.duration.isNumeric, range.duration.seconds > 0, rect.width > 0, rect.height > 0 else { throw LivePhotoBuildError.invalidInput }
+            if steps.isEmpty {
+                layout.renderSize = rect.width == rect.height ? CGSize(width: 1080, height: 1080) :
+                    (rect.width > rect.height ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920))
+            }
+            let canvas = layout.renderSize
+            let scale = min(canvas.width / rect.width, canvas.height / rect.height)
+            let fit = CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
+                tx: canvas.width/2 - rect.midX*scale, ty: canvas.height/2 - rect.midY*scale)
+            try video.insertTimeRange(range, of: track, at: cursor)
+            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+            layer.setTransform(rotation.concatenating(fit), at: cursor)
+            let step = AVMutableVideoCompositionInstruction()
+            step.timeRange = CMTimeRange(start: cursor, duration: range.duration)
+            step.layerInstructions = [layer]
+            steps.append(step)
+            cursor = CMTimeAdd(cursor, range.duration)
+        }
+        layout.instructions = steps
+        if let music {
+            let source = AVURLAsset(url: music)
+            guard let audio = try await source.loadTracks(withMediaType: .audio).first,
+                  let bed = mix.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw LivePhotoBuildError.invalidInput }
+            let range = try await audio.load(.timeRange)
+            guard range.duration.isNumeric, range.duration.seconds >= 0.2 else { throw LivePhotoBuildError.invalidInput }
+            var start = CMTime.zero
+            while start < cursor {
+                try Task.checkCancellation()
+                let duration = CMTimeMinimum(range.duration, CMTimeSubtract(cursor, start))
+                try bed.insertTimeRange(CMTimeRange(start: range.start, duration: duration), of: audio, at: start)
+                start = CMTimeAdd(start, duration)
+            }
+        }
+        guard let export = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetHighestQuality) else {
+            throw LivePhotoBuildError.cannotEncode
+        }
+        export.outputURL = output
+        export.outputFileType = .mp4
+        export.videoComposition = layout
+        try Task.checkCancellation()
+        await withTaskCancellationHandler {
+            await export.export()
+        } onCancel: { export.cancelExport() }
+        try Task.checkCancellation()
+        guard export.status == .completed else { throw export.error ?? LivePhotoBuildError.cannotEncode }
+        let saved = AVURLAsset(url: output)
+        let duration = try await saved.load(.duration).seconds
+        guard abs(duration - cursor.seconds) < 0.3, try await !saved.loadTracks(withMediaType: .video).isEmpty else {
+            throw LivePhotoBuildError.cannotEncode
+        }
+        if music != nil, try await saved.loadTracks(withMediaType: .audio).isEmpty { throw LivePhotoBuildError.cannotEncode }
+        return Int(duration.rounded())
+    }
+}
