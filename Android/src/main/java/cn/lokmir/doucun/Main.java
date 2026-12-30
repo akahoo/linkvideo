@@ -1483,7 +1483,8 @@ public class Main extends Activity {
                 for(int i=0;i<group.length();i++){
                     JSONObject entry=group.optJSONObject(i);
                     if(entry==null||expired(entry))continue;
-                    if(start.toString().equals(entry.optString("uri")))found=items.size();
+                    if(found<0&&start.toString().equals(entry.optString("uri"))
+                            &&fallback.optString("id").equals(entry.optString("id")))found=items.size();
                     items.add(entry);
                 }
             }

@@ -23,6 +23,26 @@ public class ScreenTest {
             sent=list;snapshot=source;wechat=wx;
         }
     }
+    @Test public void albumCoverAndPreviewKeepFirstSlotAfterOutOfOrderDownloads()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            android.net.Uri first=android.net.Uri.parse("content://media/images/1");
+            a.db.record("album","4p",first,false,0,null);
+            a.db.record("album","3v",android.net.Uri.parse("content://media/video/3"),true,0,null);
+            a.db.record("album","1p",first,false,0,null);
+            a.db.record("album","2p",android.net.Uri.parse("content://media/images/2"),false,0,null,false,"live-original");
+            a.show("主页");
+            ViewGroup panel=(ViewGroup)find(a.body,"最近保存").getParent().getParent();
+            GridLayout grid=(GridLayout)panel.getChildAt(1);
+            Main.Thumb thumb=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
+            assertEquals("1p",thumb.item.getString("id"));
+            Main.PreviewDialog preview=a.new PreviewDialog(thumb.source,thumb.item);
+            assertEquals(0,preview.index);
+            assertEquals("2p",preview.items.get(1).getString("id"));
+            assertEquals("3v",preview.items.get(2).getString("id"));
+            assertEquals(3,a.new PreviewDialog(first,preview.items.get(3)).index);
+        }
+    }
     @Test public void exitStaysAvailableWhileSelecting()throws Exception{
         try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
             PreviewShareScreen a=controller.get();
