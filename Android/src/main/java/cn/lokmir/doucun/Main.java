@@ -354,9 +354,7 @@ public class Main extends Activity {
             ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.icon);icon.setBackground(shape(Color.BLACK,18));
             icon.setClipToOutline(true);head.addView(icon,dp(30),dp(30));
         }else if(name.equals("分享")){
-            galleryLeft=action(selecting?"全选组图":"退出",()->{
-                if(selecting)selectPhotoGroup();else onBackPressed();
-            });
+            galleryLeft=action("退出",this::onBackPressed);
             head.addView(galleryLeft);
         }else head.addView(action("‹ 返回",this::onBackPressed));
         TextView title=label(top?"  DouCun":name,18,ink,true);
@@ -374,7 +372,7 @@ public class Main extends Activity {
             head.addView(settings,dp(46),dp(46));
         }
         else if(name.equals("分享")){
-            modeButton=action(selecting?"清空选择":"选择",this::toggleSelectionMode);
+            modeButton=action(selecting?"取消":"选择",this::toggleSelectionMode);
             head.addView(modeButton);
         }
         else head.addView(action("完成",()->show("主页")));
@@ -399,7 +397,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.1.8  ·  Build 56\n版权所有@lokmir");break;
+                centered("DouCun Android 2.1.9  ·  Build 57\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -1094,37 +1092,12 @@ public class Main extends Activity {
         selected.clear();queue.clear();
         show("分享");
     }
-    void selectPhotoGroup(){
-        if(preparingShare||movieShare!=null||awaiting)return;
-        Uri anchor=null;
-        for(Map.Entry<Uri,JSONObject> entry:selected.entrySet()){
-            if(!entry.getValue().optBoolean("video"))anchor=entry.getKey();
-        }
-        if(anchor==null){toast("请先勾选组图中的一张图片");return;}
-        JSONArray groups=db.array("recent");
-        for(int i=0;i<groups.length();i++){
-            JSONArray items=groups.optJSONObject(i).optJSONArray("items");
-            LinkedHashMap<Uri,JSONObject> photos=new LinkedHashMap<>();
-            for(int j=0;j<items.length();j++){
-                JSONObject item=items.optJSONObject(j);
-                if(!item.optBoolean("video")&&!expired(item)&&!item.optString("uri").isEmpty())
-                    photos.put(Uri.parse(item.optString("uri")),item);
-            }
-            if(!photos.containsKey(anchor))continue;
-            selected.keySet().removeAll(photos.keySet());
-            selected.putAll(photos);
-            mark();
-            return;
-        }
-        toast("图片已过期，请重新选择");
-    }
     void toggleSelectionMode(){
         if(preparingShare||movieShare!=null||awaiting)return;
         ((GalleryScroll)body.getParent()).resetSwipe();
         selecting=!selecting;
         selected.clear();queue.clear();
-        galleryLeft.setText(selecting?"全选组图":"退出");
-        modeButton.setText(selecting?"清空选择":"选择");
+        modeButton.setText(selecting?"取消":"选择");
         galleryFooter.setVisibility(selecting?View.VISIBLE:View.GONE);
         body.setPadding(body.getPaddingLeft(),body.getPaddingTop(),body.getPaddingRight(),
                 selecting?galleryFooter.getHeight()+dp(8):dp(24));
@@ -1706,7 +1679,6 @@ public class Main extends Activity {
         void shareCurrent(){
             if(settling||dragging||vertical||preparingShare||movieShare!=null||awaiting)return;
             JSONObject current=items.get(index);
-            if(!current.optBoolean("video"))return;
             int token=generation;
             Uri source=Uri.parse(current.optString("uri"));
             if(controls!=null)controls.hide();
@@ -1780,12 +1752,10 @@ public class Main extends Activity {
                     }catch(Exception e){runOnUiThread(()->{if(token==generation)toast("文件不可用，请重新下载");});}
                 });
             }
-            if(item.optBoolean("video")){
-                TextView share=action("分享",this::shareCurrent);
-                share.setTextColor(Color.WHITE);share.setBackground(shape(0x99000000,18));
-                FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(76),dp(44),Gravity.START|Gravity.TOP);
-                left.setMargins(dp(14),dp(42),0,0);content.addView(share,left);
-            }
+            TextView share=action("分享",this::shareCurrent);
+            share.setTextColor(Color.WHITE);share.setBackground(shape(0x99000000,18));
+            FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(dp(76),dp(44),Gravity.START|Gravity.TOP);
+            left.setMargins(dp(14),dp(42),0,0);content.addView(share,left);
             TextView close=action("退出预览",this::dismiss);close.setTextColor(Color.WHITE);close.setBackground(shape(0x99000000,18));
             FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(104),dp(44),Gravity.END|Gravity.TOP);
             f.setMargins(0,dp(42),dp(14),0);content.addView(close,f);

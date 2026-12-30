@@ -23,34 +23,19 @@ public class ScreenTest {
             sent=list;snapshot=source;wechat=wx;
         }
     }
-    @Test public void selectGroupKeepsOtherPicksAndOrdersPhotosWithoutVideo()throws Exception{
+    @Test public void exitStaysAvailableWhileSelecting()throws Exception{
         try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
             PreviewShareScreen a=controller.get();
-            android.net.Uri other=android.net.Uri.parse("content://media/images/9");
-            android.net.Uri first=android.net.Uri.parse("content://media/images/1");
-            android.net.Uri second=android.net.Uri.parse("content://media/images/2");
-            a.db.record("other","1p",other,false,0,null);
-            a.db.record("other","2p",android.net.Uri.parse("content://media/images/10"),false,0,null);
-            a.db.record("album","1p",first,false,0,null);
-            a.db.record("album","2p",second,false,0,null);
-            a.db.record("album","2m",android.net.Uri.parse("content://media/video/1"),true,0,null);
-            a.db.record("album","3p",android.net.Uri.parse("doucun://expired"),false,0,null);
+            a.db.record("album","1p",android.net.Uri.parse("content://media/images/1"),false,0,null);
             a.openGallery(false);
             assertEquals("退出",a.galleryLeft.getText().toString());
             a.modeButton.performClick();
-            assertEquals("全选组图",a.galleryLeft.getText().toString());
-            a.galleryLeft.performClick();
-            assertTrue(a.selected.isEmpty());
-            GridLayout grid=((Main.GalleryScroll)a.body.getParent()).grid;
-            grid.getChildAt(4).performClick();
-            grid.getChildAt(1).performClick();
-            a.galleryLeft.performClick();
-            a.galleryLeft.performClick();
-            assertEquals(java.util.List.of(other,first,second),new java.util.ArrayList<>(a.selected.keySet()));
-            a.modeButton.performClick();
+            ((Main.GalleryScroll)a.body.getParent()).grid.getChildAt(0).performClick();
             assertEquals("退出",a.galleryLeft.getText().toString());
             a.galleryLeft.performClick();
             assertEquals("主页",a.page);
+            a.openGallery(false);
+            assertTrue(a.selected.isEmpty());
         }
     }
     @Test public void tapPreviewsUntilSelectionModeAndClearReturnsToBrowsing()throws Exception{
@@ -66,7 +51,7 @@ public class ScreenTest {
             assertEquals(2,a.previews);
             assertTrue(a.selected.isEmpty());
             a.modeButton.performClick();
-            assertEquals("清空选择",a.modeButton.getText().toString());
+            assertEquals("取消",a.modeButton.getText().toString());
             scroll.grid.getChildAt(0).performClick();
             scroll.grid.getChildAt(1).performClick();
             assertEquals(2,a.selected.size());
@@ -78,28 +63,29 @@ public class ScreenTest {
             assertEquals(3,a.previews);
         }
     }
-    @Test public void previewShareUsesOnlyVisibleVideoAndPreservesSelection()throws Exception{
+    @Test public void previewShareUsesOnlyVisibleMediaAndPreservesSelection()throws Exception{
         PreviewShareScreen screen=Robolectric.buildActivity(PreviewShareScreen.class).setup().get();
         android.net.Uri first=android.net.Uri.parse("doucun://recent/first.mp4");
-        android.net.Uri second=android.net.Uri.parse("doucun://recent/second.mp4");
+        android.net.Uri second=android.net.Uri.parse("doucun://recent/second.jpg");
         JSONObject a=new JSONObject().put("uri",first.toString()).put("video",true);
-        JSONObject b=new JSONObject().put("uri",second.toString()).put("video",true);
+        JSONObject b=new JSONObject().put("uri",second.toString()).put("video",false);
+        JSONObject motion=new JSONObject().put("uri","doucun://recent/motion.jpg").put("video",false).put("edition","live-original");
         screen.selected.put(first,a);
         Main.PreviewDialog dialog=screen.new PreviewDialog(first,a);
-        dialog.items.clear();dialog.items.add(a);dialog.items.add(b);
-        for(int i=0;i<2;i++){
+        dialog.items.clear();dialog.items.add(a);dialog.items.add(b);dialog.items.add(motion);
+        for(int i=0;i<3;i++)for(int choice=0;choice<2;choice++){
             dialog.index=i;
             dialog.shareCurrent();
             android.app.AlertDialog options=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
             assertEquals(2,options.getListView().getCount());
             assertEquals("分享源文件",options.getListView().getItemAtPosition(0));
             assertEquals("分享到微信",options.getListView().getItemAtPosition(1));
-            Shadows.shadowOf(options).clickOnItem(i);
-            android.net.Uri expected=i==0?first:second;
+            Shadows.shadowOf(options).clickOnItem(choice);
+            android.net.Uri expected=android.net.Uri.parse(dialog.items.get(i).getString("uri"));
             assertEquals(java.util.Collections.singletonList(expected),screen.sent);
             assertEquals(1,screen.snapshot.size());
             assertSame(dialog.items.get(i),screen.snapshot.get(expected));
-            assertEquals(i==1,screen.wechat);
+            assertEquals(choice==1,screen.wechat);
             assertEquals(java.util.Collections.singleton(first),screen.selected.keySet());
         }
     }
