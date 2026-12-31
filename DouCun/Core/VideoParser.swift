@@ -613,6 +613,12 @@ struct VideoAttempts {
     }
 
     mutating func refresh(_ fresh: [URL]) {
+        if kind == .image {
+            let added = fresh.filter { !tried.contains($0) && !urls.contains($0) }
+            urls = added + urls
+            if let first = added.first { preferred = first }
+            return
+        }
         // A failed page refresh must not consume the remaining transfer budget.
         let replaced = tried.last.map { !urls.contains($0) } ?? false
         urls = current(VideoDownloadPolicy.downloadURLs(fresh + urls))

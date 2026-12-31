@@ -1,4 +1,8 @@
 import SwiftUI
+
+struct PageUnavailable: LocalizedError {
+    let errorDescription: String?
+}
 @preconcurrency import WebKit
 
 struct BrowserSnapshot {
@@ -282,7 +286,15 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                         self.finishAutomatic(.success(result), token: token)
                         return
                     }
-                    if let diagnostic = result.diagnostic, !diagnostic.isEmpty { self.lastAutomaticDiagnostic = diagnostic }
+                    if let diagnostic = result.diagnostic, !diagnostic.isEmpty {
+                        self.lastAutomaticDiagnostic = diagnostic
+                        if checkIndex >= 3, diagnostic.contains("页面当前显示"),
+                           ["已删除","作品不存在","暂无权限观看","安全验证","验证码"].contains(where: diagnostic.contains) {
+                            let message = diagnostic.contains("验证") ? "请回原平台完成验证后重试。" : "作品已删除或不可访问。"
+                            self.finishAutomatic(.failure(PageUnavailable(errorDescription: message)), token: token)
+                            return
+                        }
+                    }
                 } catch is CancellationError { return }
                 catch {
                     guard self.gate.isCurrent(token) else { return }

@@ -477,6 +477,18 @@ extension RecentSavesTests {
 }
 
 final class RefreshedVideoTests: XCTestCase {
+    func testImageRefreshPreservesBudgetAndPrefersNewSignature() {
+        let old = URL(string: "https://example.org/frame.jpg?sig=old")!
+        let fresh = URL(string: "https://example.org/frame.jpg?sig=new")!
+        var plan = VideoAttempts([old], kind: .image)
+        XCTAssertEqual(plan.next(), old)
+        plan.refresh([fresh])
+        XCTAssertEqual(plan.next(), fresh)
+        for _ in 2..<VideoAttempts.limit { XCTAssertNotNil(plan.next()) }
+        plan.refresh([old])
+        XCTAssertNil(plan.next())
+    }
+
     func testSingleVideoSharesSixAttemptsAcrossRefresh() {
         let a = URL(string: "https://v3.douyinvod.com/a.mp4")!
         let b = URL(string: "https://v4.douyinvod.com/b.mp4")!

@@ -8,9 +8,9 @@
 
 ## 苹果 iOS
 
-**iOS 4.1.14（Build 98）** · 适用于 iOS / iPadOS 16 及以上
+**iOS 4.2.0（Build 99）** · 适用于 iOS / iPadOS 16 及以上
 
-[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.1.14-build98/DouCun-v98-unsigned.ipa) · [保存与权限说明](INSTALL-IPHONE.md) · [源码包与校验文件](releases/v4.1.14-build98)
+[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.2.0-build99/DouCun-v99-unsigned.ipa) · [保存与权限说明](INSTALL-IPHONE.md) · [源码包与校验文件](releases/v4.2.0-build99)
 
 ### 第一次保存到 iPhone 或 iPad
 
@@ -27,13 +27,13 @@
 - **发到微信**　预览时点「分享 → 分享到微信」，在系统面板中选微信。如果没出现联系人，可返回分享页尝试「改用兼容 MP4 分享」，或在微信聊天中点「＋ → 相册」选取已保存的文件。
 - **查看故障记录**　在「设置 → 故障记录」可分享汇总。需要自动更新时，点「选择自动导出文件夹」，选一个 iCloud 云盘文件夹。之后也能点「立即更新汇总」。
 
-**本版更新**　新增 8 页图文说明，调整了抖音和小红书的解析重试，移除了相册删图同步。此前 4.1.8 修复了斜滑退出预览时容易误翻页的问题。
+**本版更新**　点单项预览右上角「分享」制作 GIF，支持视频、实况和已缓存的 GIF。支持选择片段、速度、居中裁剪、帧率及体积上限，生成后可循环预览、保存或分享。短暂断网时等待恢复，图集地址失效时按原作品刷新未完成项。
 
 ## 安卓 Android
 
-**安卓 2.1.11（Build 59）** · 适用于 Android 10 及以上
+**安卓 2.2.0（Build 60）** · 适用于 Android 10 及以上
 
-[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v59/DouCun-Android-v59.apk) · [安卓使用说明](Android/README.md) · [校验文件](releases/android-v59/SHA256SUMS.txt)
+[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v60/DouCun-Android-v60.apk) · [安卓使用说明](Android/README.md) · [校验文件](releases/android-v60/SHA256SUMS.txt)
 
 ### 第一次保存到安卓手机
 
@@ -56,9 +56,11 @@
 - **发到微信**　点「分享到微信」后，抖存会在手机上准备兼容视频。请保持前台，直到微信打开。想保留下载文件的画质，可选「分享源文件」。多项发送失败时，可在批量分享中改为逐个发送。
 - **导出故障记录**　打开「设置 → 故障记录」，点「导出故障汇总」选择保存位置，或点「分享故障汇总」。需要持续更新时，可选择自动导出文件夹。
 
-**本版更新**　新增 8 页图文说明，调整了抖音和小红书的解析重试，移除了相册删图同步。此前 2.1.5 修复了部分动态照片在抖存预览里只显示封面的问题。
+**本版更新**　点单项预览右上角「分享」制作 GIF，支持视频、实况和已缓存的 GIF。支持选择片段、速度、居中裁剪、帧率及体积上限，生成后可循环预览、保存或分享。短暂断网时等待恢复，图集地址失效时按原作品刷新未完成项。
 
 ## 预览与分享
+
+**制作 GIF**　预览视频或实况时点「分享 → 制作 GIF 动图」。视频默认选择播放位置附近 3 秒，实况默认取完整动态片段，单次最长 15 秒。已有缓存 GIF 可选「压缩 GIF」。微信表情模式以 1 MB 为上限，高清模式可选 5、10 或 20 MB。抖存会自动调整尺寸和帧率。微信能否接收或收藏以客户端实际结果为准。
 
 以下操作适用于苹果和安卓。**点缩略图直接预览，点「最近保存」标题打开全部记录。**
 

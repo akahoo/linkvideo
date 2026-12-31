@@ -824,7 +824,7 @@ final class VideoStore: ObservableObject {
                     try Task.checkCancellation()
                     if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                     if case DouCunError.unsafeURL = error { throw error }
-                    if index + 1 == pages.count { throw error }
+                    if error is PageUnavailable || index + 1 == pages.count { throw error }
                 }
             }
             guard let result = snapshot else { throw DouCunError.noVideo }
@@ -840,7 +840,7 @@ final class VideoStore: ObservableObject {
         } catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch {
-            guard let (fallback, fallbackPage) = initialPhotos else { throw error }
+            guard !(error is PageUnavailable), let (fallback, fallbackPage) = initialPhotos else { throw error }
             try Task.checkCancellation()
             try applyMedia(fallback.candidates, page: fallbackPage, title: fallback.title, diagnostic: fallback.diagnostic)
             motionInspectionIncomplete = preferLive
@@ -948,6 +948,9 @@ final class VideoStore: ObservableObject {
         SaveFeedback.shared.begin()
         downloader.report = { SaveFeedback.shared.rate($0, fraction: $1) }
         busy = true; isResolving = false; resavePrompt = nil; needsPhotosPermission = false
+        pausedForSpace = false
+        renewedAlbum = nil
+        checkedAlbum = false
         pauseRequested = false; waitingToResume = false; userPaused = false; operationCancelled = false
         stage = .ready
         beginBackgroundExecution()
@@ -977,7 +980,7 @@ final class VideoStore: ObservableObject {
         waitingToResume = interrupted
         if interrupted {
             stage = .paused
-            notify(userPaused ? "已暂停，进度已保留；点“继续保存”后恢复。" : "后台保存已暂停，进度已保留；系统安排或回到 App 后继续。")
+            notify(pausedForSpace ? "空间不足，已保留进度。请清理存储空间后点“继续保存”。" : userPaused ? "已暂停，进度已保留；点“继续保存”后恢复。" : "后台保存已暂停，进度已保留；系统安排或回到 App 后继续。")
         } else {
             pendingSave = nil; persistPendingSave()
             userPaused = false
@@ -1104,6 +1107,35 @@ final class VideoStore: ObservableObject {
         }
     }
 
+    private var pausedForSpace = false
+    private var renewedAlbum: BrowserSnapshot?
+    private var checkedAlbum = false
+
+    private func pauseForSpace() {
+        pausedForSpace = true
+        pauseRequested = true
+        userPaused = true
+    }
+
+    private func awaitConnection(_ error: Error) async throws {
+        guard let code = (error as? URLError)?.code,
+              [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed].contains(code) else { return }
+        let monitor = NWPathMonitor()
+        monitor.start(queue: DispatchQueue.global(qos: .utility))
+        defer { monitor.cancel() }
+        for tick in 0..<120 {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            if monitor.currentPath.status == .satisfied { return }
+            if tick == 0 {
+                batchProgress = "网络已断开，正在等待恢复…"
+                SaveFeedback.shared.change(.downloading, item: batchProgress)
+            }
+        }
+        pauseRequested = true
+        userPaused = true
+        throw CancellationError()
+    }
+
     private func performSaveBatch(_ selected: [VideoCandidate], force: Bool) async throws {
         checkpoint(selected, force: force)
         if applicationIsActive {
@@ -1120,6 +1152,10 @@ final class VideoStore: ObservableObject {
             let key = itemKey(candidate)
             guard !key.isEmpty else { throw MediaOperationError(message: "无法建立作品保存标识，已停止，避免误保存或重复。") }
             if !force && isFullySaved(candidate) { skippedThisOperation += 1; markProcessed(key); continue }
+            if let free = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity, free < 8 * 1024 * 1024 {
+                pauseForSpace()
+                return
+            }
             failedItems[key] = nil
             forcedRetryKeys.remove(key)
             batchProgress = selected.count > 1 ? "第 \(index + 1) / \(selected.count) 项"
@@ -1333,6 +1369,10 @@ final class VideoStore: ObservableObject {
                 }
             }
         } catch {
+            if (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == NSFileWriteOutOfSpaceError {
+                pauseForSpace()
+                throw CancellationError()
+            }
             throw MediaOperationError(message: "无法存入 App，请检查剩余空间或调高「最近保存」的缓存上限后重试。")
         }
     }
@@ -1349,7 +1389,7 @@ final class VideoStore: ObservableObject {
                 return try await downloadValidated(VideoCandidate(
                     url: paired, source: "Live Photo 配对视频", kind: .video,
                     alternativeURLs: Array(candidate.pairedVideoURLs.dropFirst())
-                ))
+                ), parent: candidate)
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
             catch { downloadError = error }
@@ -1410,7 +1450,7 @@ final class VideoStore: ObservableObject {
         guard !protected, playable, !tracks.isEmpty else { throw DouCunError.invalidDownload }
     }
 
-    private func downloadValidated(_ candidate: VideoCandidate, prefetched: Bool = false) async throws -> TemporaryMedia {
+    private func downloadValidated(_ candidate: VideoCandidate, prefetched: Bool = false, parent: VideoCandidate? = nil) async throws -> TemporaryMedia {
         stage = .downloading
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--test-live-scenario") {
@@ -1422,7 +1462,7 @@ final class VideoStore: ObservableObject {
         guard !urls.isEmpty else {
             throw MediaOperationError(message: "目前只取得带水印的视频接口，暂未取得可用的普通播放版本。请打开作品页后重新检测。")
         }
-        let single = candidate.kind == .video && candidate.albumIndex == nil
+        let single = parent == nil && candidate.kind == .video && candidate.albumIndex == nil
         var plan = VideoAttempts(urls, kind: candidate.kind, prefetched: prefetched)
         let available = candidate.kind == .video ? VideoDownloadPolicy.current(urls) : urls
         if available.isEmpty {
@@ -1439,6 +1479,31 @@ final class VideoStore: ObservableObject {
         var dns = DNSRecovery()
         while !plan.exhausted {
             let priorRefreshCount = refreshCount
+            if !single, refreshCount == 0, refreshReason != nil || !plan.hasCurrent,
+               let id = currentWorkID, let page = pageURL, AlbumSavePolicy.workID(from: page) == id,
+               applicationIsActive, !scheduledBackgroundWork, let browser = recoveryBrowser {
+                refreshCount = 1
+                let original = parent ?? candidate
+                let key = itemKey(original)
+                if !checkedAlbum {
+                    checkedAlbum = true
+                    batchProgress = "正在刷新图集未完成项…"
+                    usedAutomaticWeb = true
+                    let snapshot = try? await browser.resolveAutomatically(page, revision: cookieRevision)
+                    try Task.checkCancellation()
+                    if let snapshot, AlbumSavePolicy.workID(from: snapshot.page) == id { renewedAlbum = snapshot }
+                }
+                if let snapshot = renewedAlbum, !key.isEmpty,
+                   let match = snapshot.candidates.first(where: {
+                       ($0.imageIndex != nil || $0.albumIndex != nil) && $0.kind == original.kind &&
+                       AlbumSavePolicy.itemKey(workID: id, candidate: $0) == key
+                   }) {
+                    let fresh = parent == nil ? match.urls : match.pairedVideoURLs
+                    plan.refresh(fresh)
+                    referer = snapshot.page
+                    transferCookies = snapshot.cookies
+                }
+            }
             if single, refreshCount < 2,
                let rejection = refreshReason ?? (plan.hasCurrent ? nil : "视频地址已过期"),
                albumCandidates.count == 1, albumCandidates.first?.id == candidate.id,
@@ -1481,7 +1546,8 @@ final class VideoStore: ObservableObject {
             }
             let label = candidate.kind == .image ? "图片" : "视频"
             if single || plan.tried.count > 1 {
-                batchProgress = plan.progressText
+                let slot = parent?.imageIndex ?? candidate.imageIndex ?? candidate.albumIndex
+                batchProgress = (slot.map { "第 \($0) 项 · " } ?? "") + (parent == nil ? plan.progressText : plan.progressText.replacingOccurrences(of: "视频", with: "动态片段"))
                 SaveFeedback.shared.change(.downloading, item: batchProgress)
             }
             try Task.checkCancellation()
@@ -1539,6 +1605,11 @@ final class VideoStore: ObservableObject {
                 }
                 if case DouCunError.tooLarge = error { throw error }
                 if case DouCunError.imageTooLarge = error { throw error }
+                if (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == NSFileWriteOutOfSpaceError {
+                    pauseForSpace()
+                    throw CancellationError()
+                }
+                try await awaitConnection(error)
                 _ = dns.advance(error, enabled: true)
                 if let refusal = error as? MediaRedirectError {
                     if refusal.reason == .untrustedDestination {

@@ -521,6 +521,7 @@ struct RecentVideoPreview: View {
     @State private var shareOptions = false
     @State private var shareTask: Task<Void, Never>?
     @State private var previewBatch: OriginalBatch?
+    @State private var gifInput: GIFInput?
     @State private var shareFolder: URL?
     @State private var shareFailure: String?
 
@@ -623,6 +624,18 @@ struct RecentVideoPreview: View {
                     .confirmationDialog("", isPresented: $shareOptions, titleVisibility: .hidden) {
                         Button("分享源文件") { shareCurrent(.files) }
                         Button("分享到微信") { shareCurrent(.media) }
+                        if let player, let asset = player.currentItem?.asset {
+                            Button("制作 GIF 动图") {
+                                player.pause()
+                                pausedByUser = true
+                                gifInput = GIFInput(asset: asset, gif: nil, position: entry.isMotionPhoto ? nil : player.currentTime().seconds)
+                            }
+                        } else if entry.cache?.primary.ext.lowercased() == "gif", frames != nil {
+                            Button("压缩 GIF") {
+                                guard let file = RecentMediaCache.local.resolve(entry.cache) else { shareFailure = "缓存已过期"; return }
+                                gifInput = GIFInput(asset: nil, gif: file, position: nil)
+                            }
+                        }
                         Button("取消", role: .cancel) {}
                     }
             }
@@ -655,6 +668,7 @@ struct RecentVideoPreview: View {
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
+        .sheet(item: $gifInput) { GIFEditor(input: $0) }
         .sheet(item: $previewBatch, onDismiss: {
             if let shareFolder { ShareStorage.retire(shareFolder) }
             shareFolder = nil
@@ -1850,4 +1864,233 @@ private struct OriginalActivity: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct GIFInput: Identifiable {
+    let id = UUID()
+    let asset: AVAsset?
+    let gif: URL?
+    let position: Double?
+}
+
+private struct GIFOptions: Equatable {
+    var start = 0.0
+    var end = 0.0
+    var rate = 1.0
+    var aspect = 0.0
+    var fps = 0
+    var limit = 1
+}
+
+private struct GIFResult {
+    let url: URL
+    let frames: PreviewFrames
+    let poster: UIImage
+    let summary: String
+}
+
+private actor GIFRenderer {
+    private var generator: AVAssetImageGenerator?
+    private var source: CGImageSource?
+    private var ends = [Double]()
+    private let failure = MediaOperationError(message: "无法生成动图，请缩短片段或调整体积上限。")
+
+    func prepare(_ input: GIFInput) async throws -> Double {
+        if let asset = input.asset {
+            let seconds = try await asset.load(.duration).seconds
+            guard seconds.isFinite, seconds >= 0.1 else { throw failure }
+            let reader = AVAssetImageGenerator(asset: asset)
+            reader.appliesPreferredTrackTransform = true
+            reader.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)
+            reader.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
+            generator = reader
+            return seconds
+        }
+        guard let url = input.gif, let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              (2...3000).contains(CGImageSourceGetCount(src)) else { throw failure }
+        source = src
+        ends = []
+        for i in 0..<CGImageSourceGetCount(src) {
+            let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+            let meta = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let delay = (meta?[kCGImagePropertyGIFUnclampedDelayTime] ?? meta?[kCGImagePropertyGIFDelayTime]) as? Double
+            ends.append((ends.last ?? 0) + max(0.02, delay ?? 0.1))
+        }
+        guard let last = ends.last, last.isFinite, last >= 0.1 else { throw failure }
+        return last
+    }
+
+    func render(_ options: GIFOptions, folder: URL) throws -> GIFResult {
+        let cap = options.limit * 1_000_000
+        var edge = options.limit == 1 ? 480 : 960
+        var hz = options.fps == 0 ? (options.limit == 1 ? 15 : 24) : options.fps
+        let duration = options.end - options.start
+        guard duration > 0, duration <= 15.001 else { throw failure }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for pass in 0..<10 {
+            try Task.checkCancellation()
+            let count = min(300, max(2, Int((duration * Double(hz) / options.rate).rounded())))
+            let delay = max(0.02, (duration * 100 / Double(count) / options.rate).rounded() / 100)
+            let url = folder.appendingPathComponent(UUID().uuidString + ".gif")
+            var keep = false
+            defer { if !keep { try? FileManager.default.removeItem(at: url) } }
+            guard let writer = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else { throw failure }
+            CGImageDestinationSetProperties(writer, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+            generator?.maximumSize = CGSize(width: edge, height: edge)
+            var poster: CGImage?
+            for i in 0..<count {
+                try Task.checkCancellation()
+                try autoreleasepool {
+                    let t = options.start + duration * Double(i) / Double(count)
+                    var frame: CGImage
+                    if let generator {
+                        frame = try generator.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil)
+                    } else if let source, let index = ends.firstIndex(where: { $0 > t }),
+                              let image = CGImageSourceCreateThumbnailAtIndex(source, index, [
+                                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                kCGImageSourceThumbnailMaxPixelSize: edge] as CFDictionary) {
+                        frame = image
+                    } else { throw failure }
+                    if options.aspect > 0 {
+                        let w = Double(frame.width), h = Double(frame.height)
+                        let cw = min(w,h * options.aspect), ch = min(h,w / options.aspect)
+                        guard let crop = frame.cropping(to: CGRect(x: (w-cw)/2, y: (h-ch)/2, width: cw, height: ch)) else { throw failure }
+                        frame = crop
+                    }
+                    if i == 0 { poster = frame }
+                    CGImageDestinationAddImage(writer, frame, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
+                }
+            }
+            guard CGImageDestinationFinalize(writer), let poster,
+                  let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw failure }
+            if bytes <= cap, let frames = PreviewFrames(url) {
+                keep = true
+                let label = String(format: "%d × %d · %.1f fps · %d KB", poster.width, poster.height, 1/delay, (bytes+999)/1000)
+                return GIFResult(url: url, frames: frames, poster: UIImage(cgImage: poster), summary: label)
+            }
+            edge = max(48, edge * 3 / 4)
+            if pass % 2 == 1 { hz = max(6,hz*3/4) }
+        }
+        throw failure
+    }
+}
+
+private struct GIFShare: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct GIFEditor: View {
+    let input: GIFInput
+    @Environment(\.dismiss) private var dismiss
+    @State private var renderer = GIFRenderer()
+    @State private var options = GIFOptions()
+    @State private var length = 0.0
+    @State private var result: GIFResult?
+    @State private var notice = ""
+    @State private var sharing = false
+    @State private var saving = false
+    private var folder: URL { ShareStorage.root.appendingPathComponent(input.id.uuidString) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if let result {
+                        AnimatedPreview(frames: result.frames, poster: result.poster, active: !sharing)
+                            .frame(height: 218).id(result.url)
+                        Text(result.summary).font(.footnote.monospacedDigit())
+                    } else if notice.isEmpty {
+                        ProgressView("正在优化动图…").frame(height: 160)
+                    }
+                    if !notice.isEmpty { Text(notice).font(.callout) }
+                }
+                if length >= 0.1 {
+                    controls
+                    Section {
+                        Button("保存到相册") { if let result { save(result.url) } }
+                        Button("分享到微信") { sharing = true }
+                    }.disabled(result == nil)
+                }
+            }
+            .disabled(saving)
+            .navigationTitle(input.gif == nil ? "制作 GIF 动图" : "压缩 GIF")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("关闭") { dismiss() }.disabled(saving) }
+            .sheet(isPresented: $sharing) { if let result { GIFShare(url: result.url) } }
+            .task {
+                do {
+                    length = try await renderer.prepare(input)
+                    let span = input.position == nil ? 15.0 : 3.0
+                    let position = input.position ?? 0
+                    options.start = max(0, min(length - span, position.isFinite ? position - span/2 : 0))
+                    options.end = min(length, options.start + span)
+                } catch { notice = "无法读取动态片段，请重新下载。" }
+            }
+            .task(id: options) {
+                let request = options
+                guard request.end > request.start else { return }
+                if let old = result { try? FileManager.default.removeItem(at: old.url) }
+                result = nil
+                notice = ""
+                do {
+                    try await Task.sleep(nanoseconds: 320_000_000)
+                    let output = try await renderer.render(request, folder: folder)
+                    try Task.checkCancellation()
+                    result = output
+                } catch { if !Task.isCancelled { notice = error.localizedDescription } }
+            }
+            .onDisappear { ShareStorage.retire(folder) }
+        }.interactiveDismissDisabled(saving)
+    }
+
+    @ViewBuilder private var controls: some View {
+        Section("片段 · 最长 15 秒") {
+            Text(String(format: "起点 %.2f 秒　终点 %.2f 秒", options.start, options.end)).monospacedDigit()
+            Slider(value: Binding(get: { options.start }, set: { t in
+                options.start = t
+                options.end = min(length, t+15, max(t+0.1,options.end))
+            }), in: 0...max(0.001,length-0.1)).accessibilityLabel("起点")
+            Slider(value: Binding(get: { options.end }, set: { t in
+                options.end = min(length, options.start+15, max(options.start+0.1,t))
+            }), in: 0...length).accessibilityLabel("终点")
+        }
+        Section {
+            Picker("输出用途", selection: $options.limit) {
+                Text("微信表情 · 1 MB").tag(1)
+                ForEach([5,10,20], id: \.self) { Text("高清 · \($0) MB").tag($0) }
+            }
+            Picker("播放速度", selection: $options.rate) {
+                ForEach([0.5,1.0,1.5,2.0], id: \.self) { Text(String(format: "%.1f×",$0)).tag($0) }
+            }
+            Picker("画面比例", selection: $options.aspect) {
+                Text("原比例").tag(0.0)
+                Text("居中 1:1").tag(1.0)
+                Text("居中 4:3").tag(4.0/3)
+                Text("居中 16:9").tag(16.0/9)
+            }
+            Picker("目标帧率", selection: $options.fps) {
+                Text("自动").tag(0)
+                ForEach([10,15,20,30], id: \.self) { Text("\($0) fps").tag($0) }
+            }
+        } footer: { Text("按体积上限自动调整尺寸和帧率。微信能否收藏以实际接收为准。") }
+    }
+
+    private func save(_ url: URL) {
+        saving = true
+        Task {
+            defer { saving = false }
+            let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard access == .authorized || access == .limited else { notice = "请允许抖存添加照片。"; return }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+                }
+                notice = "GIF 已保存到相册"
+            } catch { notice = error.localizedDescription }
+        }
+    }
 }
