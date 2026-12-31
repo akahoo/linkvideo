@@ -17,6 +17,13 @@ public class ScreenTest {
         int reloads;
         @Override void browse(String link,String probe){reloads++;}
     }
+    @Test public void gifFallbackStaysInClip(){
+        for(int t:new int[]{11940,13000,14289}){
+            int[] picks=GifEditor.sampleTimes(t,11940,14290);
+            assertEquals(t,picks[0]);
+            for(int sample:picks)assertTrue(sample>=11940&&sample<14290);
+        }
+    }
     @Test public void terminalPageDoesNotScheduleRetry(){
         RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
         String link="https://www.douyin.com/video/7345678901234567890";

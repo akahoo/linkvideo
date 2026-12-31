@@ -425,7 +425,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.2.0  ·  Build 60\n版权所有@lokmir");break;
+                centered("DouCun Android 2.2.1  ·  Build 61\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
