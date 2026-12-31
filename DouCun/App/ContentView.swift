@@ -164,7 +164,7 @@ struct ContentView: View {
                     openSharing()
                 } else { resumeDownloads() }
             }) { item in
-                RecentVideoPreview(entry: item, entries: store.recent.entries) {
+                RecentVideoPreview(entry: item, entries: store.recent.entries, journal: store.journal) {
                     openRecentAfterPreview = true
                 }
             }
@@ -347,9 +347,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.2.0 · Build 99.1 · 兼容版")
+                            Text("DouCun 4.2.1 · Build 100.1 · 兼容版")
 #else
-                            Text("DouCun 4.2.0 · Build 99")
+                            Text("DouCun 4.2.1 · Build 100")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)

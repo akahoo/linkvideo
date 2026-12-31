@@ -94,8 +94,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -236,8 +236,8 @@
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "com.personal.LinkVideo";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"INFOPLIST_FILE" = "DouCun/Resources/Info.plist";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"GENERATE_INFOPLIST_FILE" = "NO";
@@ -694,8 +694,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -721,8 +721,8 @@
 				"CODE_SIGN_STYLE" = "Automatic";
 				"CODE_SIGN_ENTITLEMENTS" = "ShareExtension/Share.entitlements";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "ShareExtension/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
@@ -834,8 +834,8 @@
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "LiveWidget/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.1";
@@ -860,8 +860,8 @@
 				"APPLICATION_EXTENSION_API_ONLY" = "YES";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"DEVELOPMENT_TEAM" = "";
-				"CURRENT_PROJECT_VERSION" = "99";
-				"MARKETING_VERSION" = "4.2.0";
+				"CURRENT_PROJECT_VERSION" = "100";
+				"MARKETING_VERSION" = "4.2.1";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"INFOPLIST_FILE" = "LiveWidget/Info.plist";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "16.1";
