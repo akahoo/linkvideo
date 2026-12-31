@@ -17,6 +17,17 @@ public class ScreenTest {
         int reloads;
         @Override void browse(String link,String probe){reloads++;}
     }
+    @Test public void terminalPageDoesNotScheduleRetry(){
+        RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
+        String link="https://www.douyin.com/video/7345678901234567890";
+        a.expected=Parser.work(link);a.source=link;a.original=link;a.loading=true;a.resumed=true;a.pageAttempts=1;
+        a.finishPage(link,"","页面当前显示：作品已删除");
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(1600,java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals(0,a.reloads);assertFalse(a.loading);
+        assertTrue(Transfer.storageFull(new java.io.IOException(new java.io.IOException("ENOSPC"))));
+        assertFalse(Transfer.storageFull(new java.io.IOException("HTTP 403")));
+        assertEquals(1000000,GifEditor.limits[0]);
+    }
     @Test public void guideAndRetryPolicy(){
         RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
         a.show("设置");

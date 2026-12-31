@@ -381,7 +381,7 @@
   const candidates = [...unindexedVideos.slice(0, Math.max(0, MAX_TOTAL - photos.length)), ...photos].slice(0, MAX_TOTAL);
   // Only visible body text can establish a visible failure, never script/JSON content.
   const visible = typeof document.body?.innerText === 'string' ? document.body.innerText.slice(0, 200000) : '';
-  const visibleMessages = ['抱歉出错了', '请尝试在抖音内观看', '请尝试在抖音中打开', '该作品已删除', '作品已删除', '作品不存在', '视频已删除', '暂时无法观看', '暂无权限观看'];
+  const visibleMessages = ['抱歉出错了', '请尝试在抖音内观看', '请尝试在抖音中打开', '该作品已删除', '作品已删除', '作品不存在', '视频已删除', '暂时无法观看', '暂无权限观看', '请完成安全验证', '请完成验证码'];
   const observed = visibleMessages.filter(message => visible.includes(message));
   let diagnostic;
   missingLiveSlots = missingLiveSlots.filter(position => !photos.some(item => item.kind === 'image' && item.imageIndex === position && item.pairedVideoURLs?.length));

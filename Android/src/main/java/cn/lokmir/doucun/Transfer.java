@@ -14,6 +14,26 @@ import org.json.*;
 public class Transfer extends Service {
     static volatile boolean busy,stop,discard,refreshVideo;
     boolean redirectIssue;
+    static volatile boolean refreshAlbum;
+    boolean offline(){
+        try{
+            android.net.ConnectivityManager manager=getSystemService(android.net.ConnectivityManager.class);
+            return manager!=null&&manager.getActiveNetwork()==null;
+        }catch(RuntimeException unavailable){return false;}
+    }
+    void awaitNetwork()throws InterruptedException{
+        if(!offline())return;
+        status="网络已断开，等待恢复 · "+number+"/"+total;refresh();
+        for(int tick=0;tick<120&&!stop&&offline();tick++)Thread.sleep(500);
+        if(offline()&&!stop){stop=true;refreshAlbum=refreshVideo=false;}
+    }
+    static boolean storageFull(Throwable error){
+        for(Throwable t=error;t!=null;t=t.getCause()){
+            String s=String.valueOf(t.getMessage());
+            if(s.contains("ENOSPC")||s.contains("No space left"))return true;
+        }
+        return false;
+    }
     static String pageReport="";
     final FailureTrace trace=new FailureTrace();
     int separateMotion,exported,exportFailures;
@@ -72,7 +92,7 @@ public class Transfer extends Service {
         if(busy||plan.length()==0)return;
         all=plan;plan=Tasks.select(all,only);
         if(plan.length()==0)return;
-        discard=false;refreshVideo=false;videoAttempts=used;
+        discard=false;refreshVideo=false;refreshAlbum=false;videoAttempts=used;
         busy=true;stop=false;pending=plan;work=key;agent=ua;referer=page;status="正在准备下载";
         new Store(a).checkpoint(all,key,page,"running",original);
         Intent i=new Intent(a,Transfer.class);
@@ -134,7 +154,14 @@ public class Transfer extends Service {
                 }catch(Exception e){
                     if(stop)break;
                     ahead.slowDown();bad++;
-                    refreshVideo=redirectIssue&&videoAttempts<Parser.MAX_ATTEMPTS&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
+                    if(storageFull(e)||(getFilesDir().getUsableSpace()>0&&getFilesDir().getUsableSpace()<8L*1024*1024)){
+                        error="存储空间不足，请清理后继续";stop=true;refreshAlbum=refreshVideo=false;break;
+                    }
+                    if(redirectIssue&&!task.optBoolean("standalone")&&!task.optBoolean("retriedAlbum")
+                            &&!work.isEmpty()&&work.equals(Parser.work(referer))){
+                        try{task.put("retriedAlbum",true);refreshAlbum=true;}catch(JSONException ignored){}
+                    }
+                    refreshVideo=refreshAlbum||redirectIssue&&videoAttempts<Parser.MAX_ATTEMPTS&&!(e instanceof CacheProblem)&&all.length()==1&&task.optBoolean("standalone")&&!task.optBoolean("renewed")
                         &&!work.isEmpty()&&work.equals(Parser.work(referer));
                     error=e instanceof UnknownHostException?"DNS 解析失败":e instanceof Problem?e.getMessage():"网络或存储异常（"+e.getClass().getSimpleName()+"）";
                     if(fileAttempts>=Parser.MAX_ATTEMPTS)error="已尝试 "+Parser.MAX_ATTEMPTS+" 次，停止重试 · "+error;
@@ -309,7 +336,8 @@ public class Transfer extends Service {
                     if(db!=null&&db.on("logs"))trace.failed(fileAttempts,entry,e,SystemClock.elapsedRealtime()-startedAt,tmp.length());
                     error=e;
                     if(ahead!=null)ahead.slowDown();
-                    if(validated||e instanceof SizeProblem||stop)throw e;
+                    if(validated||e instanceof SizeProblem||stop||storageFull(e))throw e;
+                    if(e instanceof IOException&&!(e instanceof Problem))awaitNetwork();
                 }
             }
             throw error;
@@ -479,7 +507,7 @@ public class Transfer extends Service {
                     }
                     raw=next;continue;
                 }
-                if(video&&(code==403||code==410))redirectIssue=true;
+                if(!speculative&&(code==403||code==410))redirectIssue=true;
                 if(code==429||code>=500)throw new IOException("服务暂不可用");
                 boolean append=resume&&code==206;
                 long len=h.getContentLengthLong();

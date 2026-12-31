@@ -170,7 +170,7 @@ public class Main extends Activity {
         queuedPage=false;queueStatus();
         if(downloads.count()>0)host.post(this::drain);
     }
-    boolean autoRenew;
+    boolean autoRenew,albumRecovery;
     JSONArray replacement(JSONObject response,JSONArray tasks){
         if(response.optBoolean("hasStructuredAlbum")||response.optBoolean("hasStructuredImages"))return new JSONArray();
         try{return Parser.renewedVideo(db.p.getString("work",""),response.optString("page"),db.array("todo"),tasks);}
@@ -195,9 +195,9 @@ public class Main extends Activity {
         if(loading)return;
         if(Transfer.refreshVideo&&resumed&&pending()){
             Transfer.refreshVideo=false;
-            autoRenew=true;refreshing=true;wasBusy=false;
+            albumRecovery=Transfer.refreshAlbum;autoRenew=!albumRecovery;Transfer.refreshAlbum=false;refreshing=true;wasBusy=false;
             resolvePage(db.p.getString("source",""),false);
-            if(loading)resolving("正在重新获取视频地址   取消");
+            if(loading)resolving("正在刷新未完成项地址   取消");
             return;
         }
         if(wasBusy){
@@ -425,7 +425,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.1.11  ·  Build 59\n版权所有@lokmir");break;
+                centered("DouCun Android 2.2.0  ·  Build 60\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -505,7 +505,7 @@ public class Main extends Activity {
     void progressAction(){
         if(Transfer.busy){controls();return;}
         if(loading){
-            closeWeb();autoRenew=false;refreshing=false;
+            closeWeb();albumRecovery=false;autoRenew=false;refreshing=false;
             displayStatus("已取消");finishPageTask(false);return;
         }
         if(failed){
@@ -954,14 +954,17 @@ public class Main extends Activity {
             refreshing=false;
             JSONArray old=db.array("todo");
             String work=db.p.getString("work","");
-            if(!key.isEmpty()&&!work.equals(key)){failure("作品编号发生变化");return;}
+            if((albumRecovery||!key.isEmpty())&&!work.equals(key)){failure("作品编号发生变化");return;}
             JSONArray renewed=new JSONArray();
             for(int i=0;i<old.length();i++){
                 JSONObject item=old.optJSONObject(i);
                 JSONObject fresh=Tasks.select(tasks,item.optString("id")).optJSONObject(0);
+                if(albumRecovery&&fresh!=null){
+                    try{fresh.put("retriedAlbum",true);}catch(JSONException invalid){failure("刷新失败");return;}
+                }
                 renewed.put(fresh==null?item:fresh);
             }
-            start(renewed,work,PublicPage.MOBILE,url);return;
+            albumRecovery=false;start(renewed,work,PublicPage.MOBILE,url);return;
         }
         prepare(tasks,key.isEmpty()?Integer.toHexString(lastClip.hashCode()):key,PublicPage.MOBILE,url);
     }
@@ -970,6 +973,9 @@ public class Main extends Activity {
     void finishPage(String url,String probe,String message){
         String target=!expected.isEmpty()&&expected.equals(Parser.work(source))?source:url;
         String next=Parser.xhs(target)?target:Parser.inspectionPage(target);
+        if(message.contains("已删除")||message.contains("作品不存在")||message.contains("暂无权限观看")||message.contains("安全验证")||message.contains("验证码")){
+            autoRenew=false;failure(message.contains("验证")?"请回原平台完成验证":"作品已删除或不可访问");return;
+        }
         if(pageAttempts<PAGE_LIMIT&&resumed&&next!=null&&Parser.allowed(next,false)&&Parser.work(next).equals(expected)){
             int token=++epoch;
             resolving("正在等待重新解析 "+(pageAttempts+1)+"/"+PAGE_LIMIT+"   取消");
@@ -1012,7 +1018,7 @@ public class Main extends Activity {
                     return;
                 }
                 if(tasks.length()==0&&!r.optBoolean("workResponsePending")&&round>=3&&hint.contains("页面当前显示")){
-                    finishPage(url,script,"抖音或小红书网页未提供可保存的媒体");return;
+                    finishPage(url,script,hint);return;
                 }
             }catch(Exception ignored){}
             String last=confirmed;
@@ -1025,7 +1031,7 @@ public class Main extends Activity {
     }
     void failure(String reason){
         boolean renewing=autoRenew;
-        closeWeb();autoRenew=false;refreshing=false;failed=true;
+        closeWeb();albumRecovery=false;autoRenew=false;refreshing=false;failed=true;
         db.fail((Parser.xhs(source)?"小红书 · ":"抖音 · ")+(renewing?"视频下载失败后自动刷新 · ":"")+route+" · 初始 HTTP "+(httpStatus==0?"无响应":httpStatus)+" · "+reason+" · 网页轮次 "+pageAttempts+pageTrace.summary(),source,original);
         if(renewing&&Transfer.videoAttempts>0&&Transfer.videoAttempts<Parser.MAX_ATTEMPTS&&!Transfer.stop){
             JSONArray old=db.array("todo");
@@ -1765,9 +1771,19 @@ public class Main extends Activity {
             int token=generation;
             Uri source=Uri.parse(current.optString("uri"));
             if(controls!=null)controls.hide();
-            dialog("分享").setItems(new String[]{"分享源文件","分享到微信"},(d,choice)->{
+            File local=media.find(current,System.currentTimeMillis());
+            boolean gif=local!=null&&local.getName().endsWith(".gif");
+            boolean editable=gif||player!=null;
+            String[] options=editable?new String[]{"分享源文件","分享到微信",gif?"压缩 GIF":"制作 GIF 动图"}:new String[]{"分享源文件","分享到微信"};
+            dialog("分享").setItems(options,(d,choice)->{
                 if(token!=generation||items.get(index)!=current||settling||dragging||vertical)return;
                 if(player!=null)player.pause();
+                if(choice==2){
+                    File input=previewClip!=null?previewClip:local;
+                    int position=current.optBoolean("video")&&player!=null?player.getCurrentPosition():-1;
+                    new GifEditor(Main.this,input==null?source:Uri.fromFile(input),gif?local:null,position);
+                    return;
+                }
                 dispatch(new ArrayList<>(Collections.singletonList(source)),choice==1,Collections.singletonMap(source,current));
             }).setNegativeButton("取消",null).show();
         }
