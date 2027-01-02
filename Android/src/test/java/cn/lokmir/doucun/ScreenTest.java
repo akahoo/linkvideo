@@ -125,11 +125,12 @@ public class ScreenTest {
             Main.Thumb video=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
             assertEquals("2m",video.item.getString("id"));
             assertEquals(1,a.new PreviewDialog(video.source,video.item).items.size());
-            for(String kind:new String[]{"图片","实况","仅本机"}){
+            assertNull(find(a.body,"仅本机"));
+            for(String kind:new String[]{"图片","实况"}){
                 find(a.body,kind).performClick();
                 a.galleryScan.get(5,java.util.concurrent.TimeUnit.SECONDS);
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-                assertEquals(kind.equals("仅本机")?0:1,grid.getChildCount());
+                assertEquals(1,grid.getChildCount());
                 if(grid.getChildCount()>0){
                     Main.Thumb tile=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
                     assertEquals(kind.equals("实况")?"2p":"1p",tile.item.getString("id"));

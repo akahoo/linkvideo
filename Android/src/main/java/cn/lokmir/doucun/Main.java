@@ -65,7 +65,7 @@ public class Main extends Activity {
     boolean awaiting,queueWx;
     long clipStamp;
     boolean refreshing;
-    Runnable refreshGallery,refreshLocal;
+    Runnable refreshGallery;
     String resolutionStatus="";
     boolean manualPage;
     DownloadQueue downloads;
@@ -271,7 +271,7 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();if(refreshLocal!=null&&!awaiting)refreshLocal.run();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
+    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
     protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
@@ -340,7 +340,7 @@ public class Main extends Activity {
         closeGuide();
         if(galleryScan!=null)galleryScan.cancel(true);
         galleryItems=null;
-        usage=null;queueButton=null;refreshGallery=null;refreshLocal=null;progress=null;
+        usage=null;queueButton=null;refreshGallery=null;progress=null;
         remember();clearSuggestion();suggestion=null;input=null;page=name;
         int mode=db.p.getInt("mode",0),tone=toneIndex();
         dark=mode==2||(mode==0&&(getResources().getConfiguration().uiMode&48)==32);
@@ -427,7 +427,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.3.0  ·  Build 63\n版权所有@lokmir");break;
+                centered("DouCun Android 2.3.1  ·  Build 64\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -1301,16 +1301,14 @@ public class Main extends Activity {
         if(kind==0)return true;
         boolean video=item.optBoolean("video");
         if(kind==1)return video;
-        if(kind!=4&&video)return false;
+        if(video)return false;
         File file=media.find(item,System.currentTimeMillis());
-        if(kind==4)return file!=null&&item.optString("uri").startsWith("doucun:")&&
-                !media.alreadySaved(file,video,Collections.emptyList());
         boolean live=liveRecord(item)||(file!=null&&file.getName().endsWith(".jpg")&&Motion.isLive(file));
         return kind==3?live:!live;
     }
     void gallery(TextView title){
         count=title;marks.clear();
-        String[] kinds={"全部","视频","图片","实况","仅本机"};
+        String[] kinds={"全部","视频","图片","实况"};
         HorizontalScrollView strip=new HorizontalScrollView(this);
         strip.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs=row();strip.addView(tabs);
@@ -1404,7 +1402,7 @@ public class Main extends Activity {
                     }
                     selected.keySet().retainAll(visible);
                 }
-                String hint=kind==4?"仅显示有缓存且未在可访问相册中找到的项目。":"";
+                String hint="";
                 if(partial)hint+=" 部分文件无法核对。";
                 if(result.length()==0)hint+=" 暂无符合条件的记录";
                 info.setText(hint.trim());info.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);
@@ -1434,10 +1432,9 @@ public class Main extends Activity {
             tabs.addView(t,-2,dp(44));
         }
         batch.style();galleryItems=batch.source;
-        refreshLocal=()->{if(batch.kind==4)batch.reload(grid.getChildCount());};
         refreshGallery=()->{
             JSONArray latest=db.array("recent");
-            if(latest.toString().equals(batch.source.toString())&&batch.kind!=4)return;
+            if(latest.toString().equals(batch.source.toString()))return;
             batch.source=latest;batch.reload(grid.getChildCount());
         };
         batch.more=action("加载更多",batch);add(batch.more,8);
@@ -1494,7 +1491,6 @@ public class Main extends Activity {
             runOnUiThread(()->{
                 preparingShare=false;if(isDestroyed()||isFinishing())return;
                 wait.dismiss();
-                if(count>=0&&refreshLocal!=null)refreshLocal.run();
                 if(count==snapshot.size())toast(result);
                 else dialog(count<=0?"保存失败":"已补存到相册").setMessage(result).setPositiveButton("好",null).show();
             });
