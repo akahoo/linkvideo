@@ -86,6 +86,61 @@ public class ScreenTest {
             assertEquals(3,a.new PreviewDialog(first,preview.items.get(3)).index);
         }
     }
+    @Test public void dateNarrowingCombinesWithVideoFilter()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            a.db.record("work","1v",android.net.Uri.parse("content://media/video/1"),true,1,null);
+            a.db.record("work","2v",android.net.Uri.parse("content://media/video/2"),true,1,null);
+            a.db.record("work","3p",android.net.Uri.parse("content://media/images/3"),false,0,null);
+            JSONArray recent=a.db.array("recent");
+            recent.getJSONObject(0).getJSONArray("items").getJSONObject(0).put("savedAt",123L);
+            a.db.p.edit().putString("recent",recent.toString()).commit();
+            a.openGallery(false);
+            GridLayout grid=((Main.GalleryScroll)a.body.getParent()).grid;
+            find(a.body,"视频").performClick();
+            assertEquals(2,grid.getChildCount());
+            find(a.body,"日期 ▾").performClick();
+            android.app.AlertDialog dates=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            Shadows.shadowOf(dates).clickOnItem(1);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals(1,grid.getChildCount());
+            find(a.body,"全部").performClick();
+            assertEquals(2,grid.getChildCount());
+        }
+    }
+    @Test public void galleryFiltersMixedWorkAndClearsHiddenSelections()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            a.db.record("work","1p",android.net.Uri.parse("content://media/images/1"),false,0,null);
+            a.db.record("work","2p",android.net.Uri.parse("content://media/images/2"),false,0,null,false,"live-original");
+            a.db.record("work","2m",android.net.Uri.parse("content://media/video/3"),true,10,null);
+            a.openGallery(true);
+            GridLayout grid=((Main.GalleryScroll)a.body.getParent()).grid;
+            assertEquals(3,grid.getChildCount());
+            grid.getChildAt(0).performClick();
+            assertEquals(1,a.selected.size());
+            find(a.body,"视频").performClick();
+            assertTrue(a.selected.isEmpty());
+            assertEquals(1,grid.getChildCount());
+            Main.Thumb video=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
+            assertEquals("2m",video.item.getString("id"));
+            assertEquals(1,a.new PreviewDialog(video.source,video.item).items.size());
+            for(String kind:new String[]{"图片","实况","仅本机"}){
+                find(a.body,kind).performClick();
+                a.galleryScan.get(5,java.util.concurrent.TimeUnit.SECONDS);
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                assertEquals(kind.equals("仅本机")?0:1,grid.getChildCount());
+                if(grid.getChildCount()>0){
+                    Main.Thumb tile=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
+                    assertEquals(kind.equals("实况")?"2p":"1p",tile.item.getString("id"));
+                }
+            }
+            find(a.body,"全部").performClick();
+            assertEquals(3,grid.getChildCount());
+            assertEquals(123L,Main.savedTime(new JSONObject().put("cachedAt",123)));
+            assertTrue(Main.savedTime(video.item)>0);
+        }
+    }
     @Test public void exitStaysAvailableWhileSelecting()throws Exception{
         try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
             PreviewShareScreen a=controller.get();

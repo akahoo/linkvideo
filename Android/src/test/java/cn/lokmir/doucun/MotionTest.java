@@ -10,12 +10,14 @@ public class MotionTest {
         File jpg=new File(dir,"still.jpg"),clip=new File(dir,"clip.mp4"),out=new File(dir,"out.jpg");
         try{
             Files.write(jpg.toPath(),new byte[]{-1,-40,-1,-39});
+            assertFalse(Motion.isLive(jpg));
             assertNull(Motion.previewClip(jpg,dir));
             byte[] video=new byte[100000];
             video[3]=16;video[4]=102;video[5]=116;video[6]=121;video[7]=112;
             Files.write(clip.toPath(),video);
             for(long time:new long[]{-1,300000}){
                 Motion.join(jpg,clip,out,time);
+                assertTrue(Motion.isLive(out));
                 File preview=Motion.previewClip(out,dir);
                 assertNotNull(preview);
                 try{assertArrayEquals(video,Files.readAllBytes(preview.toPath()));}finally{preview.delete();}

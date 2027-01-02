@@ -29,7 +29,7 @@ final class Store {
         if(link.isEmpty())link=input;
         String detail=link.isEmpty()?"":"\n作品链接 "+link;
         if(!input.equals(link)&&input.startsWith("https://v.douyin.com/"))detail+="\n分享短链 "+input;
-        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  2.2.2 (62) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
+        add("errors",new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date())+"  2.3.0 (63) · Android "+android.os.Build.VERSION.SDK_INT+" · "+reason+detail,100);
         Report.export(this);
     }
     void checkpoint(JSONArray tasks,String key,String url,String state){
@@ -66,7 +66,7 @@ final class Store {
             JSONArray previous=group.getJSONArray("items");
             for(int j=0;j<previous.length();j++)if(!id.equals(previous.getJSONObject(j).optString("id")))items.put(previous.getJSONObject(j));
         }
-        JSONObject saved=new JSONObject().put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration);
+        JSONObject saved=new JSONObject().put("savedAt",System.currentTimeMillis()).put("id",id).put("uri",uri.toString()).put("video",video).put("ms",duration);
         if(edition!=null)saved.put("edition",edition);
         if(framePoster)saved.put("framePoster",true);
         MediaCache.attach(saved,copy,System.currentTimeMillis());

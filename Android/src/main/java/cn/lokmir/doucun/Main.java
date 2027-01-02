@@ -65,7 +65,7 @@ public class Main extends Activity {
     boolean awaiting,queueWx;
     long clipStamp;
     boolean refreshing;
-    Runnable refreshGallery;
+    Runnable refreshGallery,refreshLocal;
     String resolutionStatus="";
     boolean manualPage;
     DownloadQueue downloads;
@@ -271,7 +271,7 @@ public class Main extends Activity {
             }
         }
     }
-    protected void onResume(){super.onResume();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
+    protected void onResume(){super.onResume();if(refreshLocal!=null&&!awaiting)refreshLocal.run();resumed=true;checkClip=true;measureCache(false);host.post(this::drain);}
     protected void onPause(){clearSuggestion();resumed=false;super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
@@ -338,7 +338,9 @@ public class Main extends Activity {
     }
     void show(String name){
         closeGuide();
-        usage=null;queueButton=null;refreshGallery=null;progress=null;
+        if(galleryScan!=null)galleryScan.cancel(true);
+        galleryItems=null;
+        usage=null;queueButton=null;refreshGallery=null;refreshLocal=null;progress=null;
         remember();clearSuggestion();suggestion=null;input=null;page=name;
         int mode=db.p.getInt("mode",0),tone=toneIndex();
         dark=mode==2||(mode==0&&(getResources().getConfiguration().uiMode&48)==32);
@@ -425,7 +427,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.2.2  ·  Build 62\n版权所有@lokmir");break;
+                centered("DouCun Android 2.3.0  ·  Build 63\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -1287,14 +1289,127 @@ public class Main extends Activity {
         }
     }
 
+    JSONArray galleryItems;
+    Future<?> galleryScan;
+    static long savedTime(JSONObject item){
+        return item.optLong("savedAt",item.optLong("cachedAt"));
+    }
+    static boolean liveRecord(JSONObject item){
+        return item.optBoolean("framePoster")||"live-original".equals(item.optString("edition"));
+    }
+    boolean matchesMedia(JSONObject item,int kind)throws IOException{
+        if(kind==0)return true;
+        boolean video=item.optBoolean("video");
+        if(kind==1)return video;
+        if(kind!=4&&video)return false;
+        File file=media.find(item,System.currentTimeMillis());
+        if(kind==4)return file!=null&&item.optString("uri").startsWith("doucun:")&&
+                !media.alreadySaved(file,video,Collections.emptyList());
+        boolean live=liveRecord(item)||(file!=null&&file.getName().endsWith(".jpg")&&Motion.isLive(file));
+        return kind==3?live:!live;
+    }
     void gallery(TextView title){
         count=title;marks.clear();
+        String[] kinds={"全部","视频","图片","实况","仅本机"};
+        HorizontalScrollView strip=new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs=row();strip.addView(tabs);
+        LinearLayout toolbar=row();
+        toolbar.addView(strip,new LinearLayout.LayoutParams(0,-2,1));
+        TextView dateButton=label("日期 ▾",14,accent,true);
+        dateButton.setGravity(Gravity.CENTER);dateButton.setPadding(dp(6),0,dp(6),0);
+        toolbar.addView(dateButton,-2,dp(44));add(toolbar,0);
+        TextView info=label("",13,sub,false);info.setGravity(Gravity.CENTER);add(info,4);
         GridLayout grid=grid(body);
         GalleryScroll scroll=(GalleryScroll)body.getParent();
         scroll.grid=grid;
         class Page implements Runnable {
-            JSONArray recent=db.array("recent");
-            int group,index;
+            JSONArray source=db.array("recent"),recent=source;
+            int group,index,kind,generation;
+            String day="";
+            String dayOf(JSONObject item,java.text.DateFormat format){
+                long time=savedTime(item);
+                return time>0?format.format(new Date(time)):"日期未知";
+            }
+            void dates(){
+                TreeSet<String> days=new TreeSet<>(Collections.reverseOrder());
+                java.text.DateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);
+                for(int g=0;g<source.length();g++){
+                    JSONArray items=source.optJSONObject(g).optJSONArray("items");
+                    for(int n=0;n<items.length();n++)days.add(dayOf(items.optJSONObject(n),fmt));
+                }
+                ArrayList<String> choices=new ArrayList<>(days);choices.add(0,"全部日期");
+                dialog("保存日期").setItems(choices.toArray(new String[0]),(d,n)->change(kind,n==0?"":choices.get(n)))
+                    .setNegativeButton("取消",null).show();
+            }
+            void style(){
+                for(int n=0;n<tabs.getChildCount();n++){
+                    TextView t=(TextView)tabs.getChildAt(n);
+                    boolean active=n==kind;
+                    t.setSelected(active);t.setTextColor(active?accent:sub);
+                    t.setBackground(shape(active?(accent&0xffffff)|0x22000000:Color.TRANSPARENT,18));
+                }
+                dateButton.setText(day.isEmpty()?"日期 ▾":day+" ▾");
+                dateButton.setContentDescription(day.isEmpty()?"保存日期":"保存日期 "+day);
+            }
+            void change(int next,String date){
+                if(preparingShare||movieShare!=null||awaiting)return;
+                if(next==kind&&day.equals(date))return;
+                selected.clear();queue.clear();kind=next;day=date;style();scroll.scrollTo(0,0);reload(0);
+            }
+            void reload(int shown){
+                int token=++generation;
+                if(galleryScan!=null)galleryScan.cancel(true);
+                if(kind==0&&day.isEmpty()){display(source,shown,false);return;}
+                JSONArray snapshot=source;
+                int filter=kind;String date=day;
+                Runnable scan=()->{
+                    JSONArray result=new JSONArray();
+                    java.text.DateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT);
+                    boolean incomplete=false;
+                    for(int g=0;g<snapshot.length();g++){
+                        JSONArray items=snapshot.optJSONObject(g).optJSONArray("items"),matches=new JSONArray();
+                        for(int n=0;n<items.length();n++){
+                            if(Thread.currentThread().isInterrupted())return;
+                            JSONObject item=items.optJSONObject(n);
+                            if(!date.isEmpty()&&!dayOf(item,fmt).equals(date))continue;
+                            try{if(matchesMedia(item,filter))matches.put(item);}
+                            catch(IOException|SecurityException e){incomplete=true;}
+                        }
+                        if(matches.length()>0)result.put(new JSONObject(Collections.singletonMap("items",matches)));
+                    }
+                    boolean partial=incomplete;
+                    runOnUiThread(()->{
+                        if(token==generation&&!isDestroyed()&&scroll==body.getParent())display(result,shown,partial);
+                    });
+                };
+                if(kind<2){scan.run();return;}
+                if(shown==0){
+                    scroll.resetSwipe();grid.removeAllViews();marks.clear();mark();
+                    more.setVisibility(View.GONE);info.setText("正在筛选…");info.setVisibility(View.VISIBLE);
+                }
+                galleryScan=thumbs.submit(scan);
+            }
+            void display(JSONArray result,int shown,boolean partial){
+                galleryItems=recent=result;group=index=0;
+                scroll.resetSwipe();grid.removeAllViews();marks.clear();
+                if(!awaiting&&!preparingShare&&movieShare==null&&!selected.isEmpty()){
+                    Set<Uri> visible=new HashSet<>();
+                    for(int g=0;g<result.length();g++){
+                        JSONArray items=result.optJSONObject(g).optJSONArray("items");
+                        for(int n=0;n<items.length();n++){
+                            JSONObject item=items.optJSONObject(n);
+                            if(!expired(item))visible.add(Uri.parse(item.optString("uri")));
+                        }
+                    }
+                    selected.keySet().retainAll(visible);
+                }
+                String hint=kind==4?"仅显示有缓存且未在可访问相册中找到的项目。":"";
+                if(partial)hint+=" 部分文件无法核对。";
+                if(result.length()==0)hint+=" 暂无符合条件的记录";
+                info.setText(hint.trim());info.setVisibility(hint.isEmpty()?View.GONE:View.VISIBLE);
+                do{run();}while(grid.getChildCount()<shown&&group<recent.length());
+            }
             TextView more;
             public void run(){
                 int remaining=60;
@@ -1311,15 +1426,19 @@ public class Main extends Activity {
             }
         }
         Page batch=new Page();
+        click(dateButton,batch::dates);
+        for(int n=0;n<kinds.length;n++){
+            int k=n;
+            TextView t=action(kinds[n],()->batch.change(k,batch.day));
+            t.setTextSize(14);t.setPadding(dp(8),0,dp(8),0);
+            tabs.addView(t,-2,dp(44));
+        }
+        batch.style();galleryItems=batch.source;
+        refreshLocal=()->{if(batch.kind==4)batch.reload(grid.getChildCount());};
         refreshGallery=()->{
             JSONArray latest=db.array("recent");
-            if(latest.toString().equals(batch.recent.toString()))return;
-            int shown=grid.getChildCount();
-            batch.recent=latest;batch.group=0;batch.index=0;
-            scroll.resetSwipe();
-            grid.removeAllViews();marks.clear();
-            if(!awaiting&&!preparingShare&&movieShare==null)selected.values().removeIf(this::expired);
-            do{batch.run();}while(grid.getChildCount()<shown&&batch.group<latest.length());
+            if(latest.toString().equals(batch.source.toString())&&batch.kind!=4)return;
+            batch.source=latest;batch.reload(grid.getChildCount());
         };
         batch.more=action("加载更多",batch);add(batch.more,8);
         LinearLayout footer=column();footer.setPadding(dp(14),dp(8),dp(14),dp(12));footer.setClipChildren(false);footer.setClipToPadding(false);
@@ -1375,6 +1494,7 @@ public class Main extends Activity {
             runOnUiThread(()->{
                 preparingShare=false;if(isDestroyed()||isFinishing())return;
                 wait.dismiss();
+                if(count>=0&&refreshLocal!=null)refreshLocal.run();
                 if(count==snapshot.size())toast(result);
                 else dialog(count<=0?"保存失败":"已补存到相册").setMessage(result).setPositiveButton("好",null).show();
             });
@@ -1556,7 +1676,7 @@ public class Main extends Activity {
         long began;
         PreviewDialog(Uri start,JSONObject fallback){
             super(Main.this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
-            JSONArray recent=db.array("recent");
+            JSONArray recent=galleryItems!=null&&"分享".equals(page)?galleryItems:db.array("recent");
             int found=-1;
             for(int g=0;g<recent.length();g++){
                 JSONArray group=recent.optJSONObject(g).optJSONArray("items");

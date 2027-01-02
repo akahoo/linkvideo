@@ -127,7 +127,7 @@ final class MediaCache {
     }
     // Query the current, visible library on each export. Equal file sizes alone
     // are insufficient, so compare content before skipping a file.
-    private boolean alreadySaved(File source,boolean video,List<File> batch)throws IOException{
+    boolean alreadySaved(File source,boolean video,List<File> batch)throws IOException{
         ContentResolver cr=db.context.getContentResolver();
         Uri collection=video?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
         byte[] hash=null;
