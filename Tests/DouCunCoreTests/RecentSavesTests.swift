@@ -3,6 +3,26 @@ import UniformTypeIdentifiers
 @testable import DouCunCore
 
 final class RecentSavesTests: XCTestCase {
+    func testGalleryFilterKeepsOrderAndUsesLocalDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let date = Date(timeIntervalSince1970: 16 * 3600)
+        var recent = RecentSaves()
+        for (i,key) in ["photo","live","movie","clip"].enumerated() {
+            recent.add(work: "mixed", key: key, cover: nil, video: i >= 2, duration: nil,
+                       live: i == 1, assetID: key, position: i+1, now: date.addingTimeInterval(Double(i-1)))
+        }
+        func ids(_ kind: RecentSaves.Filter, _ day: Date? = nil) -> [String] {
+            recent.entries.filter { kind.matches($0, on: day, calendar: calendar) }.compactMap(\.assetID)
+        }
+        XCTAssertEqual(ids(.photos), ["photo"])
+        XCTAssertEqual(ids(.videos), ["movie","clip"])
+        XCTAssertEqual(ids(.live, date), ["live"])
+        XCTAssertEqual(ids(.photos, date), [])
+        XCTAssertEqual(ids(.all, date), ["live","movie","clip"])
+        XCTAssertTrue(ids(.local).isEmpty)
+    }
+
     func testRecentStartsBrowsingAndShareShortcutStartsSelecting() {
         var recent = RecentSaves()
         recent.add(work: "live", key: "p", cover: nil, video: false, duration: nil, live: true, assetID: "p")

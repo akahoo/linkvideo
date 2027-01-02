@@ -987,7 +987,30 @@ struct RecentRow: View {
 /// Serialize checks and writes even if the picker is dismissed and immediately reopened.
 actor AlbumWriter {
     static let shared = AlbumWriter()
-    private let receiptsKey = "albumExportIDs.v1"
+    nonisolated static let receiptStore = "albumExportIDs.v1"
+    private let receiptsKey = AlbumWriter.receiptStore
+
+    // Compare cache originals off the main thread, without staging files or asking for new access.
+    nonisolated static func localEntries(_ candidates: [RecentSaves.Entry]) throws -> [RecentSaves.Entry] {
+        let receipts = UserDefaults.standard.dictionary(forKey: receiptStore) as? [String:String] ?? [:]
+        var known = Set(receipts.values)
+        if !known.isEmpty, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized {
+            let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(known), options: nil)
+            known.removeAll()
+            for index in 0..<assets.count { known.insert(assets.object(at: index).localIdentifier) }
+        }
+        let cache = RecentMediaCache.local
+        return try candidates.filter { entry in
+            try Task.checkCancellation()
+            guard let copy = entry.cache, let url = cache.resolve(copy) else { return false }
+            let clip = cache.resolve(copy, motion: true)
+            guard !entry.isMotionPhoto || clip != nil else { return false }
+            if known.isEmpty { return true }
+            let file = RecentMediaCache.AlbumItem(primary: url, video: entry.isVideo, motion: clip)
+            guard let key = try? AlbumExport.fingerprint(file) else { return false }
+            return ![key, key + ":clip"].compactMap { receipts[$0] }.contains(where: known.contains)
+        }
+    }
 
     private let createdKey = "albumCreatedIDs.v1"
     private let inferredKey = "albumInferredIDs.v1"
@@ -1282,6 +1305,11 @@ actor AlbumWriter {
 
 struct RecentSharing: View {
     let store: VideoStore
+    @State private var filter: RecentSaves.Filter = .all
+    @State private var day: Date?
+    @State private var days: [Date] = []
+    @State private var scanning = false
+    @State private var scan: Task<Void, Never>?
     @State private var entries: [RecentSaves.Entry]
     @StateObject private var swipe = ShareSwipe()
     @Environment(\.colorScheme) private var shareScheme
@@ -1326,36 +1354,121 @@ struct RecentSharing: View {
         guard !usingSelection else { refreshPending = true; return }
         refreshPending = false
         swipe.stop()
-        entries = recent.entries
-        swipe.entries = entries
-        let retained = recent.retainedSelection(selected)
-        if selected != retained { selected = retained }
+        scan?.cancel()
+        scanning = false
+        let calendar = Calendar.current
+        days = Set(recent.entries.map { calendar.startOfDay(for: $0.date) }).sorted(by: >)
+        let matches = recent.entries.filter { filter.matches($0, on: day, calendar: calendar) }
+        guard filter == .local, !matches.isEmpty else { display(matches); return }
+        scanning = true
+        scan = Task { @MainActor in
+            let worker = Task.detached(priority: .utility) { try AlbumWriter.localEntries(matches) }
+            let result = await withTaskCancellationHandler(operation: {
+                try? await worker.value
+            }, onCancel: { worker.cancel() })
+            guard !Task.isCancelled else { return }
+            scanning = false
+            guard !usingSelection else { refreshPending = true; return }
+            display(result ?? [])
+        }
+    }
+
+    private func display(_ matches: [RecentSaves.Entry]) {
+        swipe.stop()
+        entries = matches
+        swipe.entries = matches
+        let available = Set(matches.filter(\.hasOriginalID).map(\.id))
+        selected.removeAll { !available.contains($0) }
+    }
+
+    private func apply(_ next: RecentSaves.Filter, on date: Date?) {
+        guard !usingSelection, next != filter || day != date else { return }
+        endSequence()
+        selected.removeAll()
+        filter = next
+        day = date
+        display([])
+        refresh(store.recent)
+    }
+
+    private var filters: some View {
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(RecentSaves.Filter.allCases, id: \.self) { kind in
+                        Button { apply(kind, on: day) } label: {
+                            Text(kind.rawValue).font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(filter == kind ? Color.accentColor.opacity(0.15) : .clear, in: Capsule())
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .foregroundStyle(filter == kind ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(filter == kind ? .isSelected : [])
+                    }
+                }
+            }
+            Menu {
+                Button("全部日期") { apply(filter, on: nil) }
+                ForEach(days, id: \.self) { value in
+                    Button { apply(filter, on: value) } label: {
+                        let title = value.formatted(.dateTime.year().month().day())
+                        if value == day { Label(title, systemImage: "checkmark") }
+                        else { Text(title) }
+                    }
+                }
+            } label: {
+                Image(systemName: day == nil ? "calendar" : "calendar.badge.checkmark")
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel("保存日期")
+        }
+        .padding(.horizontal, 6)
+        .disabled(usingSelection || deleting)
     }
 
     private var pickerGrid: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
-                    if entries.contains(where: { !$0.hasOriginalID }) {
-                        Text("已过期的作品需重新下载。旧版相册记录可以分享，重新下载后可导出。")
-                            .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
+        VStack(spacing: 0) {
+            filters
+            if let day {
+                Button { apply(filter, on: nil) } label: {
+                    Label(day.formatted(.dateTime.year().month().day()), systemImage: "xmark.circle.fill")
+                        .font(.subheadline).padding(.vertical, 6)
+                }.accessibilityHint("清除日期筛选").disabled(usingSelection)
+            }
+            if filter == .local {
+                Text("仅显示有缓存且未查到相册保存记录的项目。相册权限会影响结果。")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+            }
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        if scanning {
+                            ProgressView("正在核对缓存…").frame(maxWidth: .infinity).padding(.top, 40)
+                        } else if entries.isEmpty {
+                            Text("暂无符合条件的记录").foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity).padding(.top, 40)
+                        }
+                        if entries.contains(where: { !$0.hasOriginalID }) {
+                            Text("已过期的作品需重新下载。旧版相册记录可以分享，重新下载后可导出。")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 8)
+                        }
+                        ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
+                            RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selecting ? selected : nil, swipe: swipe) { item in
+                                if selecting { ShareSelection.toggle(item, in: &selected) }
+                                else { videoPreview = item }
+                            }.id(offset)
+                        }
+                    }.padding(.horizontal, 5).padding(.vertical, 6)
+                }.disabled(task != nil)
+                .onDisappear { swipe.stop() }
+                .onAppear {
+                    swipe.entries = entries
+                    swipe.selection = selecting ? $selected : nil
+                    if filter == .all, day == nil, let focusIndex, focusIndex >= 3 {
+                        reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
                     }
-                    ForEach(Array(stride(from: 0, to: entries.count, by: 3)), id: \.self) { offset in
-                        RecentRow(entries: Array(entries.dropFirst(offset).prefix(3)), selected: selecting ? selected : nil, swipe: swipe) { item in
-                            if selecting { ShareSelection.toggle(item, in: &selected) }
-                            else { videoPreview = item }
-                        }.id(offset)
-                    }
-                }.padding(.horizontal, 5).padding(.vertical, 6)
-            }.disabled(task != nil)
-            .onDisappear { swipe.stop() }
-            .onAppear {
-                swipe.entries = entries
-                swipe.selection = selecting ? $selected : nil
-                if let focusIndex, focusIndex >= 3 {
-                    reader.scrollTo(focusIndex - focusIndex % 3, anchor: .top)
                 }
             }
+            .id(filter.rawValue + (day?.description ?? ""))
         }
         .navigationTitle(!selecting ? "最近保存" : selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
         .navigationBarTitleDisplayMode(.inline)
@@ -1483,7 +1596,10 @@ struct RecentSharing: View {
             .onChange(of: usingSelection) { inUse in
                 if !inUse && refreshPending { refresh(store.recent) }
             }
-            .onChange(of: scenePhase) { _ in offerNext() }
+            .onChange(of: scenePhase) { phase in
+                offerNext()
+                if phase == .active && filter == .local { refresh(store.recent) }
+            }
             .fullScreenCover(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
@@ -1504,7 +1620,7 @@ struct RecentSharing: View {
                     offerNext()
                 }
             }
-        }.onDisappear { task?.cancel() }
+        }.onDisappear { task?.cancel(); scan?.cancel() }
     }
 
     private func sequenceActions(_ index: Int, vertical: Bool) -> some View {
@@ -1604,6 +1720,7 @@ struct RecentSharing: View {
             }
             do {
                 let result = try await AlbumWriter.shared.save(items, fullAccess: access == .authorized)
+                if filter == .local { refreshPending = true }
                 if !result.missing.isEmpty { notice = "已保存到本地相册 \(result.missing.count) 项" }
                 var warnings = [String]()
                 if result.silent > 0 { warnings.append("\(result.silent) 项使用无声兼容模式") }

@@ -298,6 +298,21 @@ struct RecentSaves: Codable {
         }
     }
 
+    enum Filter: String, CaseIterable {
+        case all = "全部", videos = "视频", photos = "图片", live = "实况", local = "仅本机"
+
+        func matches(_ item: Entry, on day: Date?, calendar: Calendar = .current) -> Bool {
+            if let day, !calendar.isDate(item.date, inSameDayAs: day) { return false }
+            switch self {
+            case .all: return true
+            case .videos: return item.isVideo && !item.isMotionPhoto
+            case .photos: return !item.isVideo && !item.isMotionPhoto
+            case .live: return item.isMotionPhoto
+            case .local: return item.cache != nil && item.assetID?.isEmpty != false
+            }
+        }
+    }
+
     private(set) var entries: [Entry] = []
 
     mutating func removeSelected(_ ids: Set<String>) {
