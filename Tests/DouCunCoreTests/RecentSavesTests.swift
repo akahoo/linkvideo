@@ -20,7 +20,7 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertEqual(ids(.live, date), ["live"])
         XCTAssertEqual(ids(.photos, date), [])
         XCTAssertEqual(ids(.all, date), ["live","movie","clip"])
-        XCTAssertTrue(ids(.local).isEmpty)
+        XCTAssertEqual(RecentSaves.Filter.allCases.map(\.rawValue), ["全部", "视频", "图片", "实况"])
     }
 
     func testRecentStartsBrowsingAndShareShortcutStartsSelecting() {

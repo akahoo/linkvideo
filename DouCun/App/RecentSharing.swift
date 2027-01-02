@@ -987,30 +987,7 @@ struct RecentRow: View {
 /// Serialize checks and writes even if the picker is dismissed and immediately reopened.
 actor AlbumWriter {
     static let shared = AlbumWriter()
-    nonisolated static let receiptStore = "albumExportIDs.v1"
-    private let receiptsKey = AlbumWriter.receiptStore
-
-    // Compare cache originals off the main thread, without staging files or asking for new access.
-    nonisolated static func localEntries(_ candidates: [RecentSaves.Entry]) throws -> [RecentSaves.Entry] {
-        let receipts = UserDefaults.standard.dictionary(forKey: receiptStore) as? [String:String] ?? [:]
-        var known = Set(receipts.values)
-        if !known.isEmpty, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized {
-            let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(known), options: nil)
-            known.removeAll()
-            for index in 0..<assets.count { known.insert(assets.object(at: index).localIdentifier) }
-        }
-        let cache = RecentMediaCache.local
-        return try candidates.filter { entry in
-            try Task.checkCancellation()
-            guard let copy = entry.cache, let url = cache.resolve(copy) else { return false }
-            let clip = cache.resolve(copy, motion: true)
-            guard !entry.isMotionPhoto || clip != nil else { return false }
-            if known.isEmpty { return true }
-            let file = RecentMediaCache.AlbumItem(primary: url, video: entry.isVideo, motion: clip)
-            guard let key = try? AlbumExport.fingerprint(file) else { return false }
-            return ![key, key + ":clip"].compactMap { receipts[$0] }.contains(where: known.contains)
-        }
-    }
+    private let receiptsKey = "albumExportIDs.v1"
 
     private let createdKey = "albumCreatedIDs.v1"
     private let inferredKey = "albumInferredIDs.v1"
@@ -1308,8 +1285,6 @@ struct RecentSharing: View {
     @State private var filter: RecentSaves.Filter = .all
     @State private var day: Date?
     @State private var days: [Date] = []
-    @State private var scanning = false
-    @State private var scan: Task<Void, Never>?
     @State private var entries: [RecentSaves.Entry]
     @StateObject private var swipe = ShareSwipe()
     @Environment(\.colorScheme) private var shareScheme
@@ -1353,27 +1328,9 @@ struct RecentSharing: View {
     private func refresh(_ recent: RecentSaves) {
         guard !usingSelection else { refreshPending = true; return }
         refreshPending = false
-        swipe.stop()
-        scan?.cancel()
-        scanning = false
         let calendar = Calendar.current
         days = Set(recent.entries.map { calendar.startOfDay(for: $0.date) }).sorted(by: >)
         let matches = recent.entries.filter { filter.matches($0, on: day, calendar: calendar) }
-        guard filter == .local, !matches.isEmpty else { display(matches); return }
-        scanning = true
-        scan = Task { @MainActor in
-            let worker = Task.detached(priority: .utility) { try AlbumWriter.localEntries(matches) }
-            let result = await withTaskCancellationHandler(operation: {
-                try? await worker.value
-            }, onCancel: { worker.cancel() })
-            guard !Task.isCancelled else { return }
-            scanning = false
-            guard !usingSelection else { refreshPending = true; return }
-            display(result ?? [])
-        }
-    }
-
-    private func display(_ matches: [RecentSaves.Entry]) {
         swipe.stop()
         entries = matches
         swipe.entries = matches
@@ -1387,7 +1344,6 @@ struct RecentSharing: View {
         selected.removeAll()
         filter = next
         day = date
-        display([])
         refresh(store.recent)
     }
 
@@ -1434,16 +1390,10 @@ struct RecentSharing: View {
                         .font(.subheadline).padding(.vertical, 6)
                 }.accessibilityHint("清除日期筛选").disabled(usingSelection)
             }
-            if filter == .local {
-                Text("仅显示有缓存且未查到相册保存记录的项目。相册权限会影响结果。")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
-            }
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
-                        if scanning {
-                            ProgressView("正在核对缓存…").frame(maxWidth: .infinity).padding(.top, 40)
-                        } else if entries.isEmpty {
+                        if entries.isEmpty {
                             Text("暂无符合条件的记录").foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity).padding(.top, 40)
                         }
@@ -1596,10 +1546,7 @@ struct RecentSharing: View {
             .onChange(of: usingSelection) { inUse in
                 if !inUse && refreshPending { refresh(store.recent) }
             }
-            .onChange(of: scenePhase) { phase in
-                offerNext()
-                if phase == .active && filter == .local { refresh(store.recent) }
-            }
+            .onChange(of: scenePhase) { _ in offerNext() }
             .fullScreenCover(item: $videoPreview) { RecentVideoPreview(entry: $0, entries: entries) }
             .sheet(item: $batch, onDismiss: {
                 if let activeFolder { ShareStorage.retire(activeFolder) }
@@ -1620,7 +1567,7 @@ struct RecentSharing: View {
                     offerNext()
                 }
             }
-        }.onDisappear { task?.cancel(); scan?.cancel() }
+        }.onDisappear { task?.cancel() }
     }
 
     private func sequenceActions(_ index: Int, vertical: Bool) -> some View {
@@ -1720,7 +1667,6 @@ struct RecentSharing: View {
             }
             do {
                 let result = try await AlbumWriter.shared.save(items, fullAccess: access == .authorized)
-                if filter == .local { refreshPending = true }
                 if !result.missing.isEmpty { notice = "已保存到本地相册 \(result.missing.count) 项" }
                 var warnings = [String]()
                 if result.silent > 0 { warnings.append("\(result.silent) 项使用无声兼容模式") }

@@ -6,9 +6,9 @@
 
 ### iOS / iPadOS
 
-**4.3.0（Build 102）** · 需要 iOS 或 iPadOS 16 及以上
+**4.3.1（Build 103）** · 需要 iOS 或 iPadOS 16 及以上
 
-[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.3.0-build102/DouCun-v102-unsigned.ipa) · [安装与相册权限](INSTALL-IPHONE.md) · [SHA-256 校验](releases/v4.3.0-build102/SHA256SUMS.txt) · [源码包](releases/v4.3.0-build102)
+[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.3.1-build103/DouCun-v103-unsigned.ipa) · [安装与相册权限](INSTALL-IPHONE.md) · [SHA-256 校验](releases/v4.3.1-build103/SHA256SUMS.txt) · [源码包](releases/v4.3.1-build103)
 
 IPA 未签名，请用自己的签名工具签名并安装。首次保存时，允许「添加照片」即可写入相册。如果需要核对已保存的照片或整理到「DouCun」相簿，请授予照片完全访问权限。
 
@@ -17,9 +17,9 @@ IPA 未签名，请用自己的签名工具签名并安装。首次保存时，�
 
 ### Android
 
-**2.3.0（Build 63）** · 需要 Android 10 及以上
+**2.3.1（Build 64）** · 需要 Android 10 及以上
 
-[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v63/DouCun-Android-v63.apk) · [安卓使用说明](Android/README.md) · [SHA-256 校验](releases/android-v63/SHA256SUMS.txt)
+[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v64/DouCun-Android-v64.apk) · [安卓使用说明](Android/README.md) · [SHA-256 校验](releases/android-v64/SHA256SUMS.txt)
 
 APK 已签名，下载后打开安装。已安装同签名旧版的用户可以直接覆盖升级。
 
@@ -28,9 +28,9 @@ APK 已签名，下载后打开安装。已安装同签名旧版的用户可以�
 
 ## 本版更新
 
-两端的「最近保存」都支持按 **全部、视频、图片、实况、仅本机** 筛选。点日历或「日期」还可以限定保存日期。左右滑动只预览当前结果，切换筛选时会清空勾选。
+点首页「最近保存」，可按 **全部、视频、图片、实况** 筛选。点日历或「日期」可再指定保存日期。两端筛选均无需访问相册。
 
-「仅本机」用于查找有缓存、未查到相册副本的内容。iOS 依据抖存的导出记录，Android 核对可访问的相册文件。权限和旧记录可能影响结果，清理缓存前请确认原件已保存。
+左右滑动只预览筛选结果。切换分类或日期会清空勾选，选择「全部」和「全部日期」可恢复完整列表。
 
 ## 第一次保存
 
