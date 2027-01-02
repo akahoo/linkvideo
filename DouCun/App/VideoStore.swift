@@ -253,7 +253,7 @@ final class VideoStore: ObservableObject {
                 }
             }
             cacheBytes = 0
-            return summary + "已清除 App 缓存和最近保存记录。" +
+            return summary + "已清除 App 缓存和作品库记录。" +
                 (plan.skipped > 0 ? "另有 \(plan.skipped) 项未删除。" : "")
         } catch {
             journal.removalFailure(photos: plan.appPhotos, videos: plan.appVideos, error: error, stage: "缓存清理")
@@ -274,7 +274,7 @@ final class VideoStore: ObservableObject {
                 historyWarning = ""
             } catch {
                 // A protected or damaged index must never turn a sweep into a full deletion.
-                historyWarning = "暂时无法读取最近保存，已暂停缓存清理，请解锁后重试。"
+                historyWarning = "暂时无法读取作品库，已暂停缓存清理，请解锁后重试。"
                 return
             }
         }
@@ -282,7 +282,7 @@ final class VideoStore: ObservableObject {
         let changed = index.expire(days: RecentMediaCache.days)
         if changed || clearHistory || FileManager.default.fileExists(atPath: Self.legacyURL.path) {
             do { try persistHistory(index); recent = index; needsHistoryLoad = false }
-            catch { historyWarning = "最近保存记录未能更新，请检查空间后重试。"; return }
+            catch { historyWarning = "作品库记录未能更新，请检查空间后重试。"; return }
         }
         sweepCache()
     }
@@ -1325,7 +1325,7 @@ final class VideoStore: ObservableObject {
 
     private func writeResource(_ resource: URL, motion: URL? = nil) async throws -> RecentMediaCache.Copy {
         try Task.checkCancellation()
-        guard !needsHistoryLoad else { throw MediaOperationError(message: "暂时无法读取最近保存，请解锁后重试。") }
+        guard !needsHistoryLoad else { throw MediaOperationError(message: "暂时无法读取作品库，请解锁后重试。") }
         stage = .writing
         let cover = transferringKey.flatMap { thumbnails[$0]?.jpegData(compressionQuality: 0.72) }
         do {
@@ -1339,7 +1339,7 @@ final class VideoStore: ObservableObject {
                 pauseForSpace()
                 throw CancellationError()
             }
-            throw MediaOperationError(message: "无法存入 App，请检查剩余空间或调高「最近保存」的缓存上限后重试。")
+            throw MediaOperationError(message: "无法存入 App，请检查剩余空间或调高「作品库」的缓存上限后重试。")
         }
     }
 

@@ -29,7 +29,7 @@ struct ContentView: View {
     private var recentInkInset: CGFloat { homeLabelSize * 2 / 46 }
 
     private var recentTitle: some View {
-        let title = "最近保存"
+        let title = "作品库"
         let font = UIFont.systemFont(ofSize: homeLabelSize, weight: .semibold)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: [.font: font]))
         // Core Text 以基线为原点，字形中心向上为正。
@@ -84,7 +84,7 @@ struct ContentView: View {
         }
         var message: String {
             switch self {
-            case .clearHistory: return "将删除最近保存的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。"
+            case .clearHistory: return "将删除作品库的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。"
             case .days, .limit: return "未导出的作品可能只有这一份，清除后需重新下载。系统相册内容不受影响。"
             }
         }
@@ -347,9 +347,9 @@ struct ContentView: View {
                         }
                         VStack(spacing: 5) {
 #if DOUCUN_COMPAT
-                            Text("DouCun 4.3.1 · Build 103.1 · 兼容版")
+                            Text("DouCun 4.3.2 · Build 104.1 · 兼容版")
 #else
-                            Text("DouCun 4.3.1 · Build 103")
+                            Text("DouCun 4.3.2 · Build 104")
 #endif
                             Text(verbatim: "版权所有@lokmir")
                         }.font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -469,7 +469,7 @@ struct ContentView: View {
 
     private var cacheSettings: some View {
         Section {
-            Toggle(isOn: $historyEnabled) { SettingLabel("首页显示最近保存", "photo.on.rectangle") }
+            Toggle(isOn: $historyEnabled) { SettingLabel("首页显示作品库", "photo.on.rectangle") }
             Picker("缓存保留时间", selection: Binding(get: { cacheDays }, set: { value in
                 if value < cacheDays { cacheChange = .days(value) }
                 else { cacheDays = value; store.refreshCache() }
@@ -551,10 +551,11 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).textCase(nil).accessibilityLabel("最近保存")
-                .accessibilityHint("浏览最近保存，点选择可多选")
+                .buttonStyle(.plain).textCase(nil).accessibilityLabel("作品库")
+                .accessibilityHint("浏览作品库，点选择可多选")
                 if store.recent.entries.isEmpty {
                     Label("保存后，作品封面会出现在这里", systemImage: "photo.on.rectangle.angled")
+                        .allowsHitTesting(false)
                         .font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
                 } else {
                     RecentRow(entries: store.recent.homeCovers, selected: nil) { item in
@@ -565,8 +566,14 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .padding(.top, 4)
             .padding(.bottom, 12)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            // Keep the library target behind the tiles so a preview tap cannot also open the list.
+            .background {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .onTapGesture { editing = false; openSharing() }
+                    .accessibilityHidden(true)
+            }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)

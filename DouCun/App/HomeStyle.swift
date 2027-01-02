@@ -2,7 +2,7 @@ import SwiftUI
 
 enum Palette: String, CaseIterable {
     // Keep existing AppStorage keys when changing the visible palette.
-    static let defaultTheme = Palette.haze
+    static let defaultTheme = Palette.hermes
     case aqua = "水漾蓝"
     case hermes = "爱马仕橙"
     case haze = "雾霾蓝"
@@ -507,7 +507,7 @@ struct FeatureGrid<Items: View>: View {
 
 enum SettingsTopic: String, Identifiable, CaseIterable {
     case saving = "保存设置", appearance = "外观"
-    case history = "最近保存", diagnostics = "故障记录", privacy = "使用与隐私", guide = "使用说明"
+    case history = "作品库", diagnostics = "故障记录", privacy = "使用与隐私", guide = "使用说明"
     var id: String { rawValue }
     var symbol: String {
         switch self {

@@ -615,7 +615,7 @@ struct RecentVideoPreview: View {
                     exitPreview()
                 } label: { GalleryBackArrow() }
                 .buttonStyle(.plain)
-                .accessibilityLabel("返回最近保存")
+                .accessibilityLabel("返回作品库")
                 Spacer()
                 Button("分享") { shareOptions = true }
                     .padding(.horizontal, 14).frame(minHeight: 44).background(.black.opacity(0.65), in: Capsule())
@@ -1420,7 +1420,7 @@ struct RecentSharing: View {
             }
             .id(filter.rawValue + (day?.description ?? ""))
         }
-        .navigationTitle(!selecting ? "最近保存" : selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
+        .navigationTitle(!selecting ? "作品库" : selected.isEmpty ? "分享" : "已选 \(selected.count) 项")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

@@ -89,7 +89,7 @@ enum DownloadRemoval {
             if let selection {
                 return "已选 \(selection.count) 项。手机相册中将删除\(albumSummary)。\nApp 缓存中将删除照片 \(appPhotos) 张、视频 \(appVideos) 个，并移除所选记录。\n\n未导出的内容也会删除。无法确认来源的相册文件将保留。删除可能同步到其他设备。"
             }
-            return "手机相册中由 DouCun 保存的\(albumSummary)。\nApp 缓存中有照片 \(appPhotos) 张、视频 \(appVideos) 个。\n预计清理 App 缓存 \(size)。同时清空最近保存记录，未导出的内容也会删除。\n\n无法确认来源的相册文件将保留。删除可能同步到其他设备。"
+            return "手机相册中由 DouCun 保存的\(albumSummary)。\nApp 缓存中有照片 \(appPhotos) 张、视频 \(appVideos) 个。\n预计清理 App 缓存 \(size)。同时清空作品库记录，未导出的内容也会删除。\n\n无法确认来源的相册文件将保留。删除可能同步到其他设备。"
         }
     }
 }

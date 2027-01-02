@@ -113,7 +113,7 @@ final class RecentSavesTests: XCTestCase {
         XCTAssertTrue(DownloadRemoval.receiptIDs(keys: ["unknown"], receipts: receipts).isEmpty)
         var plan = DownloadRemoval.Plan()
         plan.selection = ["one"]
-        XCTAssertFalse(plan.message.contains("清空最近保存"))
+        XCTAssertFalse(plan.message.contains("清空作品库"))
     }
 
     func testRemovalRequiresAnExactRecordedIdentifier() {
