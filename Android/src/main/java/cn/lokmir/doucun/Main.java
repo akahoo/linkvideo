@@ -425,7 +425,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.2.1  ·  Build 61\n版权所有@lokmir");break;
+                centered("DouCun Android 2.2.2  ·  Build 62\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -793,8 +793,8 @@ public class Main extends Activity {
                 note("开启后，下载或重新下载时会检查相册，只补存缺少的图片和视频。关闭后仅存入 App。已有缓存可在分享页手动保存。");
                 toggle("额外保存实况合集视频","liveMovie");
                 note("开启动态片段后，至少两张小红书实况会按顺序额外生成一条静音合集视频。");
-                toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");toggle("动态 WebP 转 GIF","gif");
-                note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。GIF 会降低颜色和分辨率，超出处理上限时保留原图。");break;
+                toggle("同时保存动态片段","motion");toggle("优先合成动态照片","pair");
+                note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。");break;
             case "外观":
                 pick("显示模式","mode",modes);chooseTheme();break;
             case "最近保存":
@@ -1771,19 +1771,10 @@ public class Main extends Activity {
             int token=generation;
             Uri source=Uri.parse(current.optString("uri"));
             if(controls!=null)controls.hide();
-            File local=media.find(current,System.currentTimeMillis());
-            boolean gif=local!=null&&local.getName().endsWith(".gif");
-            boolean editable=gif||player!=null;
-            String[] options=editable?new String[]{"分享源文件","分享到微信",gif?"压缩 GIF":"制作 GIF 动图"}:new String[]{"分享源文件","分享到微信"};
+            String[] options={"分享源文件","分享到微信"};
             dialog("分享").setItems(options,(d,choice)->{
                 if(token!=generation||items.get(index)!=current||settling||dragging||vertical)return;
                 if(player!=null)player.pause();
-                if(choice==2){
-                    File input=previewClip!=null?previewClip:local;
-                    int position=current.optBoolean("video")&&player!=null?player.getCurrentPosition():-1;
-                    new GifEditor(Main.this,input==null?source:Uri.fromFile(input),gif?local:null,position);
-                    return;
-                }
                 dispatch(new ArrayList<>(Collections.singletonList(source)),choice==1,Collections.singletonMap(source,current));
             }).setNegativeButton("取消",null).show();
         }

@@ -17,13 +17,6 @@ public class ScreenTest {
         int reloads;
         @Override void browse(String link,String probe){reloads++;}
     }
-    @Test public void gifFallbackStaysInClip(){
-        for(int t:new int[]{11940,13000,14289}){
-            int[] picks=GifEditor.sampleTimes(t,11940,14290);
-            assertEquals(t,picks[0]);
-            for(int sample:picks)assertTrue(sample>=11940&&sample<14290);
-        }
-    }
     @Test public void terminalPageDoesNotScheduleRetry(){
         RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
         String link="https://www.douyin.com/video/7345678901234567890";
@@ -33,7 +26,6 @@ public class ScreenTest {
         assertEquals(0,a.reloads);assertFalse(a.loading);
         assertTrue(Transfer.storageFull(new java.io.IOException(new java.io.IOException("ENOSPC"))));
         assertFalse(Transfer.storageFull(new java.io.IOException("HTTP 403")));
-        assertEquals(1000000,GifEditor.limits[0]);
     }
     @Test public void guideAndRetryPolicy(){
         RetryScreen a=Robolectric.buildActivity(RetryScreen.class).setup().get();
@@ -660,8 +652,9 @@ public class ScreenTest {
                 assertTrue(find(a.body,check[n]).getHeight()>0);
             }
             a.show("保存设置");
-            for(String option:new String[]{"同时保存动态片段","优先合成动态照片","动态 WebP 转 GIF"})
+            for(String option:new String[]{"同时保存动态片段","优先合成动态照片"})
                 assertNotNull(find(a.body,option));
+            assertNull(find(a.body,"动态 WebP 转 GIF"));
             assertNull(find(a.body,"自动归类到 DouCun 相簿"));
             assertNull(find(a.body,"自动将保存到手机"));
             assertTrue(new Store(a).on("autoAlbumVideos"));

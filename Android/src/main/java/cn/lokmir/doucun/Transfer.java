@@ -344,13 +344,6 @@ public class Transfer extends Service {
         }finally{tmp.delete();}
     }
     File enhanced(File tmp,boolean video,String mime,String id,boolean original)throws Exception{
-        if(!video&&mime.equals("image/webp")&&db.on("gif")){
-            File gif=File.createTempFile("motion",".gif",getCacheDir());
-            try{
-                if(Motion.gif(tmp,gif)&&!stop)return cacheDownload(gif,"image/gif");
-            }catch(Exception e){db.fail("GIF 转换失败，保留原图");}
-            finally{gif.delete();}
-        }
         if(!video&&id.endsWith("p")&&db.on("pair")&&number<total){
             JSONObject twin=pending.optJSONObject(number);
             String motion=id.substring(0,id.length()-1)+"m";
