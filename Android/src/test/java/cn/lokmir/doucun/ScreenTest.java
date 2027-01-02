@@ -75,7 +75,7 @@ public class ScreenTest {
             a.db.record("album","1p",first,false,0,null);
             a.db.record("album","2p",android.net.Uri.parse("content://media/images/2"),false,0,null,false,"live-original");
             a.show("主页");
-            ViewGroup panel=(ViewGroup)find(a.body,"最近保存").getParent().getParent();
+            ViewGroup panel=(ViewGroup)find(a.body,"作品库").getParent().getParent();
             GridLayout grid=(GridLayout)panel.getChildAt(1);
             Main.Thumb thumb=(Main.Thumb)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
             assertEquals("1p",thumb.item.getString("id"));
@@ -84,6 +84,47 @@ public class ScreenTest {
             assertEquals("2p",preview.items.get(1).getString("id"));
             assertEquals("3v",preview.items.get(2).getString("id"));
             assertEquals(3,a.new PreviewDialog(first,preview.items.get(3)).index);
+        }
+    }
+    private void tapLibrary(View panel,float x,float y){
+        long now=android.os.SystemClock.uptimeMillis();
+        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+            MotionEvent event=MotionEvent.obtain(now,now+action*40,action,x,y,0);
+            try{assertTrue(panel.dispatchTouchEvent(event));}finally{event.recycle();}
+        }
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+    @Test public void emptyLibraryHintOpensBrowsing() {
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();layout(a);
+            ViewGroup panel=(ViewGroup)find(a.body,"作品库").getParent().getParent();
+            View hint=panel.getChildAt(1);
+            tapLibrary(panel,panel.getWidth()/2f,hint.getTop()+hint.getHeight()/2f);
+            assertEquals("分享",a.page);assertFalse(a.selecting);
+            assertEquals("作品库",a.count.getText().toString());
+            assertNotNull(find(a.body,"暂无符合条件的记录"));
+        }
+    }
+    @Test public void libraryCardRoutesSpaceAndTilesSeparately()throws Exception{
+        try(var controller=Robolectric.buildActivity(PreviewShareScreen.class).setup()){
+            PreviewShareScreen a=controller.get();
+            a.db.record("one","1p",android.net.Uri.parse("content://media/images/1"),false,0,null);
+            a.db.record("two","1p",android.net.Uri.parse("content://media/images/2"),false,0,null);
+            for(int zone=0;zone<4;zone++){
+                a.show("主页");layout(a);
+                ViewGroup panel=(ViewGroup)find(a.body,"作品库").getParent().getParent();
+                GridLayout grid=(GridLayout)panel.getChildAt(1);
+                View first=grid.getChildAt(0),second=grid.getChildAt(1);
+                float y=grid.getTop()+first.getTop()+first.getHeight()/2f;
+                tapLibrary(panel,grid.getLeft()+first.getLeft()+first.getWidth()/2f,y);
+                assertEquals(zone+1,a.previews);assertEquals("主页",a.page);
+                if(zone==0)tapLibrary(panel,grid.getLeft()+(first.getRight()+second.getLeft())/2f,y);
+                if(zone==1)tapLibrary(panel,panel.getWidth()*.85f,y);
+                if(zone==2)tapLibrary(panel,panel.getWidth()/2f,panel.getHeight()-a.dp(4));
+                if(zone==3)tapLibrary(panel,panel.getWidth()-a.dp(4),y);
+                assertEquals("分享",a.page);assertFalse(a.selecting);
+                assertEquals("作品库",a.count.getText().toString());assertEquals(zone+1,a.previews);
+            }
         }
     }
     @Test public void dateNarrowingCombinesWithVideoFilter()throws Exception{
@@ -252,7 +293,7 @@ public class ScreenTest {
             Main.PreviewDialog dialog=a.new PreviewDialog(uri,item);
             dialog.addPreviewHeader();
             ImageButton back=(ImageButton)dialog.content.getChildAt(0);
-            assertEquals("返回最近保存",back.getContentDescription());
+            assertEquals("返回作品库",back.getContentDescription());
             assertNull(back.getBackground());
             assertEquals(Gravity.START|Gravity.TOP,((FrameLayout.LayoutParams)back.getLayoutParams()).gravity);
             View share=find(dialog.content,"分享");
@@ -261,7 +302,7 @@ public class ScreenTest {
             back.performClick();
             assertEquals("分享",a.page);
             assertFalse(a.selecting);
-            assertEquals("最近保存",a.count.getText().toString());
+            assertEquals("作品库",a.count.getText().toString());
         }
     }
     @Test public void sliderPausesDuringDragAndPreservesPausedState(){
@@ -504,7 +545,7 @@ public class ScreenTest {
     }
     @Test public void cacheControlsInHistory(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
-            Main a=controller.get();a.show("最近保存");layout(a);
+            Main a=controller.get();a.show("作品库");layout(a);
             assertNotNull(find(a.body,"缓存保留时间"));
             assertNotNull(find(a.body,"15 天"));
             assertNotNull(find(a.body,"缓存上限"));
@@ -609,10 +650,11 @@ public class ScreenTest {
             assertTrue(a.deleteLocal.isEnabled());assertTrue(a.saveLocal.isEnabled());assertTrue(a.send.isEnabled());
         }
     }
-    @Test public void hazeDefaultAndLegacyTones(){
+    @Test public void terracottaDefaultAndLegacyTones(){
         try(var controller=Robolectric.buildActivity(Main.class).setup()){
             Main a=controller.get();
-            assertEquals(0xff8399ad,a.themeColor);
+            assertEquals(0xffc47553,a.themeColor);
+            assertEquals("陶土",Main.tones[a.toneIndex()]);
             assertEquals(18,Main.tones.length);
             for(int i=0;i<Main.tones.length;i++){
                 a.db.p.edit().putInt("tone",i).apply();
@@ -632,7 +674,7 @@ public class ScreenTest {
             a.db.p.edit().putInt("tone",0).putInt("mode",1).apply();
             a.show("主页");assertEquals(0xff28645c,a.themeColor);
             a.db.p.edit().putInt("tone",999).apply();
-            a.show("主页");assertEquals(0xff8399ad,a.themeColor);
+            a.show("主页");assertEquals(0xffc47553,a.themeColor);
         }
     }
     @Test public void settingsAndHome(){
@@ -640,15 +682,15 @@ public class ScreenTest {
             Main a=controller.get();
             layout(a);
             assertNotNull(((View)find(a.body,"删除所有内容").getParent()).getBackground());
-            assertNotNull(((View)find(a.body,"最近保存").getParent().getParent()).getBackground());
-            TextView recent=(TextView)find(a.body,"最近保存");
+            assertNotNull(((View)find(a.body,"作品库").getParent().getParent()).getBackground());
+            TextView recent=(TextView)find(a.body,"作品库");
             assertTrue(((View)recent.getParent()).isClickable());
             android.graphics.Rect glyph=new android.graphics.Rect();
-            recent.getPaint().getTextBounds("最",0,1,glyph);
+            recent.getPaint().getTextBounds("作",0,1,glyph);
             assertEquals(a.dp(2)+8+a.dp(1),recent.getX()+glyph.left,0.5f);
             View recentArrow=((ViewGroup)recent.getParent()).getChildAt(1);
             assertEquals(recent.getTextSize()*.48f,recentArrow.getHeight(),0.5f);
-            recent.getPaint().getTextBounds("最近保存",0,4,glyph);
+            recent.getPaint().getTextBounds("作品库",0,"作品库".length(),glyph);
             float center=recent.getY()+(glyph.isEmpty()?recent.getHeight()/2f:recent.getBaseline()+glyph.exactCenterY());
             assertEquals(center+a.dp(1)+1,recentArrow.getY()+recentArrow.getHeight()/2f,0.01f);
             TextView removal=(TextView)find(a.body,"删除所有内容");
@@ -689,7 +731,7 @@ public class ScreenTest {
                 assertEquals(a.dp(20),icon.getWidth()-icon.getPaddingLeft()-icon.getPaddingRight());
                 assertEquals(a.dp(20),icon.getHeight()-icon.getPaddingTop()-icon.getPaddingBottom());
             }
-            String[] check={"图片和视频自动存入手机相册","显示模式","显示最近保存","自动记录失败","设置软件权限"};
+            String[] check={"图片和视频自动存入手机相册","显示模式","显示作品库","自动记录失败","设置软件权限"};
             for(int n=0;n<check.length;n++){
                 a.show("设置");layout(a);
                 assertNull(find(a.body,"实况照片 ›"));

@@ -167,7 +167,7 @@ final class DownloadRemoval {
             }
             if(selection!=null){
                 String summary="手机相册已删除照片 "+photos+" 张、视频 "+videos+" 个。";
-                if(!cache.db.p.edit().putString("recent",retained).commit())return summary+"最近保存记录更新失败。";
+                if(!cache.db.p.edit().putString("recent",retained).commit())return summary+"作品库记录更新失败。";
                 boolean ok=true;
                 for(String name:cached){
                     File file=new File(cache.root,name);
@@ -177,7 +177,7 @@ final class DownloadRemoval {
             }
             long left=cache.sweep(true,true,System.currentTimeMillis());
             return "手机相册已删除照片 "+photos+" 张、视频 "+videos+" 个。"
-                +(left==0?"已清除 App 缓存和最近保存记录。":"部分缓存未清除，请重试。");
+                +(left==0?"已清除 App 缓存和作品库记录。":"部分缓存未清除，请重试。");
         }
     }
 }

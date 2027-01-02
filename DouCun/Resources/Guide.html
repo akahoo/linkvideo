@@ -96,12 +96,12 @@ const bar=highlight=>'<div class="bar">'+icon('back')+'<span>1 / 4</span><span c
 const slides=[
 [0,'复制分享链接','在抖音或小红书点分享，选择「复制链接」。','<div class="sheet panel"><div class="platform">抖音 · 小红书</div><div class="option ring">'+icon('link')+'复制链接</div>'+marker(73,61)+'</div>'],
 [1,'一键保存','回到抖存，未自动开始时，粘贴链接并点「保存」。解析最多 6 轮，失败后等 1.5 秒再试。',panel('<div class="link">'+icon('link')+'https://xhslink.com/…</div><div class="actions"><div class="ring">'+icon('save')+'保存</div><div>'+icon('share')+'分享</div></div><div class="ok">'+icon('ok')+'已存入 App，已存入本地相册</div>')],
-[2,'浏览最近保存','轻点首页缩略图直接预览。点「最近保存」标题，查看图集中的每一项。',panel('<div class="row"><strong class="ring">最近保存 '+icon('right')+'</strong></div>'+grid(false))],
-[1,'全屏预览','左右滑动切换作品，上下滑动退出预览。点左上角箭头可回到「最近保存」。',bar(false)+'<div class="swipe"><span class="marker"></span></div>'],
+[2,'浏览作品库','点缩略图预览。点卡片标题或空白处进入作品库，可按类型和日期筛选。',panel('<div class="row"><strong class="ring">作品库 '+icon('right')+'</strong></div>'+grid(false))],
+[1,'全屏预览','左右滑动切换作品，上下滑动退出预览。点左上角箭头可回到「作品库」。',bar(false)+'<div class="swipe"><span class="marker"></span></div>'],
 [3,'拖动查看视频','轻点画面暂停或继续。拖动进度条查看对应画面，松手后恢复原来的播放状态。',bar(false)+'<div class="player">'+icon('pause')+' 0:05 <div class="track"><span class="marker"></span></div> 0:12</div>'],
 [2,'分享当前作品','预览时点右上角「分享」，选择「分享源文件」或「分享到微信」，只分享当前这一项。',bar(true)+'<div class="sheet panel"><div class="option">分享源文件</div><div class="option">分享到微信</div></div>'],
-[0,'批量操作','在「最近保存」点「选择」，逐个轻点或横滑连续勾选。用底部按钮保存、删除或分享。',panel('<div class="row">'+icon('back')+'<strong>已选 3 项</strong><i>取消</i></div>'+grid(true)+'<div class="tool">'+icon('save')+icon('del')+icon('share')+'</div>')],
-[3,'管理本机缓存','在「设置 → 最近保存」调整保留时间和容量。相册删图不影响 App 缓存，清除缓存也不会删除相册原件。',panel('<div class="row"><strong>最近保存</strong></div><div class="row rule">缓存保留时间<i>15 天 '+icon('right')+'</i></div><div class="row rule">缓存上限<i>1 GB '+icon('right')+'</i></div><div class="row rule">缓存占用<i>126 MB</i></div><div style="margin-top:16px;color:#db5551;font-size:14px">清除记录与缓存</div>')]
+[0,'批量操作','在「作品库」点「选择」，逐个轻点或横滑连续勾选。用底部按钮保存、删除或分享。',panel('<div class="row">'+icon('back')+'<strong>已选 3 项</strong><i>取消</i></div>'+grid(true)+'<div class="tool">'+icon('save')+icon('del')+icon('share')+'</div>')],
+[3,'管理本机缓存','在「设置 → 作品库」调整保留时间和容量。相册删图不影响 App 缓存，清除缓存也不会删除相册原件。',panel('<div class="row"><strong>作品库</strong></div><div class="row rule">缓存保留时间<i>15 天 '+icon('right')+'</i></div><div class="row rule">缓存上限<i>1 GB '+icon('right')+'</i></div><div class="row rule">缓存占用<i>126 MB</i></div><div style="margin-top:16px;color:#db5551;font-size:14px">清除记录与缓存</div>')]
 ];
 const pages=$('#pages'),menu=$('#menu'),pad=n=>('0'+n).slice(-2);
 $('#contents').insertAdjacentHTML('afterbegin',icon('menu'));

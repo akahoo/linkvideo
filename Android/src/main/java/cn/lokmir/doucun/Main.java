@@ -44,10 +44,10 @@ public class Main extends Activity {
     int httpStatus;
     boolean failed;
 
-    final String[] topics={"保存设置","外观","最近保存","故障记录","使用与隐私","使用说明"};
+    final String[] topics={"保存设置","外观","作品库","故障记录","使用与隐私","使用说明"};
     final String[] details={"手机相册与实况照片","显示模式与主题色","保留时间、缓存上限与清理","记录失败、导出汇总","软件权限与网页会话","图文教程与操作手势"};
     // Indices 0–2 are persisted by older versions.
-    static final int DEFAULT_TONE=5;
+    static final int DEFAULT_TONE=4;
     int themeColor,themeInk;
     static final String[] tones={"松针","午夜蓝","桑葚","青瓷","陶土","雨青","石榴","杏茶","麦金","橄榄","鼠尾草","孔雀青","冰川蓝","群青","暮蓝","藤萝","豆沙","石墨"};
     static final int[] palette={0xff28645C,0xff344B70,0xff754966,0xff80B5AA,0xffC47553,0xff8399AD,0xff9E424B,0xffE1AA76,0xffD1B363,0xff828C58,0xffA5BCA1,0xff246679,0xff89BDDA,0xff4665A4,0xff5C568E,0xffAA94C5,0xffD4959F,0xff525962};
@@ -427,7 +427,7 @@ public class Main extends Activity {
             case "设置":
                 add(label(" 设置",18,ink,true),14);
                 for(int i=0;i<topics.length;i+=2)pair(tile(i),i+1<topics.length?tile(i+1):new Space(this));
-                centered("DouCun Android 2.3.1  ·  Build 64\n版权所有@lokmir");break;
+                centered("DouCun Android 2.3.2  ·  Build 65\n版权所有@lokmir");break;
             default: settings(name);
         }
     }
@@ -565,6 +565,9 @@ public class Main extends Activity {
         if(db.on("history")){
             LinearLayout panel=column();
             panel.setBackground(shape(card,26));
+            // Let thumbnail children consume their taps first. The title is the accessible entry.
+            panel.setOnClickListener(v->openGallery(false));
+            panel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             panel.setPadding(dp(12),dp(4),dp(12),dp(12));
             add(panel,14);
             LinearLayout recentLink=row();
@@ -572,10 +575,11 @@ public class Main extends Activity {
             recentLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             recentLink.setMinimumHeight(dp(46));
             recentLink.setPadding(dp(2)+8+dp(1),0,0,0); // 保留原有 8 像素偏移，再右移 1 dp。
-            TextView recentTitle=label("最近保存",15,ink,true);
+            String libraryTitle=topics[2];
+            TextView recentTitle=label(libraryTitle,15,ink,true);
             recentTitle.setTextSize(HOME_TITLE_SP);
             Rect firstGlyph=new Rect();
-            recentTitle.getPaint().getTextBounds("最",0,1,firstGlyph);
+            recentTitle.getPaint().getTextBounds(libraryTitle,0,1,firstGlyph);
             recentTitle.setTranslationX(-firstGlyph.left);
             recentTitle.setIncludeFontPadding(false);
             recentLink.addView(recentTitle);
@@ -586,7 +590,7 @@ public class Main extends Activity {
             arrowParams.setMarginStart(dp(6));
             recentLink.addView(arrow,arrowParams);
             Rect titleBounds=new Rect();
-            recentTitle.getPaint().getTextBounds("最近保存",0,4,titleBounds);
+            recentTitle.getPaint().getTextBounds(libraryTitle,0,libraryTitle.length(),titleBounds);
             recentLink.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
                 float center=recentTitle.getTop()+recentTitle.getBaseline()+titleBounds.exactCenterY();
                 if(titleBounds.isEmpty())center=recentTitle.getTop()+recentTitle.getHeight()/2f;
@@ -650,7 +654,7 @@ public class Main extends Activity {
                     if(plan.empty()){finishRemoval();toast("没有可确认的下载内容");return;}
                     String size=android.text.format.Formatter.formatFileSize(this,plan.bytes);
                     AlertDialog prompt=dialog(subset==null?"删除所有下载内容？":"删除选中的 "+subset.size()+" 项？").setMessage(plan.counts()
-                        +"\n预计清理 App 缓存 "+size+(subset==null?"。同时清空最近保存记录，未导出的内容也会删除。":"。仅移除所选记录，未导出的内容也会删除。")
+                        +"\n预计清理 App 缓存 "+size+(subset==null?"。同时清空作品库记录，未导出的内容也会删除。":"。仅移除所选记录，未导出的内容也会删除。")
                         +"\n\n无法确认来源的相册文件将保留。删除后可能无法恢复。")
                         .setNegativeButton("取消",null)
                         .setPositiveButton("确认删除",(d,i)->{
@@ -741,20 +745,20 @@ public class Main extends Activity {
                 if(label!=null&&label==usage)label.setText(String.format(Locale.CHINA,"缓存占用   %.2f MB",bytes/1_000_000.0));
                 if(clear){
                     toast(bytes==0?"记录与缓存已清除":"记录已清除，部分缓存未能清除，请重试");
-                    if(page.equals("最近保存")||page.equals("主页")&&!loading)show(page);
+                    if(page.equals("作品库")||page.equals("主页")&&!loading)show(page);
                 }
             });
         });
     }
     void confirmCache(){
-        dialog("清除记录与缓存？").setMessage("将删除最近保存的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。")
+        dialog("清除记录与缓存？").setMessage("将删除作品库的记录、预览图和缓存文件。未导出的内容需重新下载。系统相册和下载队列不受影响。")
             .setNegativeButton("取消",null).setPositiveButton("确认清除",(d,i)->{
                 if(loading||Transfer.busy||preparingShare||movieShare!=null){toast("请等保存或分享准备完成");return;}
                 measureCache(true);
             }).show();
     }
     void cacheSettings(){
-        toggle("显示最近保存","history");
+        toggle("显示作品库","history");
         String[] labels={"30 天","15 天","7 天"};
         option("缓存保留时间",media.days()+" 天",()->{
             int current=media.days()==30?0:media.days()==7?2:1;
@@ -799,7 +803,7 @@ public class Main extends Activity {
                 note("作品提供配对视频时尝试生成通用动态照片，并单独保存视频。相册不支持时可播放视频。关闭动态片段后不会合成。");break;
             case "外观":
                 pick("显示模式","mode",modes);chooseTheme();break;
-            case "最近保存":
+            case "作品库":
                 cacheSettings();break;
             case "故障记录":
                 toggle("自动记录失败","logs");JSONArray logs=db.array("errors");
@@ -827,7 +831,7 @@ public class Main extends Activity {
                 option("设置软件权限","",()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
                 note("请允许通知和所需的剪贴板访问。保存本应用创建的照片和视频无需读取整个相册。");
                 option("清除网页会话","",()->{CookieManager.getInstance().removeAllCookies(null);WebStorage.getInstance().deleteAllData();toast("已清除网页会话");});
-                note("仅在前台检查抖音或小红书分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。最近保存使用本机缓存，旧记录可通过原相册地址读取。仅保存有权使用的公开内容。");
+                note("仅在前台检查抖音或小红书分享链接。网页在本机解析，媒体直接从作品来源下载。未完成任务的下载地址保存在应用私有空间，完成或放弃后清除。作品库使用本机缓存，旧记录可通过原相册地址读取。仅保存有权使用的公开内容。");
         }
     }
     void save(){
@@ -1135,7 +1139,7 @@ public class Main extends Activity {
     ImageButton galleryLeft;
     LinearLayout galleryFooter;
     void openGallery(boolean select){
-        if(db.array("recent").length()==0){toast("保存作品后即可分享");return;}
+        if(select&&db.array("recent").length()==0){toast("保存作品后即可分享");return;}
         selecting=select;
         selected.clear();queue.clear();
         show("分享");
@@ -1176,7 +1180,7 @@ public class Main extends Activity {
     Map<Uri,TextView> marks=new HashMap<>();
     void mark(){
         int n=selected.size();
-        count.setText(!selecting?"最近保存":n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setImageAlpha(n==0?100:255);
+        count.setText(!selecting?"作品库":n==0?"分享":"已选 "+n+" 项");send.setEnabled(n>0);send.setImageAlpha(n==0?100:255);
         boolean canSave=n>0&&selected.values().stream().allMatch(o->o.has("cache"));
         if(albumHint!=null)albumHint.setVisibility(n>0&&!canSave?View.VISIBLE:View.GONE);
         deleteLocal.setEnabled(n>0);deleteLocal.setImageAlpha(n>0?255:100);
@@ -1459,7 +1463,7 @@ public class Main extends Activity {
         galleryFooter=footer;
         footer.setVisibility(selecting?View.VISIBLE:View.GONE);
         footer.addView(actions,-1,-2);
-        batch.run();
+        batch.display(batch.source,0,false);
         actions.setClipChildren(false);
         ((FrameLayout)scroll.getParent()).addView(footer,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         footer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -1976,7 +1980,7 @@ public class Main extends Activity {
             back.setScaleType(ImageView.ScaleType.CENTER);
             back.setColorFilter(Color.WHITE);
             back.setBackground(null);
-            back.setContentDescription("返回最近保存");
+            back.setContentDescription("返回作品库");
             click(back,()->{
                 dismiss();
                 if("主页".equals(page))openGallery(false);
