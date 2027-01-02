@@ -6,9 +6,9 @@
 
 ### iOS / iPadOS
 
-**4.2.1（Build 100）** · 需要 iOS 或 iPadOS 16 及以上
+**4.2.2（Build 101）** · 需要 iOS 或 iPadOS 16 及以上
 
-[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.2.1-build100/DouCun-v100-unsigned.ipa) · [安装与相册权限](INSTALL-IPHONE.md) · [SHA-256 校验](releases/v4.2.1-build100/SHA256SUMS.txt) · [源码包](releases/v4.2.1-build100)
+[下载 IPA](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/v4.2.2-build101/DouCun-v101-unsigned.ipa) · [安装与相册权限](INSTALL-IPHONE.md) · [SHA-256 校验](releases/v4.2.2-build101/SHA256SUMS.txt) · [源码包](releases/v4.2.2-build101)
 
 IPA 未签名，请用自己的签名工具签名并安装。首次保存时，允许「添加照片」即可写入相册。如果需要核对已保存的照片或整理到「DouCun」相簿，请授予照片完全访问权限。
 
@@ -17,9 +17,9 @@ IPA 未签名，请用自己的签名工具签名并安装。首次保存时，�
 
 ### Android
 
-**2.2.1（Build 61）** · 需要 Android 10 及以上
+**2.2.2（Build 62）** · 需要 Android 10 及以上
 
-[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v61/DouCun-Android-v61.apk) · [安卓使用说明](Android/README.md) · [SHA-256 校验](releases/android-v61/SHA256SUMS.txt)
+[下载 APK](https://raw.githubusercontent.com/akahoo/linkvideo/main/releases/android-v62/DouCun-Android-v62.apk) · [安卓使用说明](Android/README.md) · [SHA-256 校验](releases/android-v62/SHA256SUMS.txt)
 
 APK 已签名，下载后打开安装。已安装同签名旧版的用户可以直接覆盖升级。
 
@@ -28,9 +28,7 @@ APK 已签名，下载后打开安装。已安装同签名旧版的用户可以�
 
 ## 本版更新
 
-iOS 4.2.1 和 Android 2.2.1 都改进了 **GIF 制作**。选片段时直接循环播放原片，拖动起止点就能查看对应画面。点「生成 GIF」后才开始编码，减少了调整片段时的等待。
-
-生成时可以查看每轮进度，也可以中途取消。遇到单帧读取失败时，抖存会尝试使用附近的画面。如果仍然失败，会提示原因并保留参数，方便重试。
+iOS 和 Android 均已移除视频和实况照片转 GIF、已有 GIF 压缩功能。动态 WebP 保留原图，已有 GIF 仍可预览和分享。实况照片和动态片段的保存方式不变。
 
 ## 第一次保存
 
@@ -40,17 +38,13 @@ iOS 4.2.1 和 Android 2.2.1 都改进了 **GIF 制作**。选片段时直接循�
 
 想连续保存多条作品，每复制一条新链接就切回抖存一次。某几条失败时，打开「下载队列」，点「重试失败项」即可。
 
-## 分享与制作 GIF
+## 分享与实况合集
 
 | 想做什么 | 操作方法 |
 | --- | --- |
 | 分享当前文件 | 在预览页点「分享」，选择「分享源文件」或「分享到微信」。 |
 | 一次分享多项 | 打开「最近保存」，点「选择」，逐项点选或横滑勾选，再点底部右侧的分享按钮。 |
-| 把视频或实况做成 GIF | 在预览页点「分享 → 制作 GIF 动图」，调整起止点、速度和比例，点「生成 GIF」。查看成品后再保存或分享。 |
-| 压缩已有的 GIF | 对已缓存的动图选「压缩 GIF」。微信表情模式上限为 1 MB，高清模式可选 5、10 或 20 MB。 |
 | 把多张实况合成视频 | 按上方对应平台的说明开启实况照片或动态片段，再开启「额外保存实况合集视频」。同一篇小红书笔记有两张及以上可用实况时，会按原顺序额外生成一条静音视频。 |
-
-制作 GIF 时，普通视频默认选取播放位置附近的 3 秒，实况默认选取完整动态片段，单次最长 15 秒。微信能否接收或收藏动图，以微信客户端的实际结果为准。
 
 ## 相册与缓存
 

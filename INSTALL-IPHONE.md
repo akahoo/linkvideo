@@ -1,10 +1,10 @@
-# 更新到 DouCun 4.2.1 / build 100
+# 更新到 DouCun 4.2.2 / build 101
 
-制作 GIF 时先循环预览原片，拖动起止点即可定位。点「生成 GIF」才编码，支持查看每轮进度、取消和重试。改善预览等待过久和单帧读取失败的问题，失败时保留参数并提示原因。
+移除视频和实况照片转 GIF、已有 GIF 压缩功能。动态 WebP 保留原图，已有 GIF 仍可预览和分享。
 
 手动删除、缓存保留时间和容量限制仍然生效。
 
-安装包：`DouCun-v100-unsigned.ipa`，未签名。本机构建目录为 `dist/v4.2.1-build100`。
+安装包：`DouCun-v101-unsigned.ipa`，未签名。本机构建目录为 `dist/v4.2.2-build101`。
 
 ## 下载与保存
 
@@ -41,7 +41,7 @@
 1. 在原来使用的 Sideloadly 等签名工具中选择新 IPA。
 2. 连接并解锁 iPhone，沿用原 Apple 账号和最终 Bundle ID。
 3. 完成签名并覆盖安装，保留手机上现有应用。
-4. 打开右上角设置，在底部确认 **DouCun 4.2.1 · Build 100**。
+4. 打开右上角设置，在底部确认 **DouCun 4.2.2 · Build 101**。
 
 内部 Bundle ID 沿用 com.personal.LinkVideo，以保留旧版安装和保存记录。图标为原版黑底白色 DC。
 

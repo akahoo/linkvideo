@@ -120,14 +120,6 @@ final class FailureJournal: ObservableObject {
         if connected { retry() }
     }
 
-    func gifFailure(_ stage: String, error: Error, video: Bool) {
-        var trace = FailureLog.Trace()
-        let ns = error as NSError
-        trace.failure("GIF · " + stage + " · " + FailureLog.Trace.code(error) + " · 错误码 " + String(ns.code))
-        append(stage: "制作 GIF", reason: stage, web: false, images: video ? 0 : 1, videos: video ? 1 : 0,
-               failed: 1, page: nil, input: nil, redirect: nil, trace: trace)
-    }
-
     func removalFailure(photos: Int, videos: Int, error: Error, stage: String) {
         let ns = error as NSError
         guard !(ns.domain == "PHPhotosErrorDomain" && ns.code == 3072) else { return }

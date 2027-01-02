@@ -19,18 +19,15 @@ static func remove(_ u:URL){try? FileManager.default.removeItem(at:u)}
 t='''
 for name in ["test","still"] {
     let url = URL(fileURLWithPath: name + ".webp")
+    let original = try Data(contentsOf: url)
     let out = try ImageSupport.photosResource(TemporaryMedia(url: url, kind: .image, bytes: 0))
     let result = CGImageSourceCreateWithURL(out as CFURL, nil)!
     if name == "still" {
         precondition(out.pathExtension == "jpg" && CGImageSourceGetCount(result) == 1)
     } else {
-        precondition(out.pathExtension == "gif" && CGImageSourceGetCount(result) == 2)
-        for i in 0..<2 {
-            let props = CGImageSourceCopyPropertiesAtIndex(result, i, nil) as! [CFString: Any]
-            let gif = props[kCGImagePropertyGIFDictionary] as! [CFString: Any]
-            let delay = gif[kCGImagePropertyGIFDelayTime] as! Double
-            precondition(abs(delay - [0.12, 0.28][i]) < 0.001)
-        }
+        precondition(out == url && CGImageSourceGetCount(result) == 2)
+        let saved = try Data(contentsOf: out)
+        precondition(saved == original)
     }
     print("PASS", name, out.pathExtension, CGImageSourceGetCount(result))
 }

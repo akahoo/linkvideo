@@ -70,47 +70,13 @@ enum ImageSupport {
         return CGImageSourceGetCount(source) > 1
     }
 
-    // JPEG cannot retain motion. Bound frame count and total decoded pixels before conversion.
-    static func animatedGIF(_ source: CGImageSource) throws -> URL {
-        let count = CGImageSourceGetCount(source)
-        guard count <= 300 else { throw MediaOperationError(message: "动图帧数过多，未转为静态照片。") }
-        let limit = min(1280, Int(sqrt(48_000_000.0 / Double(count))))
-        let output = try TransferFiles.newURL(extension: "gif")
-        var committed = false
-        defer { if !committed { TransferFiles.remove(output) } }
-        guard let writer = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, count, nil)
-            else { throw DouCunError.invalidImage }
-        let metadata = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
-        let webp = metadata?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
-        let loops = (webp?[kCGImagePropertyWebPLoopCount] as? NSNumber)?.intValue ?? 0
-        CGImageDestinationSetProperties(writer, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: loops]] as CFDictionary)
-        for index in 0..<count {
-            try Task.checkCancellation()
-            try autoreleasepool {
-                let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                let frame = props?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
-                let delay = (frame?[kCGImagePropertyWebPUnclampedDelayTime] ?? frame?[kCGImagePropertyWebPDelayTime]) as? NSNumber
-                guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: limit,
-                    kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCache: false
-                ] as CFDictionary) else { throw DouCunError.invalidImage }
-                let timing = [kCGImagePropertyGIFDelayTime: max(0.02, delay?.doubleValue ?? 0.1)]
-                CGImageDestinationAddImage(writer, image, [kCGImagePropertyGIFDictionary: timing] as CFDictionary)
-            }
-        }
-        guard CGImageDestinationFinalize(writer), let check = CGImageSourceCreateWithURL(output as CFURL, nil),
-              CGImageSourceGetCount(check) == count, CGImageSourceGetStatus(check) == .statusComplete else { throw DouCunError.invalidImage }
-        committed = true
-        return output
-    }
-
     /// Photos-compatible temporary resource; the caller removes both files after the transaction.
     static func photosResource(_ file: TemporaryMedia) throws -> URL {
         guard file.kind == .image else { return file.url }
         try validate(file.url)
         guard ["webp", "avif"].contains(file.url.pathExtension.lowercased()) else { return file.url }
         if let source = CGImageSourceCreateWithURL(file.url as CFURL, nil), CGImageSourceGetCount(source) > 1 {
-            return try animatedGIF(source)
+            return file.url
         }
         guard let image = thumbnail(file.url, maximumPixels: 4096) else { throw DouCunError.invalidImage }
         let destination = try TransferFiles.newURL(extension: "jpg")
@@ -1351,7 +1317,7 @@ final class VideoStore: ObservableObject {
         let resource = try await Task.detached(priority: .utility) { try ImageSupport.photosResource(file) }.value
         defer { if resource != file.url { TransferFiles.remove(resource) } }
         let identifier = try await writeResource(resource)
-        if file.kind == .image, ["png", "gif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
+        if file.kind == .image, ["png", "gif", "apng", "webp", "avif"].contains(resource.pathExtension.lowercased()), ImageSupport.animated(resource) {
             return (.animated, identifier)
         }
         return (attemptedMotion ? .staticFallback : .standard, identifier)
